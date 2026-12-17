@@ -162,19 +162,31 @@ function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
   return { speaker, talking }
 }
 
+export type LayoutMode = 'Auto' | 'Grid' | 'Speaker'
+const initialDock = { right: true, bottom: true, large: false }
+export type SelfView = typeof initialDock & {
+  left: number
+  top: number
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+  size: number
+  style: Record<string, string>
+}
+
 export function useLayout(
   people: Ref<Person[]>,
   active: Ref<boolean>,
   hidden: Ref<boolean>,
   board: Ref<HTMLElement | undefined>,
 ) {
-  const mode = ref<'Grid' | 'Speaker'>('Grid')
+  const mode = ref<LayoutMode>('Auto')
   const pins = ref<string[]>([])
   const { speaker, talking } = speakerLevels(people, hidden)
-  const shapes = ref(new Map<string, boolean>())
-  function aspect(id: string, ratio: number) {
-    if (ratio) shapes.value.set(id, ratio < 1)
-    else shapes.value.delete(id)
+  const corner = ref({ ...initialDock })
+  function dock(right: boolean, bottom: boolean, large: boolean) {
+    corner.value = { right, bottom, large }
   }
   const previousSpeaker = ref('')
   const viewport = ref({ width: 0, height: 0 })
@@ -183,7 +195,7 @@ export function useLayout(
   const featured = computed(() => {
     if (!ids.value.length) return []
     if (pins.value.length) return pins.value
-    if (mode.value === 'Grid') return []
+    if (mode.value !== 'Speaker') return []
     const available = people.value.filter((p) => p.connected).map((p) => p.id)
     if (!available.length) return []
     const last = available.includes(previousSpeaker.value) ? previousSpeaker.value : available[0]
@@ -193,18 +205,18 @@ export function useLayout(
     if (id) previousSpeaker.value = id
   })
   watch(ids, (list) => {
-    const current = new Set(['self', ...list])
-    for (const id of shapes.value.keys()) if (!current.has(id)) shapes.value.delete(id)
     pins.value = pins.value.filter((id) => id === 'self' || list.includes(id))
     if (!list.length) {
       pins.value = []
       previousSpeaker.value = ''
+      dock(true, true, false)
     }
   })
   function revealTop() {
     void nextTick(() => {
       board.value?.scrollTo({
         top: 0,
+        left: 0,
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
       })
     })
@@ -215,28 +227,117 @@ export function useLayout(
       ? pins.value.filter((p) => p !== id)
       : [...pins.value.slice(-1), id]
   }
-  function select(value: 'Grid' | 'Speaker') {
+  function select(value: LayoutMode) {
     mode.value = value
     pins.value = []
     revealTop()
   }
+  // KEEP: lens dimensions must not rearrange a two-person call. Size
+  // the board from its viewport and keep the same players (focus.spec.ts).
+  const inset = computed<SelfView | undefined>(() => {
+    const { width, height } = viewport.value
+    const peers = people.value
+    if (
+      mode.value !== 'Auto' ||
+      pins.value.length ||
+      !active.value ||
+      width < 240 ||
+      height < 152 ||
+      peers.length > 4 ||
+      (peers.length > 1 && height < 332 && width < 530) ||
+      (peers.length > 2 && height < 240) ||
+      !peers.some((p) => p.video === 'on' || p.video === 'paused')
+    )
+      return
+    const { right, bottom, large } = corner.value
+    const margin = width < 520 ? 10 : 16
+    const group = peers.length > 1
+    const minY = group ? margin : height < 250 ? 54 : 64
+    const ratio = peers.length > 1 ? 1 : width > height ? 1.32 : 0.78
+    const w = Math.round(
+      Math.min(
+        width * (large ? 0.5 : 0.31),
+        group ? Math.max(width, height) * (large ? 0.36 : 0.265) : Infinity,
+        height * (large ? 0.54 : 0.38) * ratio,
+        (height - minY - margin) * ratio,
+        large ? 272 : 176,
+      ),
+    )
+    const h = Math.round(w / ratio)
+    const maxX = width - w - margin,
+      maxY = height - h - margin
+    const left = right ? maxX : margin,
+      top = bottom ? maxY : minY
+    return {
+      right,
+      bottom,
+      large,
+      left,
+      top,
+      size: w + 2 * margin,
+      minX: margin,
+      minY,
+      maxX,
+      maxY,
+      style: { left: left + 'px', top: top + 'px', width: w + 'px', height: h + 'px' },
+    }
+  })
   const grid = computed(() => {
     const { width, height } = viewport.value
     const head = featured.value.length
-    const rest = ids.value.length + 1 - head
+    // Keep four remote players stationary while only the bottom row scrolls.
+    // All videos stay in the same board so moving a tile never reopens a stream.
+    if (
+      mode.value === 'Auto' &&
+      !head &&
+      ids.value.length > 4 &&
+      width >= 260 &&
+      height >= 360 &&
+      width < height * 1.35 &&
+      people.value.some((p) => p.video === 'on' || p.video === 'paused')
+    ) {
+      const overflow = ['self', ...ids.value.slice(4)]
+      const gap = board.value ? parseFloat(getComputedStyle(board.value).columnGap) || 0 : 8
+      const half = (width - gap) / 2
+      const slots = new Map<string, Record<string, string>>()
+      ids.value.slice(0, 4).forEach((id, i) => {
+        const x = i % 2 ? half + gap : 0
+        slots.set(id, {
+          gridColumn: '1 / -1',
+          gridRow: String(1 + Math.floor(i / 2)),
+          width: half + 'px',
+          left: x + 'px',
+          marginLeft: x + 'px',
+          justifySelf: 'start',
+          position: 'sticky',
+        })
+      })
+      overflow.forEach((id, i) => slots.set(id, { gridColumn: String(i + 1), gridRow: '3' }))
+      return {
+        strip: true,
+        slots,
+        style: {
+          gridTemplateColumns: 'repeat(' + overflow.length + ', minmax(136px,1fr))',
+          gridTemplateRows: 'repeat(2,minmax(0,1fr)) ' + Math.min(164, Math.floor(height * 0.27)) + 'px',
+        },
+      }
+    }
+    const floating = inset.value
+    const members = floating ? ids.value : ['self', ...ids.value]
+    const rest = members.length - head
     const wide = width >= height * 1.22
     const side = wide && head === 1 && rest <= 3
     const focusRows = head === 2 && width >= 400 ? 1 : head
-    const upright = Array.from(shapes.value.values()).filter(Boolean).length
-    const cols =
-      !head && rest === 2 && upright && width >= height * 0.68
-        ? 2
-        : !head && rest === 3 && upright >= 2 && width >= height
-          ? 3
-          : columns(rest, width, head ? height * 0.48 : height)
+    // Reserve room beside the group, so even an expanded preview cannot
+    // cover the controls of a participant in the next row (grid.spec.ts).
+    const group = floating && rest > 1 ? floating : undefined
+    const horizontal = width > height
+    const rowInset = group && !horizontal ? group.size + 'px ' : ''
+    const colInset = group && horizontal ? group.size + 'px ' : ''
+    const cols = group && rest >= 3 ? 2 : columns(rest, width, head ? height * 0.48 : height)
     const rows = Math.ceil(rest / cols)
     const tracks = side ? 'minmax(0, 2fr) minmax(0, 1fr)' : 'repeat(' + cols * 2 + ',minmax(0,1fr))'
-    const min = width < 600 ? 100 : 128
+    const min = floating || members.length === 1 ? 0 : width < 600 ? 100 : 128
     const main = focusRows
       ? 'repeat(' +
         focusRows +
@@ -246,12 +347,16 @@ export function useLayout(
       : ''
     const tail = rows ? 'repeat(' + rows + ',minmax(' + min + 'px,1fr))' : ''
     const style = {
-      gridTemplateColumns: tracks,
-      gridTemplateRows: side ? 'repeat(' + rest + ',minmax(108px,1fr))' : main + tail,
+      gridTemplateColumns: group?.right ? tracks + ' ' + colInset : colInset + tracks,
+      gridTemplateRows: side
+        ? 'repeat(' + rest + ',minmax(108px,1fr))'
+        : group?.bottom
+          ? main + tail + ' ' + rowInset
+          : rowInset + main + tail,
     }
     const slots = new Map<string, { gridColumn: string; gridRow: string }>()
     let offset = 0
-    for (const id of ['self', ...ids.value]) {
+    for (const id of members) {
       const focus = featured.value.indexOf(id)
       if (focus >= 0) {
         const paired = head === 2 && focusRows === 1
@@ -263,13 +368,17 @@ export function useLayout(
         const row = Math.floor(offset / cols)
         const inset = row === rows - 1 ? (cols - (rest % cols)) % cols : 0
         slots.set(id, {
-          gridColumn: side ? '2' : 1 + 2 * (offset % cols) + inset + ' / span 2',
-          gridRow: String(side ? offset + 1 : focusRows + row + 1),
+          gridColumn: side
+            ? '2'
+            : 1 + 2 * (offset % cols) + inset + (colInset && !group?.right ? 1 : 0) + ' / span 2',
+          gridRow: String(
+            side ? offset + 1 : focusRows + row + 1 + (rowInset && !group?.bottom ? 1 : 0),
+          ),
         })
         offset++
       }
     }
-    return { style, slots }
+    return { style, slots, strip: false }
   })
   let observer: ResizeObserver | undefined
   onMounted(() => {
@@ -315,9 +424,14 @@ export function useLayout(
   const tiles = (el: HTMLElement) =>
     Array.from(el.querySelectorAll<HTMLElement>('.tile:not(.pop-leave-active)'))
   let pending = false
-  watch([active, ids, featured, viewport, () => grid.value.style.gridTemplateColumns], () => {
+  watch([active, ids, featured, viewport, inset, () => grid.value.style.gridTemplateColumns], () => {
     const el = board.value
-    if (!el || pending || reduced.matches) return
+    if (!el || pending) return
+    const local = el.querySelector<HTMLElement>('.tile.local')
+    if (reduced.matches) {
+      local?.style.removeProperty('translate')
+      return
+    }
     pending = true
     const before = new Map<HTMLElement, { rect: DOMRect; velocity: Box }>()
     const bounds = el.getBoundingClientRect()
@@ -331,6 +445,9 @@ export function useLayout(
       })
       before.set(tile, { rect, velocity: velocityAt(running.get(tile)) })
     }
+    // Capture the released drag position before transferring motion to
+    // the same spring used for grid changes.
+    local?.style.removeProperty('translate')
     stopMotion()
     void nextTick(() => {
       pending = false
@@ -351,5 +468,5 @@ export function useLayout(
       }
     })
   })
-  return { mode, pins, featured, speaker, talking, aspect, grid, count, pin, select, freezeExit }
+  return { mode, pins, featured, speaker, talking, inset, dock, grid, count, pin, select, freezeExit }
 }

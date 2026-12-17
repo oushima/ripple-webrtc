@@ -339,12 +339,83 @@ main {
 }
 /* KEEP: the last tile overshot a scrollable board in 17 of 41 frames.
    Clip the spring without scrollbar gutters (grid.spec.ts). */
-.calling .board.solo {
+.calling .board.solo,
+.calling .board.has-inset {
   overflow: clip;
+}
+.calling .board.strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+}
+.board.strip .tile:not(.anchored) {
+  scroll-snap-align: start;
 }
 .calling .tile {
   box-shadow: none;
   border-radius: 26px;
+}
+.calling .tile.floating {
+  position: absolute;
+  grid-area: auto;
+  z-index: 4;
+  border-radius: clamp(15px, 4vw, 23px);
+  box-shadow:
+    0 6px 20px rgb(0 0 0/0.24),
+    0 1px 3px rgb(0 0 0/0.12);
+  touch-action: none;
+}
+.tile.floating .avatar {
+  width: min(55cqw, 55cqh);
+  translate: 0 0;
+}
+.tile.floating .self-label {
+  display: none;
+}
+.tile.floating .view-handle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  color: var(--white);
+  border-radius: inherit;
+  touch-action: none;
+  cursor: grab;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 7px;
+  transform: none;
+}
+.tile.floating .view-handle:active {
+  cursor: grabbing;
+  transform: none;
+}
+.view-handle .icon {
+  height: 28px;
+  width: 28px;
+  border-radius: 50%;
+  padding: 6px;
+  background: var(--glass);
+}
+.tile.floating:has(.status) .view-handle .icon {
+  opacity: 0;
+}
+.tile.floating .status {
+  z-index: 4;
+  pointer-events: none;
+}
+.layout-choices.views {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.layout-choices.views button {
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.board.has-inset .tile:not(.local) {
+  min-height: 0;
 }
 /* The layout spring owns entry and movement. Vue handles the fade. */
 .board .tile.pop-enter-active {
@@ -355,10 +426,11 @@ main {
 }
 .board .tile.pop-leave-active {
   transform-origin: center;
-  position: absolute;
+  position: absolute !important;
   grid-area: auto !important;
-  inset: var(--exit-y) auto auto var(--exit-x);
-  width: var(--exit-w);
+  margin: 0 !important;
+  inset: var(--exit-y) auto auto var(--exit-x) !important;
+  width: var(--exit-w) !important;
   height: var(--exit-h);
   z-index: 1;
 }
@@ -428,17 +500,34 @@ video,
   height: 100%;
   object-fit: contain;
   opacity: 0;
-  transition:
-    opacity 300ms var(--out),
-    transform var(--move);
+  /* KEEP: interpolating scaleX(-1) through zero showed the camera
+     edge-on during a lens switch (mobile.spec.ts). Fade the held image. */
+  transition: opacity 240ms var(--out);
 }
 video.fill,
 .ios-preview.fill {
   object-fit: cover;
 }
-.live video,
-.live .ios-preview {
-  background: color-mix(in srgb, var(--tile-tint) 14%, #101417);
+.tile,
+.tile * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+/* Only one curved clip. A lighter layer underneath the camera made a
+   thin green seam at the edges on Safari. */
+.tile.live {
+  background: var(--black);
+  transition: none;
+}
+.tile.live :is(.aura, .grain) {
+  opacity: 0;
+  animation: none;
+  visibility: hidden;
+}
+.live :is(video, .ios-preview, .held) {
+  background: var(--black);
 }
 video.mirror,
 .ios-preview.mirror {
@@ -625,6 +714,17 @@ textarea,
   text-align: center;
   color: var(--ink);
   background: var(--clear);
+}
+/* KEEP: apply after the field shadow reset. iOS supplies a yellow fill
+   despite autocomplete being off (focus.spec.ts). */
+.field input:is(:autofill, :-webkit-autofill) {
+  border-radius: inherit;
+}
+input.display-name:is(:autofill, :-webkit-autofill),
+.field input:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  box-shadow: inset 0 0 0 100vmax var(--field);
 }
 textarea {
   resize: vertical;
@@ -1807,6 +1907,7 @@ button.tag {
     transform: scaleY(0.28);
   }
 }
+.window-button,
 .pin {
   position: absolute;
   z-index: 2;
@@ -1817,6 +1918,36 @@ button.tag {
   color: var(--white);
   background: var(--glass);
 }
+.window-button {
+  right: 64px;
+}
+.tile:has(.window-button) .tag {
+  max-width: calc(100% - 136px);
+}
+@container (max-width:300px) or (max-height:200px) {
+  .window-button {
+    top: 5px;
+    right: 51px;
+  }
+  .tile:has(.window-button) .tag {
+    max-width: calc(100% - 108px);
+  }
+}
+@container (max-width:192px) {
+  .window-button {
+    top: auto;
+    bottom: 6px;
+    right: auto;
+    left: 6px;
+  }
+  .tile:has(.window-button) .tag {
+    max-width: calc(100% - 64px);
+  }
+  .tile:has(.window-button) .status {
+    max-width: calc(100% - 62px);
+  }
+}
+.window-button .icon,
 .pin .icon {
   width: 18px;
   height: 18px;
@@ -1837,6 +1968,13 @@ button.tag {
   max-width: calc(100% - 24px);
   justify-content: center;
   overflow-wrap: anywhere;
+}
+.board.single-inset .tile:not(.local) .status {
+  max-width: calc(50% - 22px);
+}
+.board.single-inset.dock-right .tile:not(.local) .status {
+  left: 12px;
+  right: auto;
 }
 .calling .status .round {
   height: 44px;
@@ -2315,11 +2453,6 @@ button.tag {
     align-self: center;
   }
 }
-.live.liquid video,
-.live.liquid .ios-preview,
-.live.liquid .held {
-  background: transparent;
-}
 .held {
   position: absolute;
   inset: 0;
@@ -2485,7 +2618,7 @@ button.tag {
   border-radius: 50%;
 }
 .local.inspecting :is(video, .ios-preview),
-.local.live video:has(+ .ios-preview) {
+.tile.live video:has(+ .ios-preview) {
   opacity: 0;
 }
 .outgoing-preview canvas.mirror {

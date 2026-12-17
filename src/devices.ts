@@ -211,6 +211,12 @@ export function useDevices(
     if (kind === 'audio') routes.actual.value = undefined
     const t = raw[kind]
     delete raw[kind]
+    // KEEP: disabling alone kept capture live. Release the hardware and
+    // ignore stale device callbacks after explicit mute (focus.spec.ts).
+    if (t && kind === 'audio') {
+      t.onmute = t.onunmute = t.onended = null
+      t.enabled = false
+    }
     t?.stop()
     if (!replacing) {
       state[kind] = next
@@ -293,15 +299,6 @@ export function useDevices(
     pipeline.adjust({ ...touch })
     if (next === 'Aura') pipeline.setShade(shade)
     void pipeline.set(next, photo)
-  }
-  // KEEP: muting used to end the source and prompt for another one.
-  // Change to silence synchronously on the negotiated track (audio-routes.spec.ts).
-  function toggleMuted() {
-    const t = raw.audio
-    if (!t || t.readyState !== 'live') return false
-    t.enabled = !t.enabled
-    state.audio = t.enabled ? (t.muted ? 'paused' : 'on') : 'off'
-    return true
   }
   async function toggle(
     kind: MediaKind,
@@ -582,7 +579,6 @@ export function useDevices(
     selectMic,
     routes,
     release: stop,
-    toggleMuted,
     micId,
     speakerId,
     permissionsReady: () => checks,

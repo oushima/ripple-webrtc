@@ -240,6 +240,33 @@ test('a three-lens phone switches front to back and back without flashing the av
       .locator('.controls button')
       .evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().x)))
   const settled = await positions()
+  const coverage = await page.evaluateHandle(() => {
+    let frames = 0,
+      narrow = 0,
+      exposed = 0,
+      done = false
+    const tile = document.querySelector<HTMLElement>('.local')!
+    const sample = () => {
+      if (done) return
+      frames++
+      const media = tile.querySelector('.held.show') ?? tile.querySelector('video')!
+      const m = getComputedStyle(media)
+      if (Math.abs(new DOMMatrixReadOnly(m.transform === 'none' ? undefined : m.transform).a) < 0.99)
+        narrow++
+      if (
+        !tile.classList.contains('live') ||
+        m.objectFit !== 'cover' ||
+        getComputedStyle(tile.querySelector('.aura')!).opacity !== '0'
+      )
+        exposed++
+      requestAnimationFrame(sample)
+    }
+    sample()
+    return () => {
+      done = true
+      return { frames, narrow, exposed }
+    }
+  })
   await flip.click()
   await expect(page.locator('.held.show')).toHaveCount(1)
   await page.waitForTimeout(400)
@@ -251,6 +278,11 @@ test('a three-lens phone switches front to back and back without flashing the av
   await button(page, 'Switch camera to Front').click()
   await expect(page.locator('.local .tag')).toHaveText('Front')
   await expect(flip).toBeEnabled()
+  await page.waitForTimeout(400)
+  const report = await coverage.evaluate((stop) => stop())
+  expect(report.frames).toBeGreaterThan(5)
+  expect(report.narrow).toBe(0)
+  expect(report.exposed).toBe(0)
   expect(await positions()).toEqual(settled)
 })
 test('browser toolbar height changes do not resize a mobile preview', async ({ page }) => {

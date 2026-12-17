@@ -1,10 +1,13 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
-import { Pencil, MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
+import { PictureInPicture2, Shrink, Pencil, MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
 import Icon from './Icon.vue'
+import SelfViewHandle from './SelfView.vue'
+import type { SelfView } from './layout'
 import { appleMobile } from './effects'
+import { usePicture } from './picture'
 import type { Presence } from './call'
 const props = defineProps<{
   shade: number
@@ -12,12 +15,13 @@ const props = defineProps<{
   user: Presence
   stream?: MediaStream
   local?: boolean
+  inset?: SelfView
   mirror?: boolean
   viewer?: HTMLCanvasElement
   mirrorOut?: boolean
   status?: string
   weak?: boolean
-  cell?: { gridColumn: string; gridRow: string }
+  cell?: Record<string, string>
   featured?: boolean
   pinned?: boolean
   pinnable?: boolean
@@ -31,7 +35,6 @@ const props = defineProps<{
   lens?: string
   displayName?: string
   sink?: string
-  liquid?: boolean
 }>()
 const emit = defineEmits<{
   rename: []
@@ -42,14 +45,16 @@ const emit = defineEmits<{
   swapped: []
   routeError: []
   playbackBlocked: [blocked: boolean]
-  aspect: [ratio: number]
+  dock: [right: boolean, bottom: boolean, large: boolean]
 }>()
 const player = ref<HTMLVideoElement>()
 const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
 // KEEP: iOS Safari showed a blank native layer despite advancing decoded
 // frames. The simulator preview test checks actual portrait and landscape pixels.
-const projectPreview = props.local && appleMobile
+// KEEP: test calls have a second, independent decoder. Safari can show
+// its native layer as a blank tile even with live frames (focus.spec.ts).
+const projectPreview = (props.local || props.testCall) && appleMobile
 watchEffect(
   (cleanup) => {
     // KEEP: route one decoded player to the visible surface. Opening
@@ -146,6 +151,7 @@ watch(
 )
 const still = ref<HTMLCanvasElement>()
 const held = ref(false)
+const heldMirror = ref(false)
 let resetStill = 0,
   waiting = 0,
   prior: MediaStream | undefined
@@ -178,8 +184,7 @@ watch(
       const ratio = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
       c.width = Math.round(video.videoWidth * ratio)
       c.height = Math.round(video.videoHeight * ratio)
-      c.classList.toggle('mirror', !!props.mirror)
-      c.classList.toggle('fill', !!props.fill)
+      heldMirror.value = !!props.mirror
       c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height)
       held.value = true
     }
@@ -196,7 +201,6 @@ onBeforeUnmount(() => {
   clearTimeout(waiting)
   clearTimeout(resetStill)
 })
-let orientation = 0
 function ready() {
   const el = player.value
   if (!el?.srcObject || el.paused || !el.videoWidth || el.readyState < 2) return
@@ -204,25 +208,6 @@ function ready() {
   blockedVideo.value = false
   playing.value = true
   if (props.swapping) emit('swapped')
-  measure()
-}
-function measure() {
-  const v = player.value
-  if (!v?.videoHeight || !v.videoWidth) return
-  const ratio = v.videoWidth / v.videoHeight
-  const next = ratio > 1 ? 1 : -1
-  if (orientation !== next) {
-    if (orientation && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      v.animate(
-        [
-          { scale: '0.92', opacity: 0.72 },
-          { scale: '1', opacity: 1 },
-        ],
-        { duration: 480, easing: getComputedStyle(v).getPropertyValue('--spring').trim() },
-      )
-    orientation = next
-    emit('aspect', ratio)
-  }
 }
 const blockedAudio = ref(false)
 const blockedVideo = ref(false)
@@ -234,6 +219,13 @@ const playing = ref(false)
 const videoOn = computed(
   () => held.value || ((props.user.video === 'on' || props.user.video === 'paused') && playing.value),
 )
+const {
+  available: canPopOut,
+  active: poppedOut,
+  pending: changingWindow,
+  error: windowError,
+  toggle: toggleWindow,
+} = usePicture(player, () => !props.local && videoOn.value)
 const label = computed(() => (props.local ? 'You' : props.user.name || 'Guest'))
 const initials = computed(() =>
   (props.local ? props.displayName || '' : props.user.name)
@@ -245,10 +237,11 @@ const initials = computed(() =>
     .toUpperCase(),
 )
 const statusText = computed(() => {
+  if (windowError.value) return windowError.value
   if (props.status) return props.status
   if (props.user.video === 'on' && !playing.value && !blockedVideo.value && !props.swapping)
     return 'Starting camera'
-  if (props.weak) return 'Poor connection'
+  if (props.weak) return props.testCall ? 'Reduced quality' : 'Poor connection'
   if (props.user.hidden && !props.local) return 'In another app'
   const labels: string[] = []
   for (const kind of ['video', 'audio'] as const) {
@@ -312,10 +305,6 @@ function bind(kind: 'audio' | 'video') {
       blocked.value = false
       if (kind === 'video') {
         playing.value = false
-        if (orientation) {
-          orientation = 0
-          emit('aspect', 0)
-        }
         el.muted = true
         el.defaultMuted = true
         el.autoplay = true
@@ -394,22 +383,33 @@ function resume() {
 <template>
   <div
     class="tile"
-    :class="{ local, live: videoOn, featured, speaking, pinned, liquid, swapping, inspecting: !!viewer }"
-    :style="{ ...cell, '--hue': hue(shade) }"
+    @selectstart.prevent
+    @dragstart.prevent
+    :class="{
+      local,
+      live: videoOn,
+      featured,
+      speaking,
+      pinned,
+      swapping,
+      inspecting: !!viewer,
+      floating: !!inset,
+      expanded: inset?.large,
+      anchored: cell?.position === 'sticky',
+    }"
+    :style="{ ...cell, ...inset?.style, '--hue': hue(shade) }"
     :data-shade="shade"
     :data-member="member"
   >
-    <Aura :slot-index="shade" :paused="(videoOn && !liquid) || black" />
+    <Aura :slot-index="shade" :paused="videoOn || black" />
     <div class="grain" aria-hidden="true"></div>
     <video
       ref="player"
       :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
       :class="{ mirror, fill }"
-      @loadedmetadata="measure"
       @loadeddata="ready"
       @canplay="ready"
       autoplay
-      @resize="measure"
       muted
       playsinline
       @playing="ready"
@@ -422,7 +422,13 @@ function resume() {
       :class="{ mirror, fill }"
       aria-hidden="true"
     ></canvas>
-    <canvas v-if="local" ref="still" class="held" :class="{ show: held }" aria-hidden="true"></canvas>
+    <canvas
+      v-if="local"
+      ref="still"
+      class="held"
+      :class="{ show: held, mirror: heldMirror, fill }"
+      aria-hidden="true"
+    ></canvas>
     <audio v-if="!local && !testCall" ref="sound"></audio>
     <div class="avatar" aria-hidden="true">
       <Transition name="pop" mode="out-in">
@@ -434,9 +440,24 @@ function resume() {
         </svg>
       </Transition>
     </div>
+    <SelfViewHandle v-if="inset && !tap" :view="inset" @dock="(r, b, l) => emit('dock', r, b, l)" />
     <Transition name="pop">
       <button
-        v-if="pinnable"
+        v-if="canPopOut"
+        type="button"
+        class="window-button round"
+        :aria-pressed="poppedOut"
+        :disabled="changingWindow"
+        :aria-label="(poppedOut ? 'Close Picture in Picture for ' : 'Picture in Picture for ') + label"
+        :title="poppedOut ? 'Close Picture in Picture' : 'Picture in Picture'"
+        @click="toggleWindow"
+      >
+        <Icon :icon="poppedOut ? Shrink : PictureInPicture2" />
+      </button>
+    </Transition>
+    <Transition name="pop">
+      <button
+        v-if="pinnable && !inset"
         type="button"
         class="pin round"
         :aria-label="(pinned ? 'Unpin ' : 'Pin ') + label"

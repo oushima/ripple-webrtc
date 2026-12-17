@@ -35,7 +35,7 @@ Tap **Audio** on the phone screen or open **Settings → Audio devices**. Speake
 
 Explicit choices are stored in this browser using device IDs. The app does not save hardware names or send the selection to the broker or other participants. If the browser changes the IDs, disallows storage or revokes permission, a device may need to be selected again. Choosing a microphone while muted never turns it on.
 
-**Mute** during a call disables the microphone track and sends silence. The track remains attached so **Unmute** can resume without reopening the microphone. The browser may still show the microphone in use. **Stop video** releases the camera. Hangup releases both devices.
+**Mute** stops Ripple’s microphone capture. **Unmute** requests a new track on the existing connection, so restarting can take a moment or require permission. The camera and receiving media players stay attached. **Stop video** releases the camera. On iPhone the [green indicator](https://support.apple.com/en-us/108331) can stay on for the camera alone. Another page or app can also keep a device in use.
 
 ### Sounds
 
@@ -68,7 +68,11 @@ Ripple has no fixed participant count. In a [full mesh](https://www.rfc-editor.o
 
 The practical limit depends on the slowest uplinks, available download speed, how many people send video, and each device's ability to encode and decode it. WebRTC also needs a reachable path between each pair. The browser may refuse more connections or reduce quality. Turn off video or background effects if a device struggles. A selective forwarding unit can reduce the sending load for larger meetings. Ripple uses direct peer connections even with the optional Go service.
 
-Select **Call size** before joining or use the participant count during a call. **Grid** keeps the tiles equal. **Speaker** emphasizes a remote participant based on reported audio levels. Pin up to two tiles to override that choice. Layout and pins apply only to your screen. Small screens scroll when the tiles need more room.
+Select **Call size** before joining or tap the participant count during a call. Layout and pins apply only to your screen.
+
+- **Auto** makes the other person’s video the main picture. Drag your preview to a corner or move it with the arrow keys. Tap it to enlarge or reduce it. For small groups, the preview docks beside the other tiles when there is space. For larger video calls on tall screens, four participants stay in view. Swipe along the bottom row for the rest.
+- **Grid** keeps the tiles equal. **Speaker** emphasizes a participant based on reported audio levels. In groups, tap a participant or use the pin button to keep up to two people in view. Selecting a layout clears pins.
+- **Picture in Picture** opens a supported receiving video over other apps. This requires browser support for that stream and permission from any embedding page. The operating system controls window size and placement. The browser can suspend background capture. The system window shows the decoded video without Ripple’s page-level cropping or mirroring.
 
 ## Connect across networks
 
@@ -107,7 +111,7 @@ Including inference cost **I(M)**, the algorithm uses **O(P + M + I(M))** work p
 
 ## During the call
 
-- Video fits the whole frame by default. Change **Fill video tiles** in **Call layout** to crop instead. Each player tracks its own camera dimensions independently of the viewer's screen. Speaking participants light up. Tap another person's name to mute or unmute playback on this device. Nobody can switch on someone else's microphone.
+- Video fills each tile by default. Turn off **Fill video tiles** in **Call layout** to see the entire picture with its original aspect ratio. Each player tracks its own camera dimensions independently of the viewer's screen. Speaking participants light up. Tap another person's name to mute or unmute playback on this device. Nobody can switch on someone else's microphone.
 - Under **Background**, choose an animated Aura, blur or local replacement photo. Polish softens fine detail. Lighting lifts shadows and Warmth adjusts color. They change the outgoing image too. The default original path has no processing worker.
 - **Mirror my preview** controls the self-view. **Mirror for others** tells the other Ripple clients how to display your video. Leave it off to keep signs and text readable. **What others see** shows this choice before compression using the existing camera player. Both options are independent and the receiving browser mirrors the picture locally. For a photo background, use a browser-readable image up to 12 MB. Drag, pinch or use arrow keys and the Zoom slider. Rotate or flip the crop, then select Use photo. Removing the active background with a live camera switches to Aura. Choosing Original reveals the room.
 - **Chat** carries text, 63 original animated stickers and local GIFs on a separate peer data channel. Each GIF is limited to 2 MiB, 1024 pixels per side, 240 frames and 24 million full-frame pixels. Up to 100 messages and four GIFs are retained locally until leaving. No chat database or GIF service is used. There is no replay for later arrivals. Recipients can still save what they see.
@@ -156,7 +160,7 @@ Serve the static build at the iframe source. Allow camera and microphone access 
 <iframe
   title="Ripple video call"
   src="./ripple/"
-  allow="camera; microphone; speaker-selection"
+  allow="camera; microphone; speaker-selection; picture-in-picture"
   style="width: 100%; height: 85dvh; border: 0"
 ></iframe>
 ```

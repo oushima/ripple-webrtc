@@ -10,6 +10,116 @@ async function createRoom(host: Page) {
   return link
 }
 
+test('four remote tiles stay clear of the movable camera and the roster remains mounted', async ({
+  browser,
+}) => {
+  test.setTimeout(65000)
+  const host = await user(browser, 'Host')
+  const guestBrowser = await guests(browser)
+  const team: Page[] = []
+  try {
+    await host.setViewportSize({ width: 390, height: 660 })
+    const link = await createRoom(host)
+    for (const name of ['One', 'Two', 'Three', 'Four']) {
+      const guest = await user(guestBrowser, name, link)
+      team.push(guest)
+      if (name === 'One') await button(guest, 'Camera').click()
+      await button(guest, 'Enter').click()
+      await connected(host, team.length)
+    }
+    const me = host.locator('.local')
+    const original = await me.locator('video').elementHandle()
+    await expect(me).toHaveClass(/floating/)
+    const check = async () => {
+      // Let the resize observer and the last joining member finish their
+      // springs before comparing the actual painted edges.
+      await host.locator('.board').evaluate(async (board) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        await Promise.all(
+          Array.from(board.querySelectorAll('.tile')).flatMap((el) =>
+            el.getAnimations().map((anim) => anim.finished.catch(() => {})),
+          ),
+        )
+      })
+      const report = await host.locator('.board').evaluate((board) => {
+        const mine = board.querySelector('.local')!.getBoundingClientRect()
+        const others = Array.from(board.querySelectorAll('.tile:not(.local)'), (el) =>
+          el.getBoundingClientRect(),
+        )
+        const cover = others.some(
+          (box) =>
+            box.left < mine.right &&
+            box.right > mine.left &&
+            box.top < mine.bottom &&
+            box.bottom > mine.top,
+        )
+        const spread = (key: 'width' | 'height') =>
+          Math.max(...others.map((el) => el[key])) - Math.min(...others.map((el) => el[key]))
+        const buttons = Array.from(board.querySelectorAll<HTMLElement>('.tile:not(.local) button'))
+        const blocked = buttons
+          .filter((el) => {
+            const r = el.getBoundingClientRect()
+            return (
+              r.width > 0 &&
+              !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+            )
+          })
+          .map((el) => el.ariaLabel)
+        return {
+          cover,
+          widthDelta: spread('width'),
+          heightDelta: spread('height'),
+          blocked,
+          peers: others.length,
+        }
+      })
+      expect(report).toMatchObject({ cover: false, blocked: [], peers: 4 })
+      expect(report.widthDelta).toBeLessThan(1)
+      expect(report.heightDelta).toBeLessThan(1)
+    }
+    await check()
+    await button(host, 'Enlarge self-view').click()
+    await check()
+    await button(host, 'Reduce self-view').press('ArrowUp')
+    await check()
+    await host.setViewportSize({ width: 1140, height: 760 })
+    await check()
+    await host
+      .locator('.tile:not(.local)')
+      .first()
+      .click({ position: { x: 80, y: 90 } })
+    await expect(host.locator('.tile.pinned')).toHaveCount(1)
+    await host.locator('.tile.pinned .pin').click()
+    await check()
+    expect(await original!.evaluate((el) => el.isConnected)).toBe(true)
+    await host.setViewportSize({ width: 390, height: 714 })
+    for (const name of ['Five', 'Six']) {
+      const guest = await user(guestBrowser, name, link)
+      team.push(guest)
+      await button(guest, 'Enter').click()
+      await connected(host, team.length)
+    }
+    await expect(host.locator('.board')).toHaveClass(/strip/)
+    await host.waitForTimeout(740)
+    const shift = await host.locator('.board').evaluate(async (el) => {
+      const items = Array.from(el.querySelectorAll('.tile:not(.local)'))
+      const positions = () => items.map((t) => t.getBoundingClientRect().x)
+      const start = positions()
+      el.scrollLeft = el.scrollWidth
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return positions().map((n, i) => Math.round(n - start[i]))
+    })
+    expect(shift.slice(0, 4)).toEqual([0, 0, 0, 0])
+    expect(shift[5]).toBeLessThan(-30)
+    await Promise.all(team.slice(1).map((guest) => button(guest, 'End call').click()))
+    await connected(host, 1)
+    await expect(me).toHaveClass(/floating/)
+    expect(await original!.evaluate((el) => el.isConnected)).toBe(true)
+  } finally {
+    await Promise.all([host, ...team].map((p) => p.close()))
+  }
+})
+
 test('the last tile expands without exposing scrollbars on a spring overshoot', async ({ browser }) => {
   const host = await user(browser, 'Host')
   await host.setViewportSize({ width: 1366, height: 680 })

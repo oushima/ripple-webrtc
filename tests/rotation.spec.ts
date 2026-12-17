@@ -51,6 +51,10 @@ test('a remote camera rotates independently of the receiving screen and keeps it
     await expect.poll(ratio).toBeLessThan(0.7)
     const frame = await player.evaluate((el: HTMLVideoElement) => el.currentTime)
     await remote.setViewportSize({ width: 568, height: 320 })
+    await expect(player).toHaveCSS('object-fit', 'cover')
+    await button(remote, 'Call layout').click()
+    await remote.getByRole('switch', { name: 'Fill video tiles' }).click()
+    await button(remote, 'Close').click()
     await expect(player).toHaveCSS('object-fit', 'contain')
     await expect
       .poll(() => player.evaluate((el: HTMLVideoElement) => el.currentTime))

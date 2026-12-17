@@ -13,6 +13,7 @@ import {
   Smartphone,
   VolumeX,
   LayoutGrid,
+  PictureInPicture2,
   UsersRound,
   GalleryVerticalEnd,
   Video,
@@ -48,7 +49,7 @@ import QualityPanel from './QualityPanel.vue'
 import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
 import { useMotion } from './motion'
-import { useLayout } from './layout'
+import { useLayout, type LayoutMode } from './layout'
 import { useDevices } from './devices'
 import { supported, appleMobile } from './effects'
 import { useCall, type MediaKind } from './call'
@@ -143,7 +144,7 @@ const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
 watch(shade, (value) => devices.setShade(value))
 const board = ref<HTMLElement>()
-const { mode, pins, featured, talking, aspect, grid, count, pin, select, freezeExit } = useLayout(
+const { mode, pins, featured, talking, inset, dock, grid, count, pin, select, freezeExit } = useLayout(
   people,
   active,
   hidden,
@@ -389,7 +390,7 @@ function resumeCall() {
   })
 }
 const muted = reactive(new Set<string>())
-const fill = ref(false)
+const fill = ref(true)
 function toggleMute(id: string) {
   if (muted.has(id)) muted.delete(id)
   else muted.add(id)
@@ -586,10 +587,6 @@ function save() {
 }
 function toggle(k: MediaKind) {
   warning.value = ''
-  if (k === 'audio' && (active.value || ringing.value) && devices.toggleMuted()) {
-    call.update()
-    return
-  }
   void devices.toggle(k)
 }
 function retry(k: MediaKind) {
@@ -929,7 +926,14 @@ watch(output, (code) => {
 watch(answering, (v) => {
   if (!v && pane.value === 'Send your reply') hide()
 })
-function chooseLayout(view: 'Grid' | 'Speaker') {
+function focusParticipant(event: MouseEvent) {
+  const target = event.target
+  if (!(target instanceof Element) || target.closest('button,a,input') || people.value.length < 2) return
+  const tile = target.closest<HTMLElement>('.tile[data-member]:not(.pop-leave-active)')
+  const id = tile?.dataset.member
+  if (id && people.value.some((p) => p.id === id && p.connected)) pin(id)
+}
+function chooseLayout(view: LayoutMode) {
   select(view)
   hide()
 }
@@ -1064,7 +1068,19 @@ onUnmounted(() => {
             <Icon :icon="Link2" />Share link
           </button>
         </div>
-        <div ref="board" class="board" :class="{ solo: !people.length }" :style="grid.style">
+        <div
+          ref="board"
+          class="board"
+          @click="focusParticipant"
+          :class="{
+            solo: !people.length,
+            strip: grid.strip,
+            'has-inset': !!inset,
+            'single-inset': inset && people.length === 1,
+            'dock-right': inset?.right,
+          }"
+          :style="grid.style"
+        >
           <Tile
             local
             @retry="devices.retryCamera"
@@ -1074,9 +1090,9 @@ onUnmounted(() => {
             :swapping="switching"
             @swapped="devices.finishSwitch"
             :lens="enabled('video') ? cameraLabel : undefined"
-            :liquid="effect === 'Aura'"
             :fill="fill"
-            @aspect="aspect('self', $event)"
+            :inset="inset"
+            @dock="dock"
             :cell="grid.slots.get('self')"
             :featured="featured.includes('self')"
             :pinned="pins.includes('self')"
@@ -1108,7 +1124,6 @@ onUnmounted(() => {
               :pinned="pins.includes(person.id)"
               :speaking="talking.includes(person.id)"
               :fill="fill"
-              @aspect="aspect(person.id, $event)"
               :silenced="muted.has(person.id)"
               @mute="toggleMute(person.id)"
               :pinnable="person.connected || pins.includes(person.id)"
@@ -1419,6 +1434,7 @@ onUnmounted(() => {
                   />
                 </div>
                 <input
+                  class="display-name"
                   aria-label="Display name"
                   maxlength="32"
                   v-model="nameDraft"
@@ -1719,20 +1735,29 @@ onUnmounted(() => {
             </template>
             <template v-else-if="pane === 'Call layout' || pane === 'Call size'">
               <template v-if="pane === 'Call layout'">
-                <div class="layout-choices">
+                <div class="layout-choices views">
                   <button
                     type="button"
-                    v-for="view in ['Grid', 'Speaker'] as const"
+                    v-for="view in ['Auto', 'Grid', 'Speaker'] as const"
                     :key="view"
                     :aria-pressed="!pins.length && mode === view"
                     @click="chooseLayout(view)"
                   >
-                    <Icon :icon="view === 'Grid' ? LayoutGrid : GalleryVerticalEnd" />{{ view }}
+                    <Icon
+                      :icon="
+                        view === 'Auto'
+                          ? PictureInPicture2
+                          : view === 'Grid'
+                            ? LayoutGrid
+                            : GalleryVerticalEnd
+                      "
+                    />{{ view }}
                   </button>
                 </div>
                 <p>
-                  Grid keeps everyone the same size. Speaker enlarges the person talking when the browser
-                  reports their audio level.
+                  Auto puts your preview in a corner for small video calls. Drag it to move or tap to
+                  resize. In larger calls swipe across the bottom row to see more people. Grid keeps
+                  tiles equal. Speaker follows the person talking.
                 </p>
                 <div class="rows">
                   <button type="button" role="switch" :aria-checked="fill" @click="fill = !fill">
@@ -1743,7 +1768,11 @@ onUnmounted(() => {
                   Turn off Fill to see the entire frame as cameras rotate. Tap a name to mute or unmute
                   someone on this device.
                 </p>
-                <p>Pin up to two people to keep them in view. Choosing a layout clears your pins.</p>
+                <p>
+                  Tap a participant to pin or unpin them. Keep up to two pinned. Choosing a layout clears
+                  pins.
+                </p>
+                <p>Use the Picture in Picture button on a supported video to watch it outside Ripple.</p>
                 <h3>{{ count === 1 ? '1 person' : count + ' people' }} connected</h3>
                 <p v-if="count > 1">
                   A full call with {{ count }} people uses {{ (count * (count - 1)) / 2 }}

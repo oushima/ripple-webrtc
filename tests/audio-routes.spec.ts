@@ -12,7 +12,7 @@ async function listen(p: Page) {
   await expect(button(p, 'Answer')).toBeVisible()
 }
 
-test('repeated in-call mute keeps both senders and players live and leaves the other stream advancing', async ({
+test('repeated mute releases mic capture and keeps the connection, camera and players live', async ({
   browser,
 }) => {
   const a = await user(browser, 'River'),
@@ -37,16 +37,21 @@ test('repeated in-call mute keeps both senders and players live and leaves the o
         })
     })
     const before = await times()
-    const original = await a.evaluateHandle(() => window.pcs[0].getSenders().map((s) => s.track))
+    const original = await a.evaluateHandle(() =>
+      window.pcs[0].getSenders().map((s) => ({ sender: s, track: s.track })),
+    )
     for (let i = 0; i < 3; i++) {
       await button(a, 'Mute').click()
       await expect(
         remote.getByRole('button', { name: 'Mute River for me' }).locator('.icon'),
       ).toBeVisible()
-      expect(await a.evaluate(() => window.sources.find((t) => t.kind === 'audio')?.enabled)).toBe(false)
-      expect(await a.evaluate(() => window.sources.find((t) => t.kind === 'audio')?.readyState)).toBe(
-        'live',
-      )
+      expect(
+        await a.evaluate(() =>
+          window.sources
+            .filter((t) => t.kind === 'audio')
+            .every((t) => !t.enabled && t.readyState === 'ended'),
+        ),
+      ).toBe(true)
       if (i === 1) await remote.locator('audio').evaluate((el) => (el as HTMLAudioElement).pause())
       await button(a, 'Unmute').click()
       await expect
@@ -58,10 +63,15 @@ test('repeated in-call mute keeps both senders and players live and leaves the o
     }
     expect(
       await original.evaluate((tracks) =>
-        window.pcs[0].getSenders().every((s, i) => s.track === tracks[i]),
+        window.pcs[0]
+          .getSenders()
+          .every(
+            (s, i) =>
+              s === tracks[i].sender && (s.track?.kind === 'audio' || s.track === tracks[i].track),
+          ),
       ),
     ).toBe(true)
-    expect(await a.evaluate(() => window.sources.length)).toBe(2)
+    expect(await a.evaluate(() => window.sources.filter((t) => t.readyState === 'live').length)).toBe(2)
     await expect
       .poll(async () => {
         const t = await times()
@@ -294,7 +304,7 @@ test('a delayed saved output cannot leak call audio to the default speaker', asy
     await peer.close()
   }
 })
-test('declining while muted releases a retained preview mic and one tap enables it again', async ({
+test('muting before decline releases the preview mic and one tap enables it again', async ({
   page: p,
 }) => {
   await setup(p)

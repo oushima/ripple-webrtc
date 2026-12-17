@@ -774,6 +774,7 @@ export function useCall(
       else channel.close()
     }
     pc.ontrack = ({ track, receiver }) => {
+      if (testing.value) return // The far end of the local test supplies its decoded track.
       person.stream.addTrack(track)
       track.onunmute = () => {
         if (current(link)) quality.refresh(recipients())
@@ -1038,6 +1039,7 @@ export function useCall(
                 ...message,
                 shade: 1,
                 name: 'Test call',
+                audio: 'off',
                 video: message.receive === -1 ? 'off' : local().video,
               }),
             )
