@@ -1,5 +1,5 @@
 import { computed, ref, reactive, watch, onMounted, onUnmounted, type Ref } from 'vue'
-import { tones, defaultTone, renderSound, type Sound, type Cue } from './sounds'
+import { tones, defaultTone, renderSound, type Sound, type Cue, type Ringtone } from './sounds'
 
 const storageKey = 'ripple:sounds:v1'
 function preferences() {
@@ -50,7 +50,14 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   })
   let ctx: AudioContext | undefined, current: Playback | undefined
   let activation: Promise<void> | undefined
-  function resume(audio: AudioContext) {
+  let suspension: Promise<void> | undefined
+  function resume(audio: AudioContext): Promise<void> {
+    // KEEP: a pending idle suspend can finish after the next Play.
+    // Wait for that transition before testing the context state (sounds.spec.ts).
+    if (suspension)
+      return suspension.then(() => {
+        if (ctx === audio && current) return resume(audio)
+      })
     if (audio.state === 'running') return Promise.resolve()
     if (!activation) {
       const result = audio.resume().finally(() => {
@@ -65,53 +72,72 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     lastChat = -Infinity
   let cached: { tone: Sound; audio: Promise<AudioBuffer> } | undefined
   const cues = new Map<Sound, Promise<AudioBuffer>>()
-  let music: Promise<ArrayBuffer> | undefined
-  let refreshMusic = false
-  function loadMusic() {
-    if (!music) {
-      const url = new URL('ripple-3947e92a.mp3', document.baseURI)
-      const pending = fetch(url, {
-        credentials: 'omit',
-        cache: refreshMusic ? 'reload' : 'force-cache',
-        signal: AbortSignal.timeout(12000),
-      }).then((response) => {
+  // Keep compressed bytes for the selection and at most one other preview.
+  // Visiting the dialer should never download the entire collection.
+  const music = new Map<Ringtone, { bytes: Promise<ArrayBuffer>; controller: AbortController }>()
+  // KEEP: removing just the cache entry left nine transfers running on
+  // a quick audition. Cancel abandoned requests too (sounds.spec.ts).
+  function releaseMusic(keep?: Ringtone) {
+    for (const [tone, request] of music) {
+      if (tone === keep) continue
+      if (
+        !stopped &&
+        tone === selected.value &&
+        (line.value !== 'offline' || current?.source) &&
+        settings.ring &&
+        settings.volume
+      )
+        continue
+      request.controller.abort()
+      music.delete(tone)
+      if (cached?.tone === tone) cached = undefined
+    }
+  }
+  const refreshMusic = new Set<Ringtone>()
+  function loadMusic(tone: Ringtone) {
+    const existing = music.get(tone)
+    if (existing) return existing.bytes
+    releaseMusic(tone)
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 12000)
+    const pending = fetch(new URL(tone.file, document.baseURI), {
+      credentials: 'omit',
+      cache: refreshMusic.has(tone) ? 'reload' : 'force-cache',
+      signal: controller.signal,
+    })
+      .then((response) => {
         if (!response.ok) throw Error('Ringtone unavailable')
         return response.arrayBuffer()
       })
-      music = pending
-      void pending.catch(() => {
-        if (music === pending) music = undefined
-      })
-    }
-    return music
+      .finally(() => window.clearTimeout(timeout))
+    music.set(tone, { bytes: pending, controller })
+    void pending.catch(() => {
+      if (music.get(tone)?.bytes === pending) music.delete(tone)
+    })
+    return pending
   }
   watch([line, selected, () => settings.ring, () => settings.volume], () => {
-    if (
-      supported &&
-      line.value === 'ready' &&
-      selected.value === defaultTone &&
-      settings.ring &&
-      settings.volume
-    )
-      void loadMusic()
+    if (supported && line.value === 'ready' && settings.ring && settings.volume)
+      void loadMusic(selected.value)
   })
-  async function decodeMusic() {
-    const request = loadMusic()
+  async function decodeMusic(tone: Ringtone) {
+    const request = loadMusic(tone)
     const bytes = await request
+    if (stopped || music.get(tone)?.bytes !== request) throw Error('Superseded preview')
     const audio = new OfflineAudioContext(2, 1, 32000)
     let data: AudioBuffer
     try {
-      if (bytes.byteLength !== 269784) throw Error('Incomplete ringtone')
+      if (bytes.byteLength !== tone.bytes) throw Error('Incomplete ringtone')
       data = await audio.decodeAudioData(bytes.slice(0))
-      if (data.numberOfChannels !== 2 || data.duration < 17 || data.duration > 18)
+      if (data.numberOfChannels !== 2 || Math.abs(data.duration - tone.duration) > 0.15)
         throw Error('Unexpected ringtone')
-      if (music === request) refreshMusic = false
+      if (music.get(tone)?.bytes === request) refreshMusic.delete(tone)
     } catch (error) {
       // KEEP: evict bad bytes too. A successful response with damaged audio
       // previously replayed the short arrangement forever (sounds.spec.ts).
-      if (music === request) {
-        music = undefined
-        refreshMusic = true
+      if (music.get(tone)?.bytes === request) {
+        music.delete(tone)
+        refreshMusic.add(tone)
       }
       throw error
     }
@@ -125,24 +151,25 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     }
     return data
   }
-  // KEEP: never hold up a ring on a slow connection. Use the local phrase
-  // once and keep the full decode for the next play (sounds.spec.ts).
-  async function readyMusic(recording: Promise<AudioBuffer>) {
+  // KEEP: a slow line must still ring. Keep the full decode for the next play.
+  // Previews give the requested recording more time (sounds.spec.ts).
+  async function readyMusic(tone: Ringtone, recording: Promise<AudioBuffer>, item: Playback) {
     let timer = 0
     try {
       return await Promise.race([
         recording,
         new Promise<never>((_, reject) => {
-          timer = window.setTimeout(reject, 650)
+          timer = window.setTimeout(reject, item.purpose === 'preview' ? 8000 : 650)
         }),
       ])
-    } catch {
-      return renderSound(defaultTone)
+    } catch (error) {
+      if (current !== item) throw error
+      return renderSound(tone)
     } finally {
       clearTimeout(timer)
     }
   }
-  function buffer(tone: Sound) {
+  function buffer(tone: Sound, item: Playback) {
     if (typeof tone === 'string') {
       let b = cues.get(tone)
       if (!b) {
@@ -153,19 +180,26 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       return b
     }
     if (cached?.tone !== tone) {
-      const audio = tone === defaultTone ? decodeMusic() : renderSound(tone)
+      const audio = decodeMusic(tone)
       cached = { tone, audio }
       void audio.catch(() => {
         if (cached?.audio === audio) cached = undefined
       })
     }
-    return tone === defaultTone ? readyMusic(cached.audio) : cached.audio
+    return readyMusic(tone, cached.audio, item)
   }
   function park() {
     window.clearTimeout(idle)
     if (stopped || !ctx || current) return
     idle = window.setTimeout(() => {
-      if (!current && ctx?.state === 'running') void ctx.suspend().catch(() => {})
+      if (current || ctx?.state !== 'running' || suspension) return
+      const task = ctx
+        .suspend()
+        .catch(() => {})
+        .finally(() => {
+          if (suspension === task) suspension = undefined
+        })
+      suspension = task
     }, 900)
   }
   // KEEP: a slow switch to headphones let a preview reach the default
@@ -230,6 +264,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   }
   function stop() {
     const old = current
+    if (old?.purpose === 'preview') releaseMusic()
     current = undefined
     previewing.value = ''
     blocked.value = false
@@ -263,9 +298,9 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     let timeout = 0
     try {
       const [data, outputReady] = await Promise.race([
-        Promise.all([buffer(tone), routed, resume(audio)]),
+        Promise.all([buffer(tone, item), routed, resume(audio)]),
         new Promise<never>((_, reject) => {
-          timeout = window.setTimeout(reject, 1800)
+          timeout = window.setTimeout(reject, purpose === 'preview' ? 9500 : 1800)
         }),
       ])
       if (current !== item) return
@@ -324,6 +359,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       failure.value = 'Raise the sound volume to preview.'
       return
     }
+    if (blocked.value && speaker.value) route()
     void play(tone, 'preview')
   }
   function choose(name: string) {
@@ -401,11 +437,12 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   )
   function dispose() {
     if (saveTimer) save()
-    activation = undefined
+    activation = suspension = undefined
     stopped = true
     stop()
     cached = undefined
-    music = undefined
+    releaseMusic()
+    refreshMusic.clear()
     cues.clear()
     routed = Promise.resolve(true)
     if (ctx) void ctx.close().catch(() => {})

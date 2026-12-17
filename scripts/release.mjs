@@ -19,7 +19,24 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
-  ['public/ripple-3947e92a.mp3', '3947e92a2b91107c1ed5e8bfd98108d7c34d66fe221b207b9dcba33f984e73c6'],
+  ['public/ripple-b5b62f90.mp3', 'b5b62f900e10fe3cc1ad48bd625102245fd920c73db8ceb045a0ac441dd80d58'],
+  ['public/soda-pop-fe692672.mp3', 'fe692672008139b95a2a8e1f4b57489dfa6dfa5785a63484f06074c9926c90cf'],
+  ['public/sunroom-9f622e6d.mp3', '9f622e6dbf1eee7db46ca03aeef968fe834ab3e0f765ee9f83022bc1eacc5c48'],
+  [
+    'public/paper-plane-4cb28142.mp3',
+    '4cb28142d201adad358dfdd74bdf9527bd88b9c1ea5d663189329da23829e117',
+  ],
+  [
+    'public/pocket-arcade-e2021b8e.mp3',
+    'e2021b8e3a9d336ae32e8891aef33eb06855d415cf0056bdcce9b402a9bad344',
+  ],
+  ['public/bamboo-dac910e8.mp3', 'dac910e804b76d29d515c5b357a9a3047527d21cc0a3e4f12c6e05575c10fa49'],
+  ['public/cloud-nine-54a36f97.mp3', '54a36f9779b722a74a242f2405cccefdca0d067e8965e13713b17d3a689b92d7'],
+  ['public/orbit-f803a378.mp3', 'f803a3786088023d365764b6e244326f6ab225fb0db4bc4843f60dcf5161cf0c'],
+  [
+    'public/night-train-e0344b71.mp3',
+    'e0344b71b5103f4ac5b16af0bb56b53a8470088fa489ac92642fbb776c0122ce',
+  ],
   ['src/faces.svg', '5316158c7735cda2bb27ff33bfc109157cc9b0ddca82e3b2436e020a113be0b7'],
   ['public/NOTICE.txt', '169dc7e9f620f8edcca1be25e4b86d278a6aecf5422328c3961c830c06e7bfc5'],
   ['public/allow.png', 'd6cf4c22f492d50b8ad21eb79ddb58f2c17ec940078681a9f1bc322ede8bc833'],
