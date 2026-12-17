@@ -3,6 +3,13 @@ import { computed, ref, reactive, watch, onMounted, onUnmounted, nextTick } from
 import {
   Settings,
   CircleHelp,
+  MessageCircle,
+  Ellipsis,
+  CircleDot,
+  Square,
+  Download,
+  Volume2,
+  VolumeX,
   LayoutGrid,
   UsersRound,
   GalleryVerticalEnd,
@@ -24,17 +31,23 @@ import {
   ChevronRight,
   RefreshCw,
   Share,
+  Phone,
+  PhoneIncoming,
   ArrowUpRight,
 } from 'lucide'
 import Icon from './Icon.vue'
 import Tile from './Tile.vue'
 import Help from './Help.vue'
+import ChatPanel from './ChatPanel.vue'
 import QualityPanel from './QualityPanel.vue'
 import { defaultQuality, type Quality } from './quality'
+import { useMotion } from './motion'
 import { useLayout } from './layout'
 import { useDevices } from './devices'
 import { supported } from './effects'
 import { useCall, type MediaKind } from './call'
+import { useRecording } from './recording'
+import { useDial } from './dial'
 import { decode, iceConfig, type Invitation } from './invites'
 
 const name = ref(''),
@@ -47,7 +60,7 @@ const devices = useDevices(
   },
   preferences,
 )
-const { state, preview, canFlip, processing, secure, effect, blur, facing } = devices
+const { state, preview, canFlip, processing, secure, effect, touch, blur, facing } = devices
 const me = computed(() => ({
   name: name.value.trim(),
   audio: state.audio,
@@ -68,10 +81,11 @@ function setQuality(next: Partial<Quality>) {
 }
 const { people, active, assisted, online, busy, notice, problem, output, answering } = call
 const { shade } = call
+const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
 watch(shade, (value) => devices.setShade(value))
 const board = ref<HTMLElement>()
-const { mode, pins, featured, speaker, grid, count, pin, select, freezeExit } = useLayout(
+const { mode, pins, featured, talking, aspect, grid, count, pin, select, freezeExit } = useLayout(
   people,
   active,
   hidden,
@@ -81,19 +95,42 @@ const darkTile = ref(false)
 const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
   ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
   : location.host
-const settings = reactive({ signal: false, ice: false, urls: '', user: '', secret: '' })
+const settings = reactive({
+  signal: Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN),
+  ice: false,
+  urls: '',
+  user: '',
+  secret: '',
+})
 const warning = ref(''),
   error = ref(''),
   input = ref(''),
   response = ref('')
+const dial = useDial((room) => {
+  hide()
+  void join({ type: 'room', room })
+})
+const { state: line, number: lineNumber, caller, message: dialMessage } = dial
+const digits = ref('')
+const muted = reactive(new Set<string>())
+const fill = ref(false)
+function toggleMute(id: string) {
+  if (muted.has(id)) muted.delete(id)
+  else muted.add(id)
+}
 const dialog = ref<HTMLDialogElement>(),
   closing = ref(false),
   copied = ref(false)
 const pane = ref<
+  | 'Call options'
+  | 'Recording'
+  | 'Chat'
+  | 'Dial'
   | 'Call layout'
   | 'Call size'
   | 'Call quality'
   | 'Settings'
+  | 'Before you connect'
   | 'Device access'
   | 'Background'
   | 'Invite someone'
@@ -101,7 +138,25 @@ const pane = ref<
   | 'Send your reply'
   | ''
 >('')
+const recording = useRecording(
+  call,
+  board,
+  () => (state.audio === 'on' ? devices.track('audio') : null),
+  muted,
+  () => show('Recording'),
+)
+const { phase, info: recordInfo, owner, remaining, file: recordName, url: recordURL } = recording
+const recordingLive = computed(() => phase.value === 'recording' || phase.value === 'remote')
 const incoming = ref<Invitation>()
+const freezeControl = useMotion(dialog, [
+  active,
+  canFlip,
+  incoming,
+  phase,
+  () => settings.signal,
+  () => state.video,
+  () => state.audio,
+])
 const file = ref<HTMLInputElement>()
 const enabled = (kind: MediaKind) => ['on', 'paused', 'starting'].includes(state[kind])
 function action(k: MediaKind) {
@@ -133,6 +188,11 @@ let closeTimer = 0,
 function remember(event: MouseEvent) {
   if (!dialog.value?.open && event.target instanceof Element) previous = event.target.closest('button')
 }
+function lockLeaving(el: Element) {
+  if (el instanceof HTMLElement) el.inert = true
+  if (el.classList.contains('invite-ready'))
+    el.querySelector('textarea[readonly]')?.removeAttribute('aria-label')
+}
 function show(value: typeof pane.value) {
   shareRequest++
   clearTimeout(closeTimer)
@@ -141,6 +201,7 @@ function show(value: typeof pane.value) {
   copied.value = false
   closing.value = false
   pane.value = value
+  if (dialog.value) dialog.value.scrollTop = 0
   if (dialog.value && !dialog.value.open) {
     previous ??= document.activeElement as HTMLElement
     dialog.value.showModal()
@@ -148,6 +209,12 @@ function show(value: typeof pane.value) {
   }
 }
 function hide(immediate = false) {
+  if (pane.value === 'Recording' && phase.value === 'incoming') recording.stop()
+  if (pane.value === 'Before you connect') pendingAction = undefined
+  if (pane.value === 'Dial') {
+    dial.stop()
+    digits.value = ''
+  }
   if (!dialog.value?.open) return
   shareRequest++
   clearTimeout(copyTimer)
@@ -206,6 +273,43 @@ function openInvite() {
   show(answering.value ? 'Send your reply' : 'Invite someone')
   if (!output.value && !busy.value) void call.invite()
 }
+let pendingAction: (() => void) | undefined
+const access = (k: MediaKind) =>
+  state[k] === 'paused'
+    ? 'Paused'
+    : state[k] === 'starting'
+      ? 'Starting'
+      : state[k] === 'unavailable'
+        ? 'Unavailable'
+        : state[k] === 'on'
+          ? 'On'
+          : !secure
+            ? 'Unavailable'
+            : devices.grants[k] === 'Unknown'
+              ? 'Check'
+              : devices.grants[k]
+let pendingCheck = 0
+async function preflight(proceed: () => void) {
+  const request = ++pendingCheck
+  const screen = pane.value
+  await devices.permissionsReady()
+  if (request !== pendingCheck || active.value || pane.value !== screen || closing.value) return
+  if (
+    !secure ||
+    (['video', 'audio'] as const).some(
+      (k) => !enabled(k) && (devices.grants[k] === 'Blocked' || state[k] === 'unavailable'),
+    )
+  ) {
+    pendingAction = proceed
+    show('Before you connect')
+  } else proceed()
+}
+function continueCall() {
+  const run = pendingAction
+  pendingAction = undefined
+  hide(true)
+  run?.()
+}
 function start() {
   if (active.value) return
   operation++
@@ -222,7 +326,7 @@ function start() {
   }
 }
 async function loadInvite() {
-  if (!location.hash.startsWith('#ripple=')) return
+  if (!location.hash.startsWith('#ripple=') && !/^#[\w-]{22}$/.test(location.hash)) return
   const hash = location.hash
   const op = ++operation
   incoming.value = undefined
@@ -246,7 +350,7 @@ async function submitJoin() {
       hide()
       return
     }
-    await join(data)
+    preflight(() => void join(data))
   } catch {
     error.value = 'Paste a complete invitation link from Ripple.'
   }
@@ -323,8 +427,13 @@ function choose() {
   devices.applyEffect('Photo', image)
 }
 function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
+  pendingCheck++
   operation++
   hide(true)
+  dial.stop()
+  recording.stop()
+  if (leaveEvent?.type === 'pagehide') recording.discard()
+  muted.clear()
   call.leave()
   devices.close()
   warning.value = ''
@@ -348,6 +457,9 @@ function dismissOutside(e: MouseEvent) {
   const b = dialog.value.getBoundingClientRect()
   if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) hide()
 }
+watch(count, (number, last) => {
+  if (number > last && assisted.value && pane.value === 'Invite someone') hide()
+})
 watch(output, (code) => {
   copied.value = false
   if (!code && !busy.value && ['Send your reply', 'Invite someone'].includes(pane.value)) hide()
@@ -379,7 +491,7 @@ onUnmounted(() => {
     <header>
       <div class="wordmark"><img src="/ripple.svg" width="44" height="44" alt="" />Ripple</div>
       <div class="tools">
-        <Transition name="pop">
+        <Transition name="pop" @before-leave="freezeControl">
           <button
             v-if="active"
             type="button"
@@ -393,7 +505,34 @@ onUnmounted(() => {
             ><span>{{ count }}</span>
           </button>
         </Transition>
+        <Transition name="pop" @before-leave="freezeControl"
+          ><button
+            v-if="active"
+            type="button"
+            class="round chat-open"
+            aria-label="Chat"
+            @click="show('Chat')"
+          >
+            <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
+            ><Transition name="pop"
+              ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
+            >
+          </button></Transition
+        >
         <button
+          v-if="active"
+          type="button"
+          class="round options"
+          :class="{ recording: recordingLive }"
+          :aria-label="phase === 'idle' ? 'Call options' : 'Recording'"
+          @click="show(phase === 'idle' ? 'Call options' : 'Recording')"
+        >
+          <Icon :icon="recordingLive ? CircleDot : Ellipsis" /><span class="desktop-label">{{
+            recordingLive ? 'Recording' : 'More'
+          }}</span>
+        </button>
+        <button
+          v-else
           type="button"
           class="round"
           aria-label="Help and permissions"
@@ -413,12 +552,25 @@ onUnmounted(() => {
         </button>
       </div>
     </header>
+    <transition name="pop"
+      ><button
+        v-if="phase === 'ready' && !active"
+        class="pill saved"
+        type="button"
+        @click="show('Recording')"
+      >
+        Save recording
+      </button></transition
+    >
     <main>
       <h1 v-if="active" class="sr">Ripple video call</h1>
       <div class="stage" :class="{ black: darkTile }">
         <div ref="board" class="board" :style="grid.style">
           <Tile
             local
+            @retry="devices.retryCamera"
+            :fill="fill"
+            @aspect="aspect('self', $event)"
             :cell="grid.slots.get('self')"
             :featured="featured.includes('self')"
             :pinned="pins.includes('self')"
@@ -435,12 +587,17 @@ onUnmounted(() => {
               v-for="person in people"
               :key="person.id"
               :user="person"
+              :member="person.id"
               :shade="person.shade"
               :black="darkTile"
               :cell="grid.slots.get(person.id)"
               :featured="featured.includes(person.id)"
               :pinned="pins.includes(person.id)"
-              :speaking="speaker === person.id"
+              :speaking="talking.includes(person.id)"
+              :fill="fill"
+              @aspect="aspect(person.id, $event)"
+              :silenced="muted.has(person.id)"
+              @mute="toggleMute(person.id)"
               :pinnable="person.connected || pins.includes(person.id)"
               @pin="pin(person.id)"
               :stream="person.stream"
@@ -465,7 +622,7 @@ onUnmounted(() => {
             <Icon :icon="k === 'audio' ? (enabled(k) ? Mic : MicOff) : enabled(k) ? Video : VideoOff" />
             <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
           </button>
-          <Transition name="pop"
+          <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
               v-if="canFlip && enabled('video')"
@@ -480,14 +637,16 @@ onUnmounted(() => {
           <button
             type="button"
             class="round"
-            :class="{ selected: effect !== 'Original' }"
+            :class="{
+              selected: effect !== 'Original' || touch.Lighting || touch.Polish || touch.Warmth,
+            }"
             aria-label="Background"
             title="Background"
             @click="show('Background')"
           >
             <Icon :icon="Sparkles" /><span class="desktop-label">Background</span>
           </button>
-          <Transition name="pop"
+          <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
               v-if="active"
@@ -501,7 +660,7 @@ onUnmounted(() => {
               }}</span>
             </button></Transition
           >
-          <Transition name="pop"
+          <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
               v-if="active"
@@ -515,7 +674,7 @@ onUnmounted(() => {
           >
         </div>
       </div>
-      <Transition name="pop">
+      <Transition name="pop" @before-leave="freezeControl">
         <section v-if="!active" class="setup">
           <h1>{{ incoming ? 'Join a call' : 'New video call' }}</h1>
           <p>
@@ -527,7 +686,7 @@ onUnmounted(() => {
                 : 'Invite your team with a private link.'
             }}
           </p>
-          <form @submit.prevent="start">
+          <form @submit.prevent="preflight(start)">
             <label class="field"
               ><Icon :icon="UserRound" /><input
                 v-model="name"
@@ -537,13 +696,42 @@ onUnmounted(() => {
                 maxlength="32"
             /></label>
             <button type="submit" class="pill primary" :disabled="!supportedCall">
-              <Icon :icon="Video" /><span>{{ incoming ? 'Join call' : 'Start call' }}</span>
+              <Icon :icon="Video" /><span class="changed" :key="incoming ? 'join' : 'start'">{{
+                incoming ? 'Join call' : 'Start call'
+              }}</span>
             </button>
           </form>
           <button type="button" v-if="!incoming" class="pill secondary" @click="show('Join a call')">
             <Icon :icon="Link2" /><span>Join with a link</span>
           </button>
           <button type="button" v-else class="pill secondary" @click="cancelInvite">Cancel</button>
+          <div
+            class="dial-holder"
+            :class="{ available: settings.signal && !incoming }"
+            :inert="!settings.signal || !!incoming"
+          >
+            <div>
+              <Transition name="pop"
+                ><button
+                  v-if="settings.signal && !incoming"
+                  type="button"
+                  class="pill dial-open"
+                  @click="preflight(() => show('Dial'))"
+                >
+                  <Icon :icon="Phone" /><span>Dial or receive a call</span>
+                </button></Transition
+              >
+            </div>
+          </div>
+          <button
+            type="button"
+            class="preflight"
+            @click="show('Device access')"
+            aria-label="Check camera and microphone"
+          >
+            <Icon :icon="Video" /><span :key="access('video')">Camera · {{ access('video') }}</span>
+            <Icon :icon="Mic" /><span :key="access('audio')">Mic · {{ access('audio') }}</span>
+          </button>
           <div class="security">
             <span><Icon :icon="LockKeyhole" />Encrypted media</span
             ><button type="button" class="capacity" @click="show('Call size')">
@@ -554,7 +742,9 @@ onUnmounted(() => {
       </Transition>
       <Transition name="pop">
         <div v-if="info" class="banner" role="status">
-          <span>{{ info }}</span>
+          <Transition name="pop" mode="out-in"
+            ><span :key="info">{{ info }}</span></Transition
+          >
           <button type="button" v-if="!notice" @click="show('Device access')">Help</button>
           <button type="button" v-if="warning" class="round" aria-label="Dismiss" @click="warning = ''">
             <Icon :icon="X" />
@@ -575,9 +765,154 @@ onUnmounted(() => {
           <Icon :icon="X" />
         </button>
       </div>
-      <Transition name="pop" mode="out-in">
-        <div :key="pane" class="sheet">
-          <template v-if="pane === 'Call layout' || pane === 'Call size'">
+      <Transition name="swap" @before-leave="lockLeaving">
+        <div v-if="pane" :key="pane" class="sheet">
+          <template v-if="pane === 'Call options'">
+            <button type="button" class="row" @click="show('Call quality')">
+              Call quality <Icon :icon="ChevronRight" />
+            </button>
+            <button v-if="recording.supported" type="button" class="row" @click="show('Recording')">
+              Record call <Icon :icon="CircleDot" />
+            </button>
+            <template v-if="people.length"
+              ><h3>Sound on this device</h3>
+              <div class="rows">
+                <button
+                  type="button"
+                  v-for="person in people"
+                  :key="person.id"
+                  :aria-pressed="muted.has(person.id)"
+                  @click="toggleMute(person.id)"
+                >
+                  <span>{{ person.name }}</span><Icon :icon="muted.has(person.id) ? VolumeX : Volume2" />
+                </button>
+              </div>
+              <p>
+                Mute someone here or tap their name in the call. Only they can turn on their microphone.
+              </p>
+            </template>
+            <button type="button" class="pill primary" @click="hide()">Done</button>
+          </template>
+          <template v-else-if="pane === 'Recording'">
+            <Transition name="pop" mode="out-in">
+              <div :key="phase" class="stack recording-pane">
+                <template v-if="phase === 'ready'">
+                  <p>Your recording is ready. Save a copy before closing this page.</p>
+                  <a :href="recordURL" :download="recordName" class="pill primary"
+                    ><Icon :icon="Download" />Save recording</a
+                  >
+                  <button type="button" class="text" @click="recording.discard()">
+                    Discard recording
+                  </button>
+                </template>
+                <template v-else-if="phase === 'incoming'">
+                  <h3>{{ owner }} wants to record this call</h3>
+                  <p>
+                    This includes video and audio. They can save the file on their device. Anyone can
+                    stop recording.
+                  </p>
+                  <button type="button" class="pill primary" @click="recording.allow">
+                    Allow recording
+                  </button>
+                  <button type="button" class="pill decline" @click="recording.stop()">Decline</button>
+                </template>
+                <template v-else-if="phase === 'idle'">
+                  <p>
+                    Everyone must agree before recording begins. Audio and video stay on your device.
+                    Chat is excluded. Recording stops when anyone leaves, joins or withdraws consent.
+                  </p>
+                  <p>
+                    Up to ten minutes or approximately 64 MB. Save the file before closing this page.
+                  </p>
+                  <button
+                    v-if="active"
+                    type="button"
+                    class="pill primary"
+                    :disabled="!people.length || people.some((p) => !p.connected)"
+                    @click="recording.request"
+                  >
+                    Ask everyone to record
+                  </button>
+                </template>
+                <template v-else-if="phase === 'finishing'"><p>Preparing your recording</p></template>
+                <template v-else>
+                  <p v-if="recordingLive">
+                    {{ phase === 'recording' ? 'You are' : owner + ' is' }} recording. Anyone can stop
+                    the recording.
+                  </p>
+                  <p v-else>
+                    {{
+                      phase === 'asking'
+                        ? 'Waiting for approval from ' + remaining
+                        : 'Waiting for everyone to agree'
+                    }}
+                  </p>
+                  <button type="button" class="pill decline" @click="recording.stop()">
+                    <Icon :icon="Square" />{{ recordingLive ? 'Stop recording' : 'Cancel recording' }}
+                  </button>
+                </template>
+              </div>
+            </Transition>
+            <Transition name="pop"
+              ><p v-if="recordInfo" :key="recordInfo" role="status">{{ recordInfo }}</p></Transition
+            >
+          </template>
+          <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
+          <template v-else-if="pane === 'Dial'">
+            <Transition name="pop" mode="out-in">
+              <div class="stack dial" :key="line">
+                <template v-if="line === 'idle'">
+                  <p>Call someone who has Ripple open. No phone number needed.</p>
+                  <form @submit.prevent="dial.start(digits, name)" class="stack">
+                    <input
+                      aria-label="Ripple number"
+                      placeholder="000 000 000"
+                      inputmode="numeric"
+                      maxlength="11"
+                      autocomplete="off"
+                      v-model="digits"
+                    />
+                    <button type="submit" class="pill primary" :disabled="!digits.trim()">
+                      <Icon :icon="Phone" />Call
+                    </button>
+                  </form>
+                  <button type="button" class="pill secondary" @click="dial.start()">
+                    <Icon :icon="PhoneIncoming" />Receive calls
+                  </button>
+                </template>
+                <template v-else-if="line === 'listening'">
+                  <p>Share your temporary Ripple number privately. Keep this screen open.</p>
+                  <strong class="number">{{ lineNumber }}</strong>
+                  <p>Available for five minutes or one call.</p>
+                  <button type="button" class="pill secondary" @click="dial.stop()">
+                    Stop receiving
+                  </button>
+                </template>
+                <template v-else-if="line === 'incoming'">
+                  <div class="dial-tone"><Icon :icon="PhoneIncoming" /></div>
+                  <h3>{{ caller }} is calling</h3>
+                  <p>Caller names are unverified. Only answer people you trust.</p>
+                  <button type="button" class="pill primary" @click="dial.accept()">Answer</button>
+                  <button type="button" class="pill decline" @click="dial.decline()">Decline</button>
+                </template>
+                <template v-else
+                  ><div class="dial-tone"><Icon :icon="Phone" /></div>
+                  <h3>
+                    {{
+                      line === 'ringing' ? 'Ringing' : line === 'answering' ? 'Answering' : 'Connecting'
+                    }}
+                  </h3>
+                  <button type="button" class="pill secondary" @click="dial.stop()">
+                    Cancel
+                  </button></template
+                >
+              </div>
+            </Transition>
+            <Transition name="pop"
+              ><p v-if="dialMessage" :key="dialMessage" role="status">{{ dialMessage }}</p></Transition
+            >
+          </template>
+          <template v-else-if="pane === 'Call layout' || pane === 'Call size'">
             <template v-if="pane === 'Call layout'">
               <div class="layout-choices">
                 <button
@@ -593,6 +928,15 @@ onUnmounted(() => {
               <p>
                 Grid keeps everyone the same size. Speaker enlarges the person talking when the browser
                 reports their audio level.
+              </p>
+              <div class="rows">
+                <button type="button" role="switch" :aria-checked="fill" @click="fill = !fill">
+                  Fill video tiles<i></i>
+                </button>
+              </div>
+              <p>
+                Turn off Fill to see the entire frame as cameras rotate. Tap a name to mute or unmute
+                someone on this device.
               </p>
               <p>Pin up to two people to keep them in view. Choosing a layout clears your pins.</p>
               <h3>{{ count === 1 ? '1 person' : count + ' people' }} connected</h3>
@@ -612,6 +956,13 @@ onUnmounted(() => {
             </p>
             <p>For larger groups, turn off video or effects to reduce the load.</p>
             <button type="button" class="pill primary" @click="hide()">Done</button>
+          </template>
+          <template v-else-if="pane === 'Before you connect'">
+            <p>
+              Check device access before connecting. You can still join with unavailable devices off.
+            </p>
+            <button type="button" class="pill primary" @click="continueCall">Continue anyway</button>
+            <Help :grants="devices.grants" :secure="secure" @retry="retry" />
           </template>
           <template v-else-if="pane === 'Device access'">
             <Help :grants="devices.grants" :secure="secure" @retry="retry" />
@@ -739,7 +1090,8 @@ onUnmounted(() => {
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 aria-label="Choose a photo"
-                @change="choose" />
+                @change="choose"
+              />
               <Transition name="pop"
                 ><label v-if="effect === 'Blur'"
                   >Blur strength<input
@@ -747,8 +1099,31 @@ onUnmounted(() => {
                     type="range"
                     min="4"
                     max="28"
-                    @input="devices.applyEffect('Blur')" /></label></Transition
-            ></template>
+                    @input="devices.applyEffect('Blur')" /></label
+              ></Transition>
+              <div class="filter-head">
+                <h3>Appearance</h3>
+                <button type="button" class="text" @click="devices.reset">Reset</button>
+              </div>
+              <label
+                class="filter-slider"
+                v-for="key in ['Polish', 'Lighting', 'Warmth'] as const"
+                :key="key"
+                >{{ key }} <span>{{ touch[key] }}%</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  :aria-label="key"
+                  :value="touch[key]"
+                  @input="devices.adjust(key, Number(($event.target as HTMLInputElement).value))"
+                />
+              </label>
+              <p>
+                Polish softens fine detail. Everyone sees these adjustments. Effects use up to 640 pixels
+                on the long edge.
+              </p>
+            </template>
             <button type="button" class="pill primary" @click="hide()">Done</button>
           </template>
           <template v-else-if="pane === 'Join a call'">
@@ -780,50 +1155,57 @@ onUnmounted(() => {
               Send this one-time link privately. Paste their reply below. Direct calls work best on the
               same network.
             </p>
-            <div v-if="busy || (assisted && !online && !notice)" class="loading" role="status">
-              <i></i>{{ assisted ? 'Connecting to signaling' : 'Preparing connection' }}
-            </div>
-            <template v-else-if="output && (!assisted || online)">
-              <textarea
-                readonly
-                aria-label="Share code"
-                v-model="output"
-                @focus="($event.target as HTMLTextAreaElement).select()"
-              ></textarea>
-              <div class="tools">
-                <button type="button" class="pill primary" @click="copy">
-                  <Icon :icon="copied ? Check : Copy" /><span>{{
-                    copied ? 'Copied' : answering ? 'Copy reply' : 'Copy invite link'
-                  }}</span>
-                </button>
-                <button type="button" v-if="canShare" class="round" aria-label="Share" @click="share">
-                  <Icon :icon="Share" />
-                </button>
+            <Transition name="pop" mode="out-in" @before-leave="lockLeaving"
+              ><div v-if="busy || (assisted && !online && !notice)" class="loading" role="status">
+                <i></i>{{ assisted ? 'Connecting to signaling' : 'Preparing connection' }}
               </div>
-              <template v-if="!assisted && !answering">
+              <div v-else-if="output && (!assisted || online)" class="stack invite-ready">
                 <textarea
-                  v-model="response"
-                  placeholder="Paste their reply"
-                  aria-label="Their reply"
-                  spellcheck="false"
+                  readonly
+                  :class="{ compact: assisted }"
+                  aria-label="Share code"
+                  v-model="output"
+                  @focus="($event.target as HTMLTextAreaElement).select()"
                 ></textarea>
-                <button
-                  type="button"
-                  class="pill secondary"
-                  :disabled="!response.trim()"
-                  @click="submitReply"
-                >
-                  Connect
-                </button>
-                <button type="button" class="text" @click="replaceInvite">
-                  <Icon :icon="RefreshCw" />Replace invite
-                </button>
-              </template>
-            </template>
-            <button type="button" v-else-if="!assisted" class="pill secondary" @click="openInvite">
-              Try again
-            </button>
-            <p v-if="notice" role="status">{{ notice }}</p>
+                <div class="tools">
+                  <button type="button" class="pill primary" @click="copy">
+                    <Icon :icon="copied ? Check : Copy" /><span
+                      class="changed"
+                      :key="copied ? 'copied' : 'copy'"
+                      >{{ copied ? 'Copied' : answering ? 'Copy reply' : 'Copy invite link' }}</span
+                    >
+                  </button>
+                  <button type="button" v-if="canShare" class="round" aria-label="Share" @click="share">
+                    <Icon :icon="Share" />
+                  </button>
+                </div>
+                <template v-if="!assisted && !answering">
+                  <textarea
+                    v-model="response"
+                    placeholder="Paste their reply"
+                    aria-label="Their reply"
+                    spellcheck="false"
+                  ></textarea>
+                  <button
+                    type="button"
+                    class="pill secondary"
+                    :disabled="!response.trim()"
+                    @click="submitReply"
+                  >
+                    Connect
+                  </button>
+                  <button type="button" class="text" @click="replaceInvite">
+                    <Icon :icon="RefreshCw" />Replace invite
+                  </button>
+                </template>
+              </div>
+              <button type="button" v-else-if="!assisted" class="pill secondary" @click="openInvite">
+                Try again
+              </button>
+            </Transition>
+            <Transition name="pop"
+              ><p v-if="notice" :key="notice" role="status">{{ notice }}</p></Transition
+            >
           </template>
           <Transition name="pop"
             ><p v-if="error || problem" class="error" role="alert">{{ error || problem }}</p></Transition

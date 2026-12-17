@@ -130,6 +130,9 @@ export function processVideo(
   motion.addEventListener('change', syncMotion)
   worker.postMessage({ model: asset('model.json') })
   return {
+    adjust(settings: { Polish: number; Lighting: number; Warmth: number }) {
+      worker.postMessage({ settings })
+    },
     setShade(shade: number) {
       worker.postMessage({ shade })
     },
@@ -148,6 +151,7 @@ export function processVideo(
             background,
             blur,
             aura: effect === 'Aura',
+            original: effect === 'Original',
             still: motion.matches,
           },
           background ? [background] : [],

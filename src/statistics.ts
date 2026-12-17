@@ -27,7 +27,7 @@ export function sampleConnection() {
           if (route === 'relay' || remote === 'relay') metrics.push('Relayed')
           else if (route && remote) metrics.push('Direct')
           if (Number.isFinite(pair.currentRoundTripTime))
-            metrics.push(Math.round(pair.currentRoundTripTime * 1000) + ' ms RTT')
+            metrics.push('Ping ' + Math.round(pair.currentRoundTripTime * 1000) + ' ms')
         }
         const inbound = row.type === 'inbound-rtp'
         if (!inbound && row.type !== 'outbound-rtp') return

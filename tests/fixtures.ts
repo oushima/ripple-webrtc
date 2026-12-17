@@ -53,11 +53,13 @@ async function setup(p: Page) {
         constructor(config?: RTCConfiguration) {
           super(config)
           window.pcs.push(this)
-          this.addEventListener('datachannel', (e) => window.channels.push(e.channel))
+          this.addEventListener('datachannel', (e) => {
+            if (e.channel.label === 'ripple') window.channels.push(e.channel)
+          })
           this.createDataChannel = new Proxy(this.createDataChannel, {
             apply(fn, ctx, args) {
               const dc = Reflect.apply(fn, ctx, args)
-              window.channels.push(dc)
+              if (dc.label === 'ripple') window.channels.push(dc)
               return dc
             },
           })

@@ -394,20 +394,31 @@ main {
   background: var(--fade);
   pointer-events: none;
 }
-video {
+video,
+.ios-preview {
   z-index: 1;
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   opacity: 0;
   transition: opacity 300ms var(--out);
 }
-video.mirror {
+video.fill,
+.ios-preview.fill {
+  object-fit: cover;
+}
+.live video,
+.live .ios-preview {
+  background: color-mix(in srgb, var(--tile-tint) 14%, #101417);
+}
+video.mirror,
+.ios-preview.mirror {
   transform: scaleX(-1);
 }
-.live video {
+.live video,
+.live .ios-preview {
   opacity: 1;
 }
 .avatar {
@@ -935,6 +946,70 @@ input[type='range'] {
   border-radius: 50%;
   animation: spin 850ms linear infinite;
 }
+.swap-enter-active {
+  animation: swap-in var(--move);
+}
+.swap-leave-active {
+  position: absolute;
+  width: 100%;
+  top: 76px;
+  left: 0;
+  pointer-events: none;
+  animation: swap-out 175ms var(--out) both;
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.98);
+  }
+}
+@keyframes swap-out {
+  to {
+    opacity: 0;
+    transform: translateX(-20px) scale(0.97);
+  }
+}
+.preflight {
+  display: flex;
+  width: 100%;
+  margin-top: 5px;
+  color: var(--muted);
+  gap: 7px;
+  line-height: 1.2;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 38px;
+  flex-wrap: wrap;
+}
+.preflight .icon {
+  height: 15px;
+  width: 15px;
+  color: var(--action);
+}
+.preflight span,
+.changed,
+.sheet [role='status'],
+.rows small,
+.chat small {
+  animation: arrive var(--move);
+}
+.preflight + .security {
+  margin-top: 0;
+}
+.sheet .loading,
+.sheet .invite-ready,
+.sheet .quality-stats {
+  animation: arrive var(--move);
+}
+.sticker-tray.pop-enter-active {
+  animation: tray-in var(--move);
+}
+@keyframes tray-in {
+  from {
+    transform: translateY(12px) scale(0.87);
+    opacity: 0;
+  }
+}
 .pop-enter-active,
 .pop-leave-active {
   transition:
@@ -942,7 +1017,7 @@ input[type='range'] {
     opacity var(--short);
 }
 .pop-leave-active {
-  transition-duration: 155ms;
+  transition-duration: 175ms;
   pointer-events: none;
 }
 .js .pop-enter-from,
@@ -951,7 +1026,7 @@ input[type='range'] {
   opacity: 0;
 }
 .sheet-head h2,
-.sheet > * {
+.sheet > :not(.pop-leave-active) {
   animation: arrive var(--move);
 }
 @keyframes arrive {
@@ -1100,7 +1175,7 @@ input[type='range'] {
     width: clamp(44px, 12vw, 52px);
     height: clamp(44px, 12vw, 52px);
   }
-  .calling .setup {
+  .calling .setup:not(.pop-leave-active) {
     visibility: hidden;
   }
 }
@@ -1245,7 +1320,46 @@ input[type='range'] {
   color: var(--on-green);
 }
 .tag {
-  transition: background-color var(--short);
+  transition:
+    background-color var(--short),
+    color var(--short),
+    transform var(--move);
+}
+button.tag {
+  min-height: 36px;
+}
+.tile.speaking::after {
+  box-shadow: inset 0 0 0 4px var(--speaker);
+}
+.tile::after {
+  border-radius: inherit;
+  transition: box-shadow var(--move);
+}
+.voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+.voice b {
+  width: 3px;
+  height: 14px;
+  border-radius: 4px;
+  background: currentColor;
+  animation: talk 0.45s ease-in-out infinite alternate;
+}
+.voice b:first-child {
+  animation-delay: -0.22s;
+  height: 10px;
+}
+.voice b:last-child {
+  animation-delay: -0.32s;
+  height: 12px;
+}
+@keyframes talk {
+  to {
+    transform: scaleY(0.28);
+  }
 }
 .pin {
   position: absolute;
@@ -1378,6 +1492,10 @@ input[type='range'] {
   .controls .round {
     height: 50px;
   }
+  /* KEEP: landscape phone rules used to force 46px circles under desktop text. The rotation test checks every control. */
+  .calling .controls button.round {
+    width: auto;
+  }
   .controls .round .icon,
   header .round .icon {
     width: 20px;
@@ -1434,6 +1552,22 @@ input[type='range'] {
     }
   }
 }
+@media (max-height: 520px) and (max-width: 609px) {
+  .shell.calling {
+    padding-block: 5px;
+  }
+  .calling main {
+    padding-block: 6px 0;
+  }
+  .calling .stage {
+    height: calc(100dvh - 68px - env(safe-area-inset-bottom));
+    min-height: 160px;
+    padding-bottom: 54px;
+  }
+  .calling .controls {
+    bottom: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1443,4 +1577,441 @@ input[type='range'] {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+.dial-holder {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: scale(0.94);
+  transition:
+    grid-template-rows 350ms var(--out),
+    opacity var(--short),
+    transform var(--move);
+}
+.dial-holder > div {
+  overflow: hidden;
+  min-height: 0;
+}
+.dial-holder.available {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: none;
+}
+.dial-holder.available > div {
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+.dial-open {
+  margin-top: 8px;
+  color: var(--action);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+.dial {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.dial input,
+.number {
+  text-align: center;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.number {
+  font-size: clamp(22px, 6.8vw, 32px);
+  font-weight: 650;
+}
+.dial-tone {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  margin: 12px auto;
+  color: var(--action);
+  background: var(--accent);
+  animation: ring 1.75s var(--spring) infinite;
+}
+.dial-tone .icon {
+  width: 30px;
+  height: 30px;
+}
+@keyframes ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  35% {
+    transform: rotate(12deg) scale(1.12);
+    box-shadow: 0 0 0 10px var(--accent);
+  }
+  60% {
+    transform: rotate(-8deg);
+  }
+}
+.decline {
+  background: var(--red);
+  color: white;
+}
+textarea.compact {
+  height: 78px;
+  min-height: 78px;
+  font-family: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.filter-head,
+.compose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.filter-slider {
+  font-size: 15px;
+  font-weight: 550;
+}
+.filter-slider span {
+  float: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.filter-slider input {
+  height: 36px;
+}
+.chat-open {
+  position: relative;
+}
+.unread {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  padding-inline: 4px;
+  background: var(--red);
+  color: white;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.symbols {
+  position: absolute;
+  overflow: hidden;
+  width: 0;
+  height: 0;
+}
+.conversation {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 90px;
+  max-height: 54dvh;
+  height: 368px;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 10px;
+  padding-block: 6px;
+  overflow-anchor: none;
+}
+.chat:has(.sticker-tray) .conversation {
+  height: min(240px, 25dvh);
+}
+.chat-empty {
+  margin: auto;
+  text-align: center;
+  max-width: 245px;
+}
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 86%;
+  flex-shrink: 0;
+  gap: 4px;
+  transform-origin: bottom left;
+}
+.message.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+  transform-origin: bottom right;
+}
+.message small {
+  margin-left: 10px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.bubble {
+  max-width: 100%;
+  padding: 10px 15px;
+  border-radius: 20px 20px 20px 5px;
+  background: var(--field);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.35;
+}
+.mine .bubble {
+  border-radius: 20px 20px 5px 20px;
+  background: #38db76;
+  color: #062e1d;
+}
+.gif {
+  padding: 0;
+  max-width: 240px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--field);
+}
+.gif span {
+  padding: 10px 16px;
+}
+.gif img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+}
+.compose {
+  gap: 4px;
+  background: var(--field);
+  padding: 3px;
+  border-radius: 28px;
+}
+.compose .round {
+  flex: none;
+  height: 42px;
+  width: 42px;
+  min-height: 42px;
+  color: var(--action);
+  background: none;
+  box-shadow: none;
+}
+.compose .round[type='submit'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+.compose .round:disabled {
+  opacity: 0.55;
+  color: var(--muted);
+  background: var(--surface);
+}
+.compose input[type='text'] {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  padding-inline: 4px;
+  height: 42px;
+  font-size: 16px;
+  text-align: left;
+}
+.compose .round[aria-pressed='true'] {
+  background: var(--accent);
+}
+.chat > small {
+  text-align: center;
+  color: var(--muted);
+}
+.sticker-tray {
+  background: var(--field);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(45px, 1fr));
+  gap: 4px;
+  border-radius: 19px;
+  max-height: min(30dvh, 230px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: bottom left;
+}
+.sticker-tray button {
+  content-visibility: auto;
+  contain-intrinsic-size: 48px;
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border-radius: 14px;
+}
+.sticker-tray button:hover {
+  background: var(--surface);
+}
+.sticker {
+  display: block;
+  width: 44px;
+  height: 44px;
+  overflow: visible;
+  transform-origin: 50% 80%;
+  animation: sticker-nod 3s var(--spring) infinite;
+}
+.sticker-tray button:nth-child(3n) .sticker {
+  animation-delay: -0.7s;
+}
+.sticker-tray button:nth-child(3n + 1) .sticker {
+  animation-delay: -1.6s;
+}
+.message .sticker {
+  width: 88px;
+  height: 88px;
+  margin: 6px;
+}
+.sticker.pose-1 {
+  animation-name: sticker-hop;
+}
+.sticker.pose-2 {
+  animation-name: sticker-wiggle;
+}
+.sticker.pose-3 {
+  animation-name: sticker-heart;
+}
+.symbols .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 4.3s ease-in-out infinite;
+}
+.symbols .gesture {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gesture 2.8s var(--spring) infinite;
+}
+@keyframes blink {
+  0%,
+  55%,
+  61%,
+  100% {
+    transform: scaleY(1);
+  }
+  58% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes gesture {
+  0%,
+  66%,
+  100% {
+    transform: translateY(0);
+  }
+  80% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+@keyframes sticker-nod {
+  0%,
+  58%,
+  100% {
+    transform: none;
+  }
+  72% {
+    transform: rotate(-9deg) scale(1.06);
+  }
+}
+@keyframes sticker-hop {
+  0%,
+  55%,
+  100% {
+    transform: none;
+  }
+  67% {
+    transform: scale(1.06, 0.96);
+  }
+  83% {
+    transform: translateY(-6%) scale(0.98, 1.04);
+  }
+}
+@keyframes sticker-wiggle {
+  0%,
+  56%,
+  100% {
+    transform: none;
+  }
+  71% {
+    transform: rotate(8deg);
+  }
+  86% {
+    transform: rotate(-7deg);
+  }
+}
+@keyframes sticker-heart {
+  0%,
+  52%,
+  100% {
+    transform: none;
+  }
+  66%,
+  90% {
+    transform: scale(1.09);
+  }
+  79% {
+    transform: scale(0.97);
+  }
+}
+@media (max-width: 375px) {
+  .calling .tools {
+    gap: 4px;
+  }
+  .calling .layout-button {
+    padding-inline: 10px;
+  }
+  .calling .wordmark img {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-height: 520px) {
+  .conversation {
+    height: 30dvh;
+  }
+  .chat:has(.sticker-tray) .conversation {
+    display: none;
+  }
+  .sticker-tray {
+    max-height: 26dvh;
+  }
+}
+header .round.recording {
+  background: var(--red);
+  color: white;
+  animation: recording-pulse 2s var(--spring) infinite;
+}
+@keyframes recording-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  45% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--red) 24%, transparent);
+  }
+}
+.saved {
+  width: auto;
+  margin: 12px auto 0;
+  justify-self: center;
+  background: var(--green);
+  color: var(--on-green);
+  z-index: 4;
+  padding-inline: 24px;
+  box-shadow: var(--lift);
+}
+.recording-pane {
+  overflow-wrap: anywhere;
+}
+.recording-pane a.pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--on-green);
+}
+.rows .icon {
+  flex-shrink: 0;
+}
+.rows button span {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }

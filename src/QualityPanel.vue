@@ -1,6 +1,6 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect, shallowRef } from 'vue'
-import { cameraBudget, defaultQuality, resolutions, type Quality } from './quality'
+import { frameRates, cameraBudget, defaultQuality, resolutions, type Quality } from './quality'
 import { sampleConnection, type Reading } from './statistics'
 import type { Person } from './call'
 const props = defineProps<{
@@ -15,7 +15,8 @@ const tabs = ['Video', 'Audio', 'Live stats']
 const fields = [
   { name: 'Send resolution', key: 'send', choices: resolutions, unit: 'p' },
   { name: 'Receive resolution', key: 'receive', choices: [...resolutions, -1], unit: 'p' },
-  { name: 'Frame rate', key: 'fps', choices: [0, 10, 15, 24, 30], unit: ' fps' },
+  { name: 'Send FPS', key: 'fps', choices: frameRates, unit: ' fps' },
+  { name: 'Receive FPS', key: 'receiveFps', choices: frameRates, unit: ' fps' },
   {
     name: 'Total video upload',
     key: 'upload',
@@ -141,7 +142,7 @@ watchEffect((cleanup) => {
         <p v-if="!reports.length">Join a call with another person to see live measurements.</p>
         <template v-else>
           <p>
-            Updated every two seconds. RTT is the round-trip time. Loss and jitter describe incoming
+            Updated every two seconds. Ping is the round-trip time. Loss and jitter describe incoming
             media.
           </p>
           <section class="quality-stats" v-for="report in reports" :key="report.id">

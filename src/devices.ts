@@ -16,6 +16,18 @@ export function useDevices(
   const effect = ref<Effect>('Original'),
     blur = ref(12),
     facing = ref<'user' | 'environment'>('user')
+  const touch = reactive({ Polish: 0, Lighting: 0, Warmth: 0 })
+  const touched = () => !!(touch.Polish || touch.Lighting || touch.Warmth)
+  function adjust(key: keyof typeof touch, value: number) {
+    touch[key] = Math.max(0, Math.min(100, value))
+    if (pipeline && (touched() || effect.value !== 'Original')) pipeline.adjust({ ...touch })
+    else applyEffect(effect.value)
+  }
+  function reset() {
+    touch.Polish = touch.Lighting = touch.Warmth = 0
+    if (effect.value === 'Original') applyEffect('Original')
+    else pipeline?.adjust({ ...touch })
+  }
   const processing = ref(false),
     canFlip = ref(false)
   let outgoing: MediaStreamTrack | undefined
@@ -76,12 +88,17 @@ export function useDevices(
   let disposed = false
   const secure = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
   function track(kind: MediaKind) {
-    if (kind === 'video') return (effect.value === 'Original' ? outgoing : filtered) ?? null
+    if (kind === 'video')
+      return (effect.value === 'Original' && !touched() ? outgoing : filtered) ?? null
     return raw[kind] ?? null
   }
   function publish(kind: MediaKind) {
     const media = track(kind)
-    if (kind === 'video') preview.value = media ? new MediaStream([media]) : undefined
+    if (kind === 'video') {
+      const input = effect.value === 'Original' && !touched() ? raw.video : filtered
+      if (preview.value?.getVideoTracks()[0] !== input)
+        preview.value = input ? new MediaStream([input]) : undefined
+    }
     if (raw[kind]) state[kind] = raw[kind].muted ? 'paused' : media ? 'on' : 'starting'
     changed(kind)
   }
@@ -110,7 +127,7 @@ export function useDevices(
   function applyEffect(next: Effect, file?: File) {
     if (file) photo = file
     effect.value = next
-    if (next === 'Original') {
+    if (next === 'Original' && !touched()) {
       clearFilter()
       if (!outgoing) outgoing = raw.video?.clone()
       publish('video')
@@ -146,6 +163,7 @@ export function useDevices(
         return
       }
     }
+    pipeline.adjust({ ...touch })
     if (next === 'Aura') pipeline.setShade(shade)
     void pipeline.set(next, blur.value, photo)
   }
@@ -247,6 +265,11 @@ export function useDevices(
       if (source === raw.video) canFlip.value = false
     }
   }
+  async function retryCamera() {
+    const current = raw.video?.getSettings().deviceId
+    stop('video')
+    await toggle('video', current && cameras.includes(current) ? current : undefined)
+  }
   async function flip() {
     const current = raw.video?.getSettings().deviceId
     if (!raw.video || !canFlip.value) return
@@ -280,11 +303,27 @@ export function useDevices(
   function close() {
     for (const kind of kinds) stop(kind)
     effect.value = 'Original'
+    touch.Polish = touch.Lighting = touch.Warmth = 0
     photo = undefined
   }
+  let checks = Promise.resolve()
   onMounted(() => {
     if (secure) {
-      for (const kind of kinds) void observe(kind)
+      const queries: Promise<void>[] = []
+      const policy = (
+        document as Document & { featurePolicy?: { allowsFeature: (kind: string) => boolean } }
+      ).featurePolicy
+      for (const kind of kinds) {
+        if (policy && !policy.allowsFeature(permissions[kind])) grants[kind] = 'Blocked'
+        else queries.push(observe(kind))
+      }
+      checks = new Promise<void>((resolve) => {
+        const fallback = window.setTimeout(resolve, 1000)
+        void Promise.all(queries).then(() => {
+          clearTimeout(fallback)
+          resolve()
+        })
+      })
       navigator.mediaDevices.addEventListener?.('devicechange', listCameras)
     }
   })
@@ -296,6 +335,7 @@ export function useDevices(
   })
   return {
     state,
+    permissionsReady: () => checks,
     grants,
     setShade,
     resizeCall,
@@ -303,9 +343,13 @@ export function useDevices(
     canFlip,
     preview,
     processing,
+    touch,
+    adjust,
+    reset,
     secure,
     track,
     toggle,
+    retryCamera,
     close,
     applyEffect,
     flip,

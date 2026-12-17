@@ -127,10 +127,12 @@ export function sampleSpeaker() {
 }
 function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
   const speaker = ref('')
+  const talking = ref<string[]>([])
   const level = sampleSpeaker()
   watchEffect((cleanup) => {
     const sources = people.value.filter((p) => p.connected && p.audio === 'on' && p.receiver)
     if (!sources.length) speaker.value = ''
+    talking.value = []
     if (hidden.value || !sources.length) return
     let stopped = false,
       timer = 0,
@@ -139,6 +141,8 @@ function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
     async function sample() {
       const values = await Promise.all(sources.map((p) => level(p.receiver!)))
       if (stopped) return
+      const voices = sources.filter((_, i) => values[i] > 0.025).map((p) => p.id)
+      if (voices.join() !== talking.value.join()) talking.value = voices
       const peak = Math.max(...values)
       const id = peak > 0.025 ? sources[values.indexOf(peak)].id : ''
       if (id !== candidate) {
@@ -155,7 +159,7 @@ function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
       clearTimeout(timer)
     })
   })
-  return speaker
+  return { speaker, talking }
 }
 
 export function useLayout(
@@ -166,7 +170,12 @@ export function useLayout(
 ) {
   const mode = ref<'Grid' | 'Speaker'>('Grid')
   const pins = ref<string[]>([])
-  const speaker = speakerLevels(people, hidden)
+  const { speaker, talking } = speakerLevels(people, hidden)
+  const shapes = ref(new Map<string, boolean>())
+  function aspect(id: string, ratio: number) {
+    if (ratio) shapes.value.set(id, ratio < 1)
+    else shapes.value.delete(id)
+  }
   const previousSpeaker = ref('')
   const viewport = ref({ width: 0, height: 0 })
   const count = computed(() => 1 + people.value.filter((p) => p.connected).length)
@@ -184,6 +193,8 @@ export function useLayout(
     if (id) previousSpeaker.value = id
   })
   watch(ids, (list) => {
+    const current = new Set(['self', ...list])
+    for (const id of shapes.value.keys()) if (!current.has(id)) shapes.value.delete(id)
     pins.value = pins.value.filter((id) => id === 'self' || list.includes(id))
     if (!list.length) {
       pins.value = []
@@ -216,7 +227,13 @@ export function useLayout(
     const wide = width >= height * 1.22
     const side = wide && head === 1 && rest <= 3
     const focusRows = head === 2 && width >= 400 ? 1 : head
-    const cols = columns(rest, width, head ? height * 0.48 : height)
+    const upright = Array.from(shapes.value.values()).filter(Boolean).length
+    const cols =
+      !head && rest === 2 && upright && width >= height * 0.68
+        ? 2
+        : !head && rest === 3 && upright >= 2 && width >= height
+          ? 3
+          : columns(rest, width, head ? height * 0.48 : height)
     const rows = Math.ceil(rest / cols)
     const tracks = side ? 'minmax(0, 2fr) minmax(0, 1fr)' : 'repeat(' + cols * 2 + ',minmax(0,1fr))'
     const min = width < 600 ? 100 : 128
@@ -298,7 +315,7 @@ export function useLayout(
   const tiles = (el: HTMLElement) =>
     Array.from(el.querySelectorAll<HTMLElement>('.tile:not(.pop-leave-active)'))
   let pending = false
-  watch([active, ids, featured, viewport], () => {
+  watch([active, ids, featured, viewport, () => grid.value.style.gridTemplateColumns], () => {
     const el = board.value
     if (!el || pending || reduced.matches) return
     pending = true
@@ -334,5 +351,5 @@ export function useLayout(
       }
     })
   })
-  return { mode, pins, featured, speaker, grid, count, pin, select, freezeExit }
+  return { mode, pins, featured, speaker, talking, aspect, grid, count, pin, select, freezeExit }
 }

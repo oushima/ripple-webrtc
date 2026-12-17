@@ -175,7 +175,7 @@ test('both blur endpoints, original, reduced motion and animated backgrounds', a
   await button(p, 'Black').click()
   await button(p, 'Animated').click()
   await button(p, 'Blur').click()
-  const slider = p.getByRole('slider')
+  const slider = p.getByRole('slider', { name: 'Blur strength' })
   await slider.press('Home')
   await expect(slider).toHaveValue('4')
   await button(p, 'Done').click()

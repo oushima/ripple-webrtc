@@ -1,10 +1,8 @@
 // The same low-resolution color field is used by the tile and the video worker.
 // Only the soft shapes are enlarged. Grain is added at display resolution.
-export const period = 24000
 export function hue(slot: number) {
   return (151 + slot * 137.507764) % 360
 }
-const tau = 2 * Math.PI
 export const width = 100,
   height = 72
 
@@ -28,44 +26,60 @@ function colorRamp(slot: number) {
 export function field(slot: number) {
   const palette = colorRamp(slot)
   const phase = slot * 2.39996323
-  const direction = slot % 2 === 0 ? 1 : -1
-  const a = new Float32Array(width * height),
-    b = new Float32Array(width * height)
-  const drift = new Float32Array(width * height),
-    base = new Float32Array(width * height)
-  for (let y = 0, i = 0; y < height; y++)
-    for (let x = 0; x < width; x++, i++) {
-      const u = (x / width - 0.5) * 2.65,
-        v = (y / height - 0.5) * 2
-      const radius = u * u * 0.77 + v * v
-      const angle = direction * 4.85 * Math.exp(-radius * 1.52) + phase * 0.37
-      a[i] = Math.cos(angle) * u - Math.sin(angle) * v
-      b[i] = Math.sin(angle) * u + Math.cos(angle) * v
-      drift[i] = Math.sin(2.5 * u - 1.6 * v + phase)
-      base[i] = 0.43 - 0.23 * v + 0.11 * Math.cos(3 * u + v + phase)
-    }
+  // KEEP: no modulo clock. The old 24-second orbit repeated exactly. Each
+  // blob follows several independent waves and deforms its neighbours.
+  const pools = Array.from({ length: 7 }, (_, i) => ({
+    seed: phase + i * 2.39996323,
+    speed: (0.295 + 0.151 * Math.sin(i * 1.72 + phase)) * (1 + 0.09 * Math.cos(phase)),
+    x: 0,
+    y: 0,
+    weight: 0,
+  }))
+  const flow = new Float32Array(width * height)
+  for (let i = 0; i < flow.length; i++) {
+    const u = (i % width) / width,
+      v = Math.floor(i / width) / height
+    flow[i] = Math.sin(6 * u + 3 * v + phase) * 0.065 + Math.sin(8 * v - 4 * u + phase) * 0.04
+  }
   return (pixels: Uint32Array, ms: number) => {
-    // KEEP: integral harmonics return both position and velocity to the same
-    // point when the loop wraps. The seam test checks both sides.
-    const t = ((ms % period) / period) * tau * direction + phase
-    const rotation = 0.9 * Math.sin(t) + 0.36 * Math.cos(2 * t + phase)
-    const cos = Math.cos(rotation),
-      sin = Math.sin(rotation)
-    const bend = 0.4 * Math.cos(t + phase) + 0.17 * Math.sin(3 * t)
-    const ripple = 0.58 * Math.sin(2 * t + 0.45)
-    for (let i = 0; i < pixels.length; i++) {
-      const x = a[i] * cos - b[i] * sin,
-        y = a[i] * sin + b[i] * cos
-      const wave = Math.sin(4.6 * y + 1.6 * x + bend * 3 + drift[i] * ripple)
-      const light = base[i] + 0.3 * wave + 0.105 * Math.cos(6 * x - 3 * y + 2 * bend)
-      pixels[i] = palette[Math.max(0, Math.min(255, Math.round(light * 255)))]
+    const t = ms / 1000
+    for (const pool of pools) {
+      const a = t * pool.speed + pool.seed,
+        b = a * Math.SQRT2 + pool.seed,
+        c = t * 0.17 + pool.seed
+      pool.x = 0.52 * Math.cos(a) + 0.29 * Math.sin(c + 0.8 * Math.sin(b))
+      pool.y = 0.58 * Math.sin(b) + 0.18 * Math.cos(a * 1.73) + 0.09 * Math.sin(c)
+      const radius = 0.225 + 0.065 * Math.cos(c * Math.sqrt(3)) + 0.024 * Math.sin(b)
+      pool.weight = radius * radius
+    }
+    const turn = Math.sin(phase + t * 0.29),
+      twist = Math.cos(phase + t * 0.37)
+    for (let y = 0, i = 0; y < height; y++) {
+      const row = (y / height - 0.5) * 1.3
+      for (let x = 0; x < width; x++, i++) {
+        const u = (x / width - 0.5) * 1.75 + flow[i] * turn
+        const v = row + flow[i] * twist
+        let strength = 0
+        for (let j = 0; j < pools.length; j++) {
+          const p = pools[j],
+            dx = u - p.x,
+            dy = v - p.y
+          strength += p.weight / (0.022 + dx * dx + dy * dy)
+        }
+        // A broad creamy band follows each changing liquid boundary.
+        const edge = strength - 0.95
+        const light =
+          0.44 - 0.11 * row + (0.6 * edge) / (0.95 + Math.abs(edge)) - 0.34 / (1 + edge * edge * 12)
+        pixels[i] = palette[Math.max(0, Math.min(255, Math.round(light * 255)))]
+      }
     }
   }
 }
-export function painter(canvas: OffscreenCanvas, slot: number) {
+export function painter(canvas: OffscreenCanvas | HTMLCanvasElement, slot: number) {
   canvas.width = width
   canvas.height = height
-  const ctx = canvas.getContext('2d', { alpha: false })!
+  const ctx = canvas.getContext('2d', { alpha: false }) as
+    OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
   const frame = ctx.createImageData(width, height)
   const pixels = new Uint32Array(frame.data.buffer)
   const paint = field(slot)

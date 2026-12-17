@@ -182,7 +182,7 @@ test('effects load only on request, stay local and stop with camera', async ({ p
   await expect(p.locator('.local')).toHaveClass(/live/)
   await button(p, 'Background').click()
   await button(p, 'Blur').click()
-  await expect(p.getByRole('slider')).toBeVisible()
+  await expect(p.getByRole('slider', { name: 'Blur strength' })).toBeVisible()
   await button(p, 'Done').click()
   await button(p, 'Camera').click()
   await expect.poll(() => p.workers().filter((w) => w.url().includes('portrait.worker')).length).toBe(0)

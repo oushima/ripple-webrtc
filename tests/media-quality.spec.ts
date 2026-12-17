@@ -37,7 +37,7 @@ test('quality controls are usable on a phone and never start a device', async ({
     await panel(page)
     await choose(page, 'Send resolution', '1080p')
     await choose(page, 'Receive resolution', '360p')
-    await choose(page, 'Frame rate', '10 fps')
+    await choose(page, 'Send FPS', '10 fps')
     await choose(page, 'Total video upload', '0.5 Mbps')
     await expect(page.getByText(/1920 × 1080 at 10 fps/)).toBeVisible()
     expect(
@@ -81,6 +81,24 @@ test('receive limits apply independently and audio continues when one viewer sto
     await button(host, 'Microphone').click()
     for (const p of [a, b]) await expect.poll(async () => (await counters(p)).video).toBeGreaterThan(0)
     await panel(a)
+    await choose(a, 'Receive FPS', '5 fps')
+    if (browser.browserType().name() === 'chromium') {
+      await expect
+        .poll(() =>
+          host.evaluate(() =>
+            window.pcs
+              .map(
+                (pc) =>
+                  pc
+                    .getSenders()
+                    .find((s) => s.track?.kind === 'video')
+                    ?.getParameters().encodings?.[0]?.maxFramerate,
+              )
+              .sort((a, b) => (a ?? 0) - (b ?? 0)),
+          ),
+        )
+        .toEqual([5, 20])
+    }
     await choose(a, 'Receive resolution', '180p')
     if (visitors.browserType().name() === 'chromium' && browser.browserType().name() === 'chromium') {
       await expect
@@ -111,12 +129,13 @@ test('receive limits apply independently and audio continues when one viewer sto
       other = await counters(b)
     await expect.poll(async () => (await counters(a)).audio).toBeGreaterThan(before.audio)
     await expect.poll(async () => (await counters(b)).video).toBeGreaterThan(other.video)
+    await choose(a, 'Receive FPS', 'Auto')
     await choose(a, 'Receive resolution', 'Auto')
     await expect(a.locator('.tile.live:not(.local)')).toHaveCount(1)
     const restored = await counters(a)
     await expect.poll(async () => (await counters(a)).video).toBeGreaterThan(restored.video)
     await panel(host)
-    await choose(host, 'Frame rate', '10 fps')
+    await choose(host, 'Send FPS', '10 fps')
     await choose(host, 'Total video upload', '0.5 Mbps')
     await button(host, 'Audio').click()
     await choose(host, 'Microphone bitrate', 'Data saver')
@@ -152,6 +171,8 @@ test('receive limits apply independently and audio continues when one viewer sto
     await expect(host.locator('.quality-stats')).toHaveCount(2)
     await expect(host.locator('.quality-stats').first()).toContainText('kbps')
     await expect(host.locator('.quality-stats').first()).toContainText('fps')
+    if (browser.browserType().name() === 'chromium')
+      await expect(host.locator('.quality-stats').first()).toContainText('Ping')
     await button(host, 'Done').click()
   } finally {
     await Promise.all([host, a, b].map((p) => p.close()))

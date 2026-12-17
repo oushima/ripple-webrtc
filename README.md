@@ -1,6 +1,6 @@
 # Ripple
 
-Peer-to-peer video calls for teams. Ripple runs from a static site. It starts with the camera, microphone, camera effects, signaling service, STUN and TURN off.
+Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service for short invitations. Without a configured service, Ripple defaults to direct exchange.
 
 ## Run locally
 
@@ -15,10 +15,10 @@ Open the local address in the terminal. Use `npm run dev:lan` for layout checks 
 
 ## Make a call
 
-1. Enter an optional display name and enable the devices you want. Choose the sparkles to switch the camera-off view between the animated color field and black. For live video, try blur, Aura or a photo from your device.
-2. Select **Start call**. Send the one-time link privately. Keep the tab open.
-3. The other person opens the link or pastes it into **Join with a link**, then selects **Join call**. They send the reply code back. Paste it into **Their reply** and select **Connect**. Tabs in the same browser storage partition can exchange the reply automatically.
-4. To add more people in direct mode, choose **Invite someone** and create a fresh link for each person. Anyone in the call can invite another person. The existing peers introduce the newcomer over a data channel. Each pair gets its own media connection. Anyone can leave.
+1. Enter an optional name. Check the camera and microphone labels under the controls. Ripple checks available permissions without requesting a stream. Tap the labels for browser instructions or try a device in the preview. If access is blocked, review it before connecting or continue with unavailable devices off.
+2. On the hosted demo, select **Start call** and privately share the link. Open it and select **Join call** to join. The link encodes a random 128-bit room identifier in a 22-character URL fragment. Anyone with the link can join. No reply code is needed.
+3. To ring another Ripple user, choose **Dial or receive a call**. One person selects **Receive calls** and shares the temporary nine-digit number. The other enters it and taps **Call**. The first person can answer or decline. Keep the receiver open. Numbers expire after five minutes or one call. Caller names are unverified. This feature does not use a phone network or place background calls.
+4. For direct mode, turn off **Self-hosted signaling** in Settings. The invited person uses the one-time link and sends the reply back to the caller. Paste it into **Their reply** and select **Connect**. Tabs in the same browser storage partition can exchange the reply automatically. Choose **Invite someone** for a fresh invitation per additional participant.
 
 Direct invitations contain connection details and can include network addresses. Use a private, trusted channel. Long links can be truncated by messaging apps. Paste the complete link as plain text if necessary. A link starting with a loopback address works only on that device. Other devices can paste the invitation into their own copy of Ripple.
 
@@ -43,7 +43,7 @@ Distance affects delay. NAT, firewall rules and local address discovery determin
 
 | Setting               | What it does                                                                                                |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Direct, the default   | Exchanges the WebRTC offer and answer through the users. No signaling endpoint or ICE service is contacted. |
+| Direct exchange       | Exchanges the WebRTC offer and answer through the users. No signaling endpoint or ICE service is contacted. |
 | Self-hosted signaling | Uses the optional Go service for one-link joins and ICE restarts. Media flows between participants.         |
 | STUN                  | Discovers a public-facing network address. Both peers may need to configure it.                             |
 | TURN                  | Relays encrypted packets when a direct route fails. The provider may charge for traffic.                    |
@@ -56,11 +56,18 @@ Loss of signaling leaves working media alone. An existing peer can relay recover
 
 Open **Settings → Call quality** before or during a call. Preferences apply immediately and stay in the current tab.
 
-- **Video** sets the outgoing resolution target, incoming resolution request, maximum frame rate and total video upload budget. Audio only asks other Ripple clients to stop sending you video. It leaves your own camera choice alone.
+- **Video** sets the outgoing resolution target, incoming resolution request, independent send and receive frame-rate preferences and total video upload budget. Audio only asks other Ripple clients to stop sending you video. It leaves your own camera choice alone.
 - **Audio** sets a per-recipient microphone bitrate target. Data saver requests 24 kbps, Voice 48 kbps and High 96 kbps. Echo cancellation, noise suppression and automatic gain are adjustable where the browser supports them. The microphone uses a mono preference.
-- **Live stats** samples each connection every two seconds while the panel is visible. It shows available codec, resolution, throughput, frame rate, round-trip time, incoming packet loss and jitter data. It omits network addresses and device IDs.
+- **Live stats** samples each connection every two seconds while the panel is visible. It shows available codec, resolution, throughput, frame rate, ping (round-trip time), incoming packet loss and jitter data. It omits network addresses and device IDs.
 
 Automatic capture starts at up to 960 × 540 and 24 fps. The default 1.6 Mbps video budget is shared among recipients. Manually requested HD can raise that budget. The browser manages congestion continuously. Every four seconds Ripple checks fresh loss reports in each direction and encoder CPU limits. Two consecutive samples above 7% loss lower the target. Further loss lowers it again. Healthy reports restore quality in stages. Group size, the camera, effects and browser support limit the actual result. Effects render up to 640 × 360 or its portrait equivalent. The limits exclude audio and network overhead.
+
+## During the call
+
+- Video fits the whole frame by default. Change **Fill video tiles** in **Call layout** to crop instead. Each player tracks its own camera dimensions independently of the viewer's screen. Speaking participants light up. Tap another person's name to mute or unmute playback on this device. Nobody can switch on someone else's microphone.
+- Under **Background**, choose an animated Aura, blur or local replacement photo. Polish softens fine detail. Lighting lifts shadows and Warmth adjusts color. They change the outgoing image too. The default original path has no processing worker.
+- **Chat** carries text, 63 original animated stickers and local GIFs on a separate peer data channel. Each GIF is limited to 2 MiB, 1024 pixels per side, 240 frames and 24 million full-frame pixels. Up to 100 messages and four GIFs are retained locally until leaving. No chat database or GIF service is used. There is no replay for later arrivals. Recipients can still save what they see.
+- **More → Record call** requests approval from all connected participants. Nobody can start this recorder without everyone agreeing. Recording stops when someone withdraws permission, joins, leaves or disconnects. The file mixes the agreed roster at up to 960 × 540 and 15 fps. Chat is excluded. Device-local mute excludes that person's audio. The file stays in the recorder's tab until saved or discarded. The limit is ten minutes or approximately 64 MiB. No server recording, transcription provider or cloud media storage is configured.
 
 ## Optional Go service
 
@@ -115,7 +122,7 @@ For an embedded demo, open a separate instance per participant. Share a direct i
 ## Implementation and checks
 
 - The interface uses TypeScript, Vue Vapor and Vite. Vue 3.6 is pinned to a release candidate. Spring timing, focus styles and reduced motion are shared across screens.
-- Each participant has a color shared across the call. A worker renders a 24-second procedural loop with a different motion path per color. The renderer reuses frame storage and stops animating covered, offscreen and hidden tiles. Reduce Motion freezes the pattern. No wallpaper download is required.
+- Each participant has a color shared across the call. A worker draws a continuously evolving field of liquid shapes with a different path per color and no fixed playback loop. The renderer reuses frame storage and stops animating covered, offscreen and hidden tiles. Reduce Motion freezes the pattern. No wallpaper download is required.
 - WebRTC negotiates audio and video slots even when both devices start off. Changing devices replaces the track on each connection. Presence messages carry display names, device state, visibility and link quality.
 - The [Google MediaPipe landscape model](https://www.kaggle.com/models/mediapipe/selfie-segmentation) runs on demand through TensorFlow.js and WebAssembly. A worker segments a downscaled frame and composites the result locally. Only one frame is being processed at a time. Backgrounds are visual effects and can miss details.
 - [Browser tests](tests/calls.spec.ts) use fake devices or generated media. The WebKit group cases pair a WebKit caller with Chromium peers. Tests include cancellation, device loss, loss of signaling, stalled direct connections, keyboard focus, motion, iframe layout and worker cleanup.

@@ -8,14 +8,14 @@ interface Surface {
 const surfaces = new Map<number, Surface>()
 let timer: ReturnType<typeof setTimeout> | undefined
 function draw() {
-  const now = performance.now()
+  const now = performance.timeOrigin + performance.now()
   let count = 0
   for (const tile of surfaces.values())
     if (tile.moving) {
       tile.paint(now)
       count++
     }
-  timer = count ? setTimeout(draw, count > 4 ? 50 : 33) : undefined
+  timer = count ? setTimeout(draw, count > 6 ? 55 : count > 2 ? 33 : 20) : undefined
 }
 self.onmessage = ({ data }) => {
   if (data.remove) {
@@ -34,6 +34,6 @@ self.onmessage = ({ data }) => {
     tile.paint = painter(tile.canvas, data.slot)
   }
   tile.moving = data.moving
-  if (!tile.moving) tile.paint(0)
+  if (!tile.moving) tile.paint(data.reduced ? 0 : performance.timeOrigin + performance.now())
   if (tile.moving && !timer) draw()
 }

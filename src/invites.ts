@@ -12,6 +12,13 @@ export type Invitation =
   | { room: string; type: 'room' }
   | { room: string; type: 'offer' | 'answer'; from: string; to: string; sdp: string; shade?: number }
 
+export function compact(room: string) {
+  if (!validId(room)) throw Error('Invalid room')
+  return btoa(String.fromCharCode(...room.match(/../g)!.map((pair) => Number.parseInt(pair, 16))))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .slice(0, 22)
+}
 export async function encode(data: Invitation) {
   const bytes = gzipSync(new TextEncoder().encode(JSON.stringify(data)), { mtime: 0 })
   return btoa(String.fromCharCode(...bytes))
@@ -31,7 +38,17 @@ function checksum(data: Uint8Array) {
   return ~crc >>> 0
 }
 export async function decode(text: string): Promise<Invitation> {
-  const raw = text.trim().split('#ripple=').pop()!
+  const raw = text
+    .trim()
+    .split('#')
+    .pop()!
+    .replace(/^ripple=/, '')
+  if (/^[a-zA-Z0-9_-]{21}[AQgw]$/.test(raw)) {
+    const room = Array.from(atob(raw.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
+      c.charCodeAt(0).toString(16).padStart(2, '0'),
+    ).join('')
+    return { type: 'room', room }
+  }
   if (!/^[a-zA-Z0-9_-]{1,64000}$/.test(raw)) throw Error('Invalid code')
   const bytes = Uint8Array.from(atob(raw.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
     c.charCodeAt(0),

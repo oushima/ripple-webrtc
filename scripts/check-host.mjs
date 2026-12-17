@@ -26,6 +26,10 @@ async function visit(url, name) {
 }
 try {
   const host = await visit(site.href, 'Sky')
+  await btn(host, 'Settings').click()
+  const toggle = host.getByRole('switch', { name: 'Self-hosted signaling' })
+  if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
+  await btn(host, 'Done').click()
   await btn(host, 'Start call').click()
   await host.getByLabel('Share code').waitFor()
   await btn(host, 'Close').click()
@@ -40,7 +44,7 @@ try {
   await btn(host, 'Start call').click()
   const link = new URL(await host.getByLabel('Share code').inputValue())
   assert.equal(link.origin + link.pathname, site.href)
-  assert.ok(link.hash.startsWith('#ripple=') && !link.search)
+  assert.ok(/^#[\w-]{22}$/.test(link.hash) && !link.search)
   await btn(host, 'Close').click()
   const guest = await visit(link.href, 'Valley')
   await btn(guest, 'Join call').click()

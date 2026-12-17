@@ -1,9 +1,11 @@
+export const frameRates = [0, 5, 10, 15, 24, 30]
 export const resolutions = [0, 180, 360, 540, 720, 1080]
 export function defaultQuality() {
   return {
     send: 0,
     receive: 0,
     fps: 0,
+    receiveFps: 0,
     upload: 0,
     audio: 48000,
     echoCancellation: true,
@@ -29,6 +31,7 @@ export function videoLimits(
   requested: number,
   level: number,
   source: MediaTrackSettings,
+  receiverFps = 0,
 ) {
   const budget = cameraBudget(peers, settings)
   const height = Math.min(
@@ -57,7 +60,7 @@ export function videoLimits(
   )
   return {
     maxBitrate,
-    maxFramerate: Math.min(budget.fps, level === 2 ? 6 : level === 1 ? 10 : 30),
+    maxFramerate: Math.min(budget.fps, receiverFps || Infinity, level === 2 ? 6 : level === 1 ? 10 : 30),
     scaleResolutionDownBy: scale,
   }
 }
@@ -76,7 +79,8 @@ export function monitor(
     reception = 0,
     level = 0,
     peers = 1,
-    requested = 0
+    requested = 0,
+    receiverFps = 0
   let busy = false,
     dirty = false,
     epoch = 0
@@ -98,7 +102,7 @@ export function monitor(
       if (!layer) continue
       const target =
         track.kind === 'video'
-          ? videoLimits(peers, settings, requested, level, track.getSettings())
+          ? videoLimits(peers, settings, requested, level, track.getSettings(), receiverFps)
           : { maxBitrate: Math.min(settings.audio, level ? 24000 : Infinity) }
       const video = track.kind === 'video'
       const preference = requested > 0 || settings.send > 0 ? 'maintain-resolution' : 'balanced'
@@ -222,7 +226,8 @@ export function monitor(
     }
   }
   return {
-    refresh(count: number, receive = requested) {
+    refresh(count: number, receive = requested, rate = receiverFps) {
+      receiverFps = rate
       peers = count
       requested = receive
       if (!hasMedia()) {

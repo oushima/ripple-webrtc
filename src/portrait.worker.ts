@@ -6,6 +6,45 @@ import scalar from '@tensorflow/tfjs-backend-wasm/dist/tfjs-backend-wasm.wasm?ur
 import simd from '@tensorflow/tfjs-backend-wasm/dist/tfjs-backend-wasm-simd.wasm?url'
 import threaded from '@tensorflow/tfjs-backend-wasm/dist/tfjs-backend-wasm-threaded-simd.wasm?url'
 let model: GraphModel
+let modelURL = '',
+  original = false
+let options = { Polish: 0, Lighting: 0, Warmth: 0 }
+const softened = new OffscreenCanvas(2, 2)
+const smooth = softened.getContext('2d')!
+function enhance(w: number, h: number) {
+  const { Polish, Lighting, Warmth } = options
+  if (!(Polish || Lighting || Warmth)) return
+  ctx.save()
+  ctx.globalCompositeOperation = 'source-over'
+  if (Polish) {
+    const sw = Math.ceil(w / 4),
+      sh = Math.ceil(h / 4)
+    if (softened.width !== sw || softened.height !== sh) {
+      softened.width = sw
+      softened.height = sh
+    }
+    smooth.drawImage(canvas, 0, 0, sw, sh)
+    ctx.globalAlpha = (0.46 * Polish) / 100
+    ctx.drawImage(softened, 0, 0, w, h)
+  }
+  if (Lighting) {
+    ctx.globalCompositeOperation = 'screen'
+    ctx.globalAlpha = (Lighting / 100) * 0.36
+    ctx.fillStyle = '#efeef9'
+    ctx.fillRect(0, 0, w, h)
+  }
+  if (Warmth) {
+    ctx.globalCompositeOperation = 'soft-light'
+    ctx.globalAlpha = (Warmth / 100) * 0.55
+    ctx.fillStyle = '#ffac62'
+    ctx.fillRect(0, 0, w, h)
+  }
+  ctx.restore()
+}
+function deliver(revision: number) {
+  const frame = canvas.transferToImageBitmap()
+  self.postMessage({ frame, revision }, { transfer: [frame] })
+}
 const rgb = new Float32Array(256 * 144 * 3)
 let background: ImageBitmap | undefined
 let blur = 12
@@ -53,7 +92,12 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
   const inputHeight = 'displayHeight' in image ? image.displayHeight : image.height
   const portrait = inputHeight > inputWidth
   const long = Math.min(640, Math.max(inputHeight, inputWidth))
-  const short = Math.round((long * 9) / 16)
+  const short = Math.max(
+    1,
+    Math.round(
+      long * (original ? Math.min(inputWidth, inputHeight) / Math.max(inputWidth, inputHeight) : 9 / 16),
+    ),
+  )
   if (canvas.width !== (portrait ? short : long) || canvas.height !== (portrait ? long : short)) {
     canvas.width = portrait ? short : long
     canvas.height = portrait ? long : short
@@ -62,6 +106,15 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
     h = canvas.height
   ctx.globalCompositeOperation = 'copy'
   cover(image)
+  if (original) {
+    enhance(w, h)
+    deliver(revision)
+    return
+  }
+  if (!model) {
+    if (!(await setBackend('wasm'))) throw Error('Missing WebAssembly support')
+    model = await loadGraphModel(modelURL)
+  }
   // KEEP: blur and mask must use the same crop. The 4:3 sensor test
   // exposed red pixels outside the blue 16:9 region in the old output.
   if (!background && !aura) {
@@ -73,7 +126,13 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
     }
     low.drawImage(canvas, 0, 0, sw, sh)
   }
-  down.drawImage(canvas, 0, 0, 256, 144)
+  const sampleWidth = Math.min(256, Math.round((144 * w) / h)),
+    left = (256 - sampleWidth) >> 1
+  if (left) {
+    down.fillStyle = 'black'
+    down.fillRect(0, 0, 256, 144)
+  }
+  down.drawImage(canvas, left, 0, sampleWidth, 144)
   const rgba = down.getImageData(0, 0, 256, 144).data
   for (let i = 0, k = 0; i < rgba.length; i += 4) {
     rgb[k++] = rgba[i] / 255
@@ -93,8 +152,9 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
   } finally {
     input.dispose()
   }
+  enhance(w, h)
   ctx.globalCompositeOperation = 'destination-in'
-  ctx.drawImage(mask, 0, 0, w, h)
+  ctx.drawImage(mask, left, 0, sampleWidth, 144, 0, 0, w, h)
   ctx.globalCompositeOperation = 'destination-over'
   if (background) {
     cover(background)
@@ -108,7 +168,7 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
       ctx.fillStyle = grain
       ctx.fillRect(0, 0, w, h)
     }
-    if (!still || !frozen) paintAura(still ? 0 : performance.now())
+    if (!still || !frozen) paintAura(still ? 0 : performance.timeOrigin + performance.now())
     frozen = still
     ctx.drawImage(auraCanvas, 0, 0, w, h)
   } else {
@@ -118,8 +178,7 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
     if ('filter' in ctx) ctx.filter = 'none'
     ctx.drawImage(soft, 0, 0, w, h)
   }
-  const frame = canvas.transferToImageBitmap()
-  self.postMessage({ frame, revision }, { transfer: [frame] })
+  deliver(revision)
 }
 self.onmessage = async ({ data }) => {
   try {
@@ -129,9 +188,10 @@ self.onmessage = async ({ data }) => {
         'tfjs-backend-wasm-simd.wasm': simd,
         'tfjs-backend-wasm-threaded-simd.wasm': threaded,
       })
-      if (!(await setBackend('wasm'))) throw Error('Missing WebAssembly support')
-      model = await loadGraphModel(data.model)
+      modelURL = data.model
       self.postMessage({ ready: true })
+    } else if (data.settings) {
+      options = data.settings
     } else if (data.reduced !== undefined) {
       still = data.reduced
     } else if (data.shade !== undefined) {
@@ -150,6 +210,7 @@ self.onmessage = async ({ data }) => {
       background?.close()
       background = data.background
       blur = data.blur
+      original = data.original
       aura = data.aura
       still = data.still
     }

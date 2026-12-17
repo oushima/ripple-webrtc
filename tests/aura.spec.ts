@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { cameraBudget } from '../src/quality'
-import { field, width, height, hue, period } from '../src/aura'
+import { field, width, height, hue } from '../src/aura'
 
-test('pastel tile hues and paths differ and wrap exactly without a velocity jump', () => {
+test('lava flows continuously in different directions without a 24-second replay', () => {
   const palette = new Set<number>()
   const shapes = new Set<number>()
   for (let slot = 0; slot < 32; slot++) {
@@ -14,10 +14,14 @@ test('pastel tile hues and paths differ and wrap exactly without a velocity jump
       return Buffer.from(pixels.buffer)
     }
     const start = frame(0)
-    expect(frame(period).equals(start)).toBe(true)
-    expect(frame(period - 17).equals(frame(-17))).toBe(true)
-    expect(frame(period + 17).equals(frame(17))).toBe(true)
-    expect(frame(period / 3).equals(start)).toBe(false)
+    expect(frame(24000).equals(start)).toBe(false)
+    expect(frame(24000 + 17).equals(frame(17))).toBe(false)
+    const stamps = new Set<number>()
+    for (let n = 0; n < 12; n++) {
+      const v = frame(n * 24000)
+      stamps.add(v.reduce((h, c) => (Math.imul(h, 31) + c) | 0, 0))
+    }
+    expect(stamps.size).toBe(12)
     const a = frame(-17),
       b = frame(17)
     let delta = 0,

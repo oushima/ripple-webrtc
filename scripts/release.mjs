@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['src/faces.svg', '5316158c7735cda2bb27ff33bfc109157cc9b0ddca82e3b2436e020a113be0b7'],
   ['public/NOTICE.txt', '169dc7e9f620f8edcca1be25e4b86d278a6aecf5422328c3961c830c06e7bfc5'],
   ['public/allow.png', 'd6cf4c22f492d50b8ad21eb79ddb58f2c17ec940078681a9f1bc322ede8bc833'],
   ['public/block.png', '0237319b43577f5502bd33c9cc72044b248dc441a3934c1bd03d69e395481304'],

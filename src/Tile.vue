@@ -1,6 +1,6 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect } from 'vue'
-import { MicOff, Volume2, X, Pin, PinOff } from 'lucide'
+import { MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
 import Icon from './Icon.vue'
@@ -19,10 +19,103 @@ const props = defineProps<{
   pinned?: boolean
   pinnable?: boolean
   speaking?: boolean
+  member?: string
+  silenced?: boolean
+  fill?: boolean
 }>()
-defineEmits<{ remove: []; pin: [] }>()
+const emit = defineEmits<{ remove: []; pin: []; mute: []; retry: []; aspect: [ratio: number] }>()
 const player = ref<HTMLVideoElement>()
 const sound = ref<HTMLAudioElement>()
+const surface = ref<HTMLCanvasElement>()
+// KEEP: iOS Safari showed a blank native layer despite advancing decoded
+// frames. The simulator preview test checks actual portrait and landscape pixels.
+const projectPreview =
+  props.local &&
+  (/iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+watchEffect(
+  (cleanup) => {
+    const canvas = surface.value,
+      video = player.value
+    if (!canvas || !video || !playing.value || !props.stream) return
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) return
+    let frame = 0,
+      last = -1,
+      visible = true,
+      cancelled = false
+    const paint = () => {
+      if (
+        cancelled ||
+        !visible ||
+        document.hidden ||
+        video.readyState < 2 ||
+        !video.videoWidth ||
+        !video.videoHeight ||
+        video.currentTime === last
+      )
+        return
+      const factor = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
+      const w = Math.round(video.videoWidth * factor),
+        h = Math.round(video.videoHeight * factor)
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
+      }
+      ctx.drawImage(video, 0, 0, w, h)
+      last = video.currentTime
+    }
+    const next = () => {
+      if (cancelled) return
+      paint()
+      if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(next)
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      if (visible) paint()
+    })
+    observer.observe(canvas)
+    video.addEventListener('timeupdate', paint)
+    next()
+    cleanup(() => {
+      cancelled = true
+      observer.disconnect()
+      if (frame) video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('timeupdate', paint)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+    })
+  },
+  { flush: 'post' },
+)
+watchEffect(() => {
+  if (sound.value) sound.value.muted = !!props.silenced
+})
+let orientation = 0
+function ready() {
+  const el = player.value
+  if (!el?.srcObject || el.paused || !el.videoWidth || el.readyState < 2) return
+  blockedVideo.value = false
+  playing.value = true
+  measure()
+}
+function measure() {
+  const v = player.value
+  if (!v?.videoHeight || !v.videoWidth) return
+  const ratio = v.videoWidth / v.videoHeight
+  const next = ratio > 1 ? 1 : -1
+  if (orientation !== next) {
+    if (orientation && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      v.animate(
+        [
+          { scale: '0.92', opacity: 0.72 },
+          { scale: '1', opacity: 1 },
+        ],
+        { duration: 480, easing: getComputedStyle(v).getPropertyValue('--spring').trim() },
+      )
+    orientation = next
+    emit('aspect', ratio)
+  }
+}
 const blockedAudio = ref(false)
 const blockedVideo = ref(false)
 const tap = computed(() => blockedVideo.value || blockedAudio.value)
@@ -40,6 +133,7 @@ const initials = computed(() =>
 )
 const statusText = computed(() => {
   if (props.status) return props.status
+  if (props.user.video === 'on' && !playing.value && !blockedVideo.value) return 'Starting camera'
   if (props.weak) return 'Poor connection'
   if (props.user.hidden && !props.local) return 'In another app'
   const labels: string[] = []
@@ -74,9 +168,13 @@ function bind(kind: 'audio' | 'video') {
     if (!el || !(stream instanceof MediaStream) || !stream.active) return
     try {
       await el.play()
-      if (el.srcObject === stream) blocked.value = false
+      if (el.srcObject === stream) {
+        blocked.value = false
+        if (kind === 'video') ready()
+      }
     } catch (e) {
-      if (el.srcObject === stream && (e as Error).name === 'NotAllowedError') blocked.value = true
+      if (el.srcObject === stream && ((e as Error).name !== 'AbortError' || el.paused))
+        blocked.value = true
     }
   }
   watchEffect(
@@ -84,23 +182,49 @@ function bind(kind: 'audio' | 'video') {
       const el = output.value
       if (!el) return
       const stream = props.stream
-      const on = props.user[kind] === 'on'
+      const on =
+        props.user[kind] === 'on' || (kind === 'video' && props.local && props.user.video === 'paused')
+      let timer = 0,
+        frame = 0
       blocked.value = false
       if (kind === 'video') {
         playing.value = false
+        if (orientation) {
+          orientation = 0
+          emit('aspect', 0)
+        }
         el.muted = true
+        el.defaultMuted = true
+        el.autoplay = true
+        ;(el as HTMLVideoElement).playsInline = true
       }
       if (!stream || !on) return
       function attach() {
         if (!el || !stream) return
         const tracks = kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks()
         if (!tracks.length) return
-        el.srcObject = new MediaStream(tracks)
+        // KEEP: iOS can deliver a muted track before playback. Attach it
+        // immediately and accept a decoded frame without waiting on playing.
+        el.srcObject = kind === 'video' && props.local ? stream : new MediaStream(tracks)
+        if (kind === 'video') {
+          const video = el as HTMLVideoElement
+          if (frame) video.cancelVideoFrameCallback(frame)
+          if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(ready)
+          clearTimeout(timer)
+          timer = window.setTimeout(() => {
+            if (!playing.value) {
+              ready()
+              if (!playing.value) blocked.value = true
+            }
+          }, 3500)
+        }
         void play()
       }
       attach()
       stream.addEventListener('addtrack', attach)
       cleanup(() => {
+        clearTimeout(timer)
+        if (frame) (el as HTMLVideoElement).cancelVideoFrameCallback(frame)
         stream.removeEventListener('addtrack', attach)
         el.pause()
         el.srcObject = null
@@ -114,7 +238,10 @@ const playVideo = bind('video')
 const playAudio = bind('audio')
 function resume() {
   if (blockedAudio.value) void playAudio()
-  if (blockedVideo.value) void playVideo()
+  if (blockedVideo.value) {
+    if (props.local) emit('retry')
+    else void playVideo()
+  }
 }
 </script>
 <template>
@@ -123,17 +250,30 @@ function resume() {
     :class="{ local, live: videoOn, featured, speaking, pinned }"
     :style="{ ...cell, '--hue': hue(shade) }"
     :data-shade="shade"
+    :data-member="member"
   >
     <Aura :slot-index="shade" :paused="videoOn || black" />
     <div class="grain" aria-hidden="true"></div>
     <video
       ref="player"
-      :class="{ mirror }"
+      :class="{ mirror, fill }"
+      @loadedmetadata="measure"
+      @loadeddata="ready"
+      @canplay="ready"
+      autoplay
+      @resize="measure"
       muted
       playsinline
-      @playing="playing = true"
+      @playing="ready"
       :aria-label="label"
     ></video>
+    <canvas
+      v-if="projectPreview"
+      ref="surface"
+      class="ios-preview"
+      :class="{ mirror, fill }"
+      aria-hidden="true"
+    ></canvas>
     <audio v-if="!local" ref="sound"></audio>
     <div class="avatar" aria-hidden="true">
       <Transition name="pop" mode="out-in">
@@ -156,14 +296,23 @@ function resume() {
         <Icon :icon="pinned ? PinOff : Pin" />
       </button>
     </Transition>
-    <div
+    <div v-if="local" class="tag"><span>You</span></div>
+    <button
+      v-else
+      type="button"
       class="tag"
-      :aria-label="!local && user.audio !== 'on' ? label + ', microphone off' : undefined"
-      role="group"
+      :aria-pressed="silenced"
+      :aria-label="(silenced ? 'Unmute ' : 'Mute ') + label + ' for me'"
+      @click="$emit('mute')"
     >
-      <Transition name="pop"><Icon v-if="!local && user.audio !== 'on'" :icon="MicOff" /></Transition>
+      <Transition name="pop"
+        ><Icon v-if="silenced" :icon="VolumeX" /><Icon v-else-if="user.audio !== 'on'" :icon="MicOff"
+      /></Transition>
       <span>{{ label }}</span>
-    </div>
+      <Transition name="pop"
+        ><i v-if="speaking && !silenced" class="voice" aria-label="Speaking"><b></b><b></b><b></b></i
+      ></Transition>
+    </button>
     <Transition name="pop" mode="out-in">
       <div v-if="statusText" :key="statusText" class="status" role="status">
         {{ statusText }}
@@ -179,7 +328,7 @@ function resume() {
     </Transition>
     <Transition name="pop"
       ><button v-if="tap" class="tap pill" @click="resume">
-        <Icon :icon="Volume2" /><span>Play media</span>
+        <Icon :icon="Volume2" /><span>{{ local && blockedVideo ? 'Retry camera' : 'Play media' }}</span>
       </button></Transition
     >
   </div>

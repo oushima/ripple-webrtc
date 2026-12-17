@@ -1,6 +1,8 @@
 import { ref, shallowReactive, shallowRef } from 'vue'
-import { monitor, defaultQuality, resolutions } from './quality'
-import { token, encode, validId, type Invitation } from './invites'
+import type { RecordingEvent } from './recording'
+import { useMessages } from './messages'
+import { frameRates, monitor, defaultQuality, resolutions } from './quality'
+import { token, compact, encode, validId, type Invitation } from './invites'
 
 export type MediaKind = 'audio' | 'video'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
@@ -33,6 +35,7 @@ interface Link {
   remoteWeak: boolean
   reception: number
   requested: number
+  receiverFps: number
   via?: string
   outgoing?: Description
   response?: Description
@@ -115,6 +118,7 @@ export function useCall(
   settings = defaultQuality(),
 ) {
   const people = shallowRef<Person[]>([])
+  const messages = useMessages(() => people.value)
   const shade = ref(0)
   let assigned = false
   function nextShade() {
@@ -204,7 +208,13 @@ export function useCall(
     if (dc?.readyState !== 'open') return false
     // KEEP: congestion must not permanently hide a live mic or camera.
     // Send the newest state on drain, skipping intermediate toggles.
-    if (dc.bufferedAmount >= 131072 && data.kind !== 'bye') {
+    // KEEP: withdrawing consent must still reach a busy peer. The recording
+    // test saturates the control channel immediately before Stop.
+    if (
+      dc.bufferedAmount >= 131072 &&
+      data.kind !== 'bye' &&
+      !(data.kind === 'record' && data.event === 'stop')
+    ) {
       if (data.kind === 'state') link.presenceDirty = true
       if (data.kind === 'meet') link.rosterDirty = true
       return false
@@ -223,6 +233,7 @@ export function useCall(
     return {
       ...state,
       shade: shade.value,
+      receiveFps: settings.receiveFps,
       receive: link.reception
         ? Math.min(settings.receive || Infinity, link.reception)
         : settings.receive,
@@ -230,6 +241,14 @@ export function useCall(
       audio: link.failed.has('audio') ? 'unavailable' : state.audio,
       video: link.failed.has('video') ? 'unavailable' : link.requested === -1 ? 'off' : state.video,
     }
+  }
+  let receiveRecording: ((from: Person, id: string, event: RecordingEvent) => void) | undefined
+  function recordEvent(to: string, id: string, event: RecordingEvent) {
+    const link = links.get(to)
+    if (!link) return false
+    const sent = send(link, { kind: 'record', id, event })
+    if (!sent && event === 'stop') link.channel?.close()
+    return sent
   }
   function update() {
     for (const link of links.values()) send(link, { kind: 'state', ...stateFor(link) })
@@ -309,6 +328,7 @@ export function useCall(
         await t.sender.replaceTrack(source(link, kind))
       }
       bindChannel(link, pc.createDataChannel('ripple'))
+      messages.attach(link.person, pc.createDataChannel('ripple-chat'), link.abort.signal)
     }
     return describe(link, await pc.createOffer({ iceRestart: restart }))
   }
@@ -569,6 +589,14 @@ export function useCall(
       try {
         const msg = JSON.parse(data)
         if (
+          msg?.kind === 'record' &&
+          validId(msg.id) &&
+          ['request', 'agree', 'started', 'stop'].includes(msg.event)
+        ) {
+          receiveRecording?.(link.person, msg.id, msg.event)
+          return
+        }
+        if (
           msg?.kind === 'state' &&
           typeof msg.name === 'string' &&
           states.includes(msg.audio) &&
@@ -585,10 +613,12 @@ export function useCall(
           }
           const receive =
             msg.receive === -1 || resolutions.includes(msg.receive) ? Number(msg.receive) : 0
-          if (link.requested !== receive) {
+          const rate = frameRates.includes(msg.receiveFps) ? Number(msg.receiveFps) : 0
+          if (link.requested !== receive || rate !== link.receiverFps) {
+            link.receiverFps = rate
             const paused = link.requested === -1 || receive === -1
             link.requested = receive
-            link.quality.refresh(recipients(), receive)
+            link.quality.refresh(recipients(), receive, rate)
             if (paused) replace('video', link)
           }
           link.remoteWeak = msg.weak === true
@@ -653,6 +683,7 @@ export function useCall(
       // KEEP: wait for the viewer's preference before attaching any video.
       // The audio-only join and recovery test checks every replacement.
       requested: -1,
+      receiverFps: 0,
       reception: 0,
       abort: new AbortController(),
       person,
@@ -665,7 +696,11 @@ export function useCall(
     }
     links.set(id, link)
     publish()
-    pc.ondatachannel = (e) => bindChannel(link, e.channel)
+    pc.ondatachannel = ({ channel }) => {
+      if (channel.label === 'ripple-chat') messages.attach(person, channel, link.abort.signal)
+      else if (channel.label === 'ripple') bindChannel(link, channel)
+      else channel.close()
+    }
     pc.ontrack = ({ track, receiver }) => {
       person.stream.addTrack(track)
       track.onunmute = () => {
@@ -728,8 +763,16 @@ export function useCall(
     }
     ws.onmessage = ({ data }) => {
       if (socket !== ws) return
-      const msg = JSON.parse(data)
+      let msg
+      try {
+        msg = JSON.parse(data)
+      } catch {
+        return
+      }
+      if (!msg || typeof msg !== 'object') return
+      if (msg.type !== 'peers' && !validId(msg.id)) return
       if (msg.type === 'peers') {
+        if (msg.ids !== undefined && (!Array.isArray(msg.ids) || !msg.ids.every(validId))) return
         online.value = true
         attempt = 0
         notice.value = ''
@@ -801,6 +844,7 @@ export function useCall(
       send(link, { kind: 'bye' })
       drop(id)
     }
+    messages.clear()
     departed.clear()
     present.clear()
     socket?.close()
@@ -846,7 +890,7 @@ export function useCall(
     problem.value = ''
     try {
       let code: string
-      if (assisted.value) code = await encode({ room, type: 'room' })
+      if (assisted.value) code = compact(room)
       else {
         pending = token()
         const to = pending
@@ -854,7 +898,8 @@ export function useCall(
         const sdp = await offer(link)
         code = await encode({ type: 'offer', from: self, to, room, sdp, shade: nextShade() })
       }
-      if (epoch === generation) output.value = location.origin + location.pathname + '#ripple=' + code
+      if (epoch === generation)
+        output.value = location.origin + location.pathname + (assisted.value ? '#' : '#ripple=') + code
     } catch {
       if (epoch === generation) {
         if (pending) drop(pending)
@@ -916,6 +961,11 @@ export function useCall(
   }
   return {
     people,
+    messages,
+    recordEvent,
+    onRecording: (handler: NonNullable<typeof receiveRecording>) => {
+      receiveRecording = handler
+    },
     shade,
     active,
     assisted,
