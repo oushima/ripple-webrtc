@@ -1,0 +1,392 @@
+import { test, expect, button, connected, guests, setup, type Page } from './fixtures'
+import { tones, defaultTone } from '../src/sounds'
+
+declare global {
+  interface Window {
+    audioEvents: {
+      duration: number
+      loop: boolean
+      stopped: boolean
+      hash: number
+      peak: number
+      rms: number
+      edge: number
+    }[]
+    toneContext?: AudioContext
+  }
+}
+
+async function start(p: Page) {
+  await setup(p)
+  await p.addInitScript(() => {
+    window.audioEvents = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = new Proxy(start, {
+      apply(fn, source: AudioBufferSourceNode, args) {
+        const b = source.buffer!
+        if (b && source.context instanceof AudioContext) {
+          window.toneContext = source.context
+          let peak = 0,
+            sum = 0,
+            hash = 1,
+            edge = 0
+          for (let i = 0; i < b.numberOfChannels; i++) {
+            const samples = b.getChannelData(i)
+            edge = Math.max(edge, Math.abs(samples[0]), Math.abs(samples.at(-1)!))
+            for (const s of samples) {
+              peak = Math.max(peak, Math.abs(s))
+              sum += s * s
+              hash = (Math.imul(31, hash) + ((s * 32768) | 0)) | 0
+            }
+          }
+          const item = {
+            duration: b.duration,
+            loop: source.loop,
+            stopped: false,
+            peak,
+            rms: Math.sqrt(sum / (b.length * b.numberOfChannels)),
+            hash,
+            edge,
+          }
+          window.audioEvents.push(item)
+          source.addEventListener('ended', () => (item.stopped = true))
+        }
+        return Reflect.apply(fn, source, args)
+      },
+    })
+  })
+  await p.goto('/')
+}
+async function panel(p: Page) {
+  await button(p, 'Settings').click()
+  await button(p, 'Sounds').click()
+  await expect(p.getByRole('group', { name: 'Ringtones' })).toBeVisible()
+}
+async function listen(p: Page) {
+  await button(p, 'Settings').click()
+  await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+  await button(p, 'Done').click()
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  const code = p.locator('.your-number span:not(.icon)')
+  await expect(code).toHaveText(/^\d{6}$/)
+  return code.innerText()
+}
+async function dial(p: Page, code: string) {
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  await p.getByLabel('Their six-digit code').fill(code)
+  await button(p, 'Dial').click()
+}
+async function loops(p: Page, count: number) {
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents.filter((e) => e.loop && !e.stopped).length))
+    .toBe(count)
+}
+test('nine distinct playable ringtones, clean loop endpoints, preview and persistent settings', async ({
+  page: p,
+}) => {
+  await start(p)
+  await p.setViewportSize({ width: 320, height: 568 })
+  await panel(p)
+  expect(tones).toHaveLength(9)
+  await expect(button(p, defaultTone.name)).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('.tone-list .tone-choice')).toHaveCount(9)
+  await expect
+    .poll(() => p.locator('dialog').evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1)
+  for (const [i, tone] of tones.entries()) {
+    await button(p, 'Preview ' + tone.name).click()
+    await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(i + 1)
+    await expect(button(p, 'Stop preview of ' + tone.name)).toBeVisible()
+    await expect(button(p, defaultTone.name)).toHaveAttribute('aria-pressed', 'true')
+  }
+  const samples = await p.evaluate(() => window.audioEvents)
+  expect(new Set(samples.map((s) => s.hash)).size).toBe(9)
+  for (const sample of samples) {
+    expect(sample.peak).toBeLessThan(0.95)
+    expect(sample.rms).toBeGreaterThan(0.02)
+    expect(sample.edge).toBeLessThan(0.0001)
+    expect(sample.loop).toBe(false)
+  }
+  await button(p, 'Stop preview of ' + tones[8].name).click()
+  await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
+  await button(p, 'Orbit').click()
+  await expect(button(p, 'Orbit')).toHaveAttribute('aria-pressed', 'true')
+  await p.getByRole('slider', { name: 'Sound volume' }).press('End')
+  await p.getByRole('switch', { name: 'Sound effects' }).click()
+  await button(p, 'Back').click()
+  await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
+  await expect(button(p, 'Sounds')).toBeFocused()
+  await expect.poll(() => p.evaluate(() => window.toneContext?.state)).toBe('suspended')
+  expect(
+    await p.evaluate(() => [window.sources.length, window.pcs.length, window.sockets.length]),
+  ).toEqual([0, 0, 0])
+  await p.reload()
+  await panel(p)
+  await expect(button(p, 'Orbit')).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.getByRole('slider', { name: 'Sound volume' })).toHaveValue('100')
+  await expect(p.getByRole('switch', { name: 'Sound effects' })).not.toBeChecked()
+  await button(p, 'Use default').click()
+  await expect(button(p, defaultTone.name)).toHaveAttribute('aria-pressed', 'true')
+  await button(p, 'Close').click()
+  await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
+})
+test('real ring and ringback preempt preview, silence, decline, cancel, answer and stop on hangup', async ({
+  browser,
+}) => {
+  const a = await browser.newPage()
+  const peer = await guests(browser)
+  const b = await peer.newPage({ baseURL: 'http://127.0.0.1:4297' })
+  try {
+    await Promise.all([a, b].map(start))
+    const [, code] = await Promise.all([a, b].map(listen))
+    await panel(b)
+    await button(b, 'Bamboo').click()
+    await expect.poll(() => b.evaluate(() => window.audioEvents.length)).toBe(1)
+    await dial(a, code)
+    await Promise.all([loops(b, 1), loops(a, 1)])
+    const sounds = await b.evaluate(() => window.audioEvents)
+    expect(sounds[0].hash).toBe(sounds[1].hash)
+    expect(sounds[0].stopped).toBe(true)
+    expect(await a.evaluate(() => window.audioEvents.at(-1)?.hash)).not.toBe(sounds[0].hash)
+    for (const [width, height] of [
+      [320, 568],
+      [402, 710],
+      [568, 320],
+      [1440, 900],
+    ]) {
+      await b.setViewportSize({ width, height })
+      const bounds = () =>
+        button(b, 'Decline').evaluate((el) => [
+          (el as HTMLElement).offsetLeft,
+          (el as HTMLElement).offsetWidth,
+        ])
+      const before = await bounds()
+      await button(b, 'Silence').click()
+      await loops(b, 0)
+      expect(await bounds()).toEqual(before)
+      const fits = await button(b, 'Play ringtone').evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= innerHeight + 1,
+      )
+      expect(fits, String(width)).toBe(true)
+      await button(b, 'Play ringtone').click()
+      await loops(b, 1)
+    }
+    await button(b, 'Decline').click()
+    await Promise.all([loops(b, 0), loops(a, 0)])
+    await expect(a.getByText('Call declined.')).toBeVisible()
+    await dial(a, code)
+    await loops(b, 1)
+    await button(a, 'Cancel').click()
+    await Promise.all([loops(b, 0), loops(a, 0)])
+    await expect(b.getByText('Call cancelled.')).toBeVisible()
+    await dial(a, code)
+    await loops(b, 1)
+    await button(b, 'Answer').click()
+    await Promise.all([loops(a, 0), loops(b, 0)])
+    await connected(a, 1)
+    await connected(b, 1)
+    await expect
+      .poll(() => b.evaluate(() => window.audioEvents.some((s) => !s.loop && s.duration === 0.75)))
+      .toBe(true)
+    await button(a, 'Chat').click()
+    await a.getByLabel('Message', { exact: true }).fill('Hello')
+    await button(a, 'Send message').click()
+    await expect
+      .poll(() =>
+        b.evaluate(() =>
+          window.audioEvents.some((s) => !s.loop && s.duration > 0.54 && s.duration < 0.56),
+        ),
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        a.evaluate(() =>
+          window.audioEvents.some((s) => !s.loop && s.duration > 0.33 && s.duration < 0.34),
+        ),
+      )
+      .toBe(true)
+    await button(a, 'Close').click()
+    await button(b, 'End call').click()
+    for (const p of [a, b]) {
+      await expect
+        .poll(() =>
+          p.evaluate(() => window.audioEvents.some((s) => s.duration > 0.82 && s.duration < 0.83)),
+        )
+        .toBe(true)
+      await expect.poll(() => p.evaluate(() => window.audioEvents.every((s) => s.stopped))).toBe(true)
+      expect(await p.evaluate(() => window.sources.length)).toBe(0)
+    }
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+test('muting ringing and setting zero volume keep self calls quiet without changing the controls', async ({
+  page: p,
+}) => {
+  await start(p)
+  const code = await listen(p)
+  await panel(p)
+  await p.getByRole('switch', { name: 'Incoming ringtone' }).click()
+  await button(p, 'Done').click()
+  await dial(p, code)
+  await expect(button(p, 'Answer')).toBeVisible()
+  await expect(button(p, 'Silence')).toHaveCount(0)
+  await button(p, 'Decline').click()
+  await panel(p)
+  await p.getByRole('switch', { name: 'Incoming ringtone' }).click()
+  await p.getByRole('slider', { name: 'Sound volume' }).press('Home')
+  await button(p, 'Done').click()
+  await dial(p, code)
+  await expect(button(p, 'Decline')).toBeVisible()
+  await button(p, 'Decline').click()
+  expect(await p.evaluate(() => window.audioEvents.length)).toBe(0)
+})
+test('blocked storage and lost audio activation keep a usable Answer and a retry', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('Storage off')
+      },
+    })
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: undefined })
+    const audio = window.AudioContext
+    let blocked = true
+    window.AudioContext = new Proxy(audio, {
+      construct(fn, args) {
+        if (blocked) throw Error('Blocked')
+        return Reflect.construct(fn, args)
+      },
+    })
+    addEventListener('activate-test', () => (blocked = false))
+  })
+  await start(p)
+  const code = await listen(p)
+  await panel(p)
+  await button(p, 'Orbit').click()
+  await expect(p.getByText('Audio is unavailable in this browser.')).toBeVisible()
+  await button(p, 'Done').click()
+  await dial(p, code)
+  await expect(button(p, 'Answer')).toBeVisible()
+  await expect(button(p, 'Enable sound')).toBeVisible()
+  await p.evaluate(() => window.dispatchEvent(new Event('activate-test')))
+  await button(p, 'Enable sound').click()
+  await loops(p, 1)
+  await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+  await expect.poll(() => p.evaluate(() => window.toneContext?.state)).toBe('closed')
+})
+test('waiting for the selected speaker prevents leaking a preview to the default output', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true,
+      value: async () => {},
+    })
+    Object.defineProperty(AudioContext.prototype, 'setSinkId', {
+      configurable: true,
+      value: async (id: string) => {
+        if (!id) return
+        document.body.dataset.routing = id
+        await new Promise((resolve) => addEventListener('speaker-ready', resolve, { once: true }))
+        document.body.dataset.routed = id
+      },
+    })
+  })
+  await start(p)
+  await p.evaluate(() => {
+    Object.defineProperty(navigator.mediaDevices, 'selectAudioOutput', {
+      configurable: true,
+      value: async () => ({ deviceId: 'headset' }),
+    })
+  })
+  await button(p, 'Settings').click()
+  await button(p, 'Audio devices').click()
+  await button(p, 'Choose audio output').click()
+  await expect(p.locator('body')).toHaveAttribute('data-routing', 'headset')
+  await button(p, 'Back').click()
+  await button(p, 'Sounds').click()
+  await button(p, 'Preview Ripple').click()
+  await p.waitForTimeout(170)
+  expect(await p.evaluate(() => window.audioEvents.length)).toBe(0)
+  await p.evaluate(() => window.dispatchEvent(new Event('speaker-ready')))
+  await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(1)
+  await expect(p.locator('body')).toHaveAttribute('data-routed', 'headset')
+})
+test('unanswered incoming calls expire without leaving sound or starting media', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    const timeout = window.setTimeout
+    window.setTimeout = new Proxy(timeout, {
+      apply(fn, ctx, args) {
+        if (args[1] === 47000) {
+          window.addEventListener('expire', () => args[0](), { once: true })
+          return 0
+        }
+        return Reflect.apply(fn, ctx, args)
+      },
+    })
+  })
+  await start(p)
+  const code = await listen(p)
+  await dial(p, code)
+  await loops(p, 1)
+  await p.evaluate(() => window.dispatchEvent(new Event('expire')))
+  await loops(p, 0)
+  await expect(p.getByText('No answer.')).toBeVisible()
+  expect(await p.evaluate(() => [window.sources.length, window.pcs.length])).toEqual([0, 0])
+})
+test('changing page state stops previews and prevents teardown animations', async ({ page: p }) => {
+  await start(p)
+  await panel(p)
+  await button(p, 'Preview Ripple').click()
+  await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(1)
+  await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
+  await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await button(p, 'Done').click()
+  await button(p, 'Create invite').click()
+  await p.getByLabel('Share code').waitFor()
+  await button(p, 'Close').click()
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  const animations = await p.evaluate(async () => {
+    const animate = Element.prototype.animate
+    let calls = 0
+    Element.prototype.animate = new Proxy(animate, {
+      apply(fn, self, args) {
+        if (args[0]?.[0]?.translate) calls++
+        return Reflect.apply(fn, self, args)
+      },
+    })
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    return calls
+  })
+  expect(animations).toBe(0)
+})
+
+test('late rendering cannot restart a cancelled sound', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    const render = OfflineAudioContext.prototype.startRendering
+    OfflineAudioContext.prototype.startRendering = async function () {
+      await new Promise((resolve) => addEventListener('continue-render', resolve, { once: true }))
+      return render.call(this)
+    }
+  })
+  await start(p)
+  const code = await listen(p)
+  await dial(p, code)
+  await button(p, 'Decline').click()
+  await p.evaluate(() => window.dispatchEvent(new Event('continue-render')))
+  await expect(button(p, 'Dial')).toBeVisible()
+  expect(await p.evaluate(() => window.audioEvents.length)).toBe(0)
+})

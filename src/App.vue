@@ -53,6 +53,8 @@ import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
 import { useDial, cleanNumber, normalizeNumber } from './dial'
 import PhoneScreen from './Phone.vue'
+import SoundPanel from './SoundPanel.vue'
+import { useSounds } from './useSounds'
 import { useModal } from './modal'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, type Invitation } from './invites'
@@ -207,6 +209,19 @@ const dial = useDial((room, peer, label) => {
   void join({ type: 'room', room })
 })
 const { state: line, number: address, peer, message: dialMessage, callerName } = dial
+const sound = useSounds(line, speakerId)
+watch([active, count], ([live, n], [was, before]) => {
+  if (!live && was) sound.cue('end')
+  else if (live && n > before) sound.cue(before === 1 ? 'connect' : 'join')
+  else if (live && n < before) sound.cue('leave')
+})
+watch(line, (state, prior) => {
+  if (prior === 'ringing' && state === 'ready' && dialMessage.value) sound.cue('unavailable')
+})
+watch(call.messages.log, (items) => {
+  const last = items.at(-1)
+  if (last && active.value) sound.cue(last.mine ? 'sent' : 'receive')
+})
 const identity = computed(() => {
   if (ringing.value) return callerName.value
   const person = people.value[0]
@@ -297,6 +312,7 @@ async function copyNumber() {
   try {
     await navigator.clipboard.writeText(value)
     if (address.value === value) {
+      sound.cue('copy')
       numberCopied.value = true
       clearTimeout(numberTimer)
       numberTimer = window.setTimeout(() => (numberCopied.value = false), 1600)
@@ -340,6 +356,7 @@ const pane = ref<
   | 'Recording'
   | 'Chat'
   | 'Audio devices'
+  | 'Sounds'
   | 'Share link'
   | 'Rejoin call?'
   | 'Call interrupted'
@@ -448,6 +465,7 @@ function goBack() {
   })
 }
 function show(value: Pane, direction?: 'forward' | 'back') {
+  if (pane.value === 'Sounds') sound.stopPreview()
   if (!direction) trail.value = []
   returning.value = direction === 'back'
   shareRequest++
@@ -460,6 +478,7 @@ function show(value: Pane, direction?: 'forward' | 'back') {
   modal.open()
 }
 function hide(immediate = false) {
+  if (pane.value === 'Sounds') sound.stopPreview()
   pendingCheck++
   if (pane.value === 'Recording' && phase.value === 'incoming') recording.stop()
   if (pane.value === 'Before you connect') pendingAction = undefined
@@ -679,6 +698,7 @@ async function copy() {
   try {
     await navigator.clipboard.writeText(shareLink.value || output.value)
     if (op !== operation || request !== shareRequest) return
+    sound.cue('copy')
     copied.value = true
     clearTimeout(copyTimer)
     copyTimer = window.setTimeout(() => (copied.value = false), 2400)
@@ -1220,6 +1240,8 @@ onUnmounted(() => {
       <PhoneScreen
         v-if="phoneMode"
         :stage="phoneState"
+        :ring-action="sound.ringAction.value"
+        @ring="sound.toggleRing"
         :peer="phoneName === 'Rejoining' ? '' : phoneName || peer"
         :label="identity"
         :audio="enabled('audio')"
@@ -1319,6 +1341,19 @@ onUnmounted(() => {
             </button>
             <button type="button" class="row" @click="openChild($event, 'Audio devices')">
               Audio devices <Icon :icon="Volume2" />
+            </button>
+            <button
+              v-if="sound.supported"
+              type="button"
+              class="row sound-row"
+              aria-label="Sounds"
+              @click="openChild($event, 'Sounds')"
+            >
+              Sounds
+              <span :key="sound.settings.tone + sound.settings.ring">{{
+                sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
+              }}</span>
+              <Icon :icon="ChevronRight" />
             </button>
             <button type="button" class="row" @click="openChild($event, 'Call quality')">
               Call quality <Icon :icon="ChevronRight" />
@@ -1586,6 +1621,10 @@ onUnmounted(() => {
           <template v-else-if="pane === 'Device access'">
             <Help :grants="devices.grants" :secure="secure" @retry="retry" />
           </template>
+          <template v-else-if="pane === 'Sounds'">
+            <SoundPanel :sound="sound" />
+            <button type="button" class="pill primary" @click="hide()">Done</button>
+          </template>
           <template v-else-if="pane === 'Call quality'">
             <QualityPanel
               :preferences="preferences"
@@ -1604,6 +1643,19 @@ onUnmounted(() => {
             </button>
             <button type="button" class="row" @click="openChild($event, 'Audio devices')">
               Audio devices <Icon :icon="Volume2" />
+            </button>
+            <button
+              v-if="sound.supported"
+              type="button"
+              class="row sound-row"
+              aria-label="Sounds"
+              @click="openChild($event, 'Sounds')"
+            >
+              Sounds
+              <span :key="sound.settings.tone + sound.settings.ring">{{
+                sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
+              }}</span>
+              <Icon :icon="ChevronRight" />
             </button>
             <button type="button" class="row" @click="openChild($event, 'Call quality')">
               Call quality <Icon :icon="ChevronRight" />

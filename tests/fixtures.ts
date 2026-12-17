@@ -90,6 +90,21 @@ async function setup(p: Page) {
         super(url, protocols)
       }
     }
+    // Keep browser automation silent, including WebKit. The synthetic mic
+    // uses a MediaStream destination and must still deliver its test tone.
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = new Proxy(connect, {
+      apply(fn, self, args) {
+        if (args[0] instanceof AudioDestinationNode && self.context instanceof AudioContext) {
+          const silent = self.context.createGain()
+          silent.gain.value = 0
+          Reflect.apply(fn, silent, [args[0]])
+          Reflect.apply(fn, self, [silent])
+          return args[0]
+        }
+        return Reflect.apply(fn, self, args)
+      },
+    })
     const play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function () {
       this.volume = 0

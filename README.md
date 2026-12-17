@@ -25,6 +25,14 @@ The hosted page registers a temporary six-digit code when it opens. The server r
 
 These six digits route calls inside Ripple worldwide. They are public addresses and provide no proof of identity. Keep the tab open to keep the same code across calls. While you are in a call, your line is busy. Tap **Share link** above the video or on the voice call screen to invite someone into the current room. Use the clipboard beside the link to copy it. After hanging up, either person can dial the other again with the same six digits. The tab can recover a lost line using a private, in-memory key while its reservation remains active or among the last 64 releases. Reloading, switching signaling off, a server restart or losing the reservation can change your code. Answer only expected calls. The service keeps code reservations, recent releases and pending rings in memory. An open page counts as an active connection for hosting.
 
+### Sounds
+
+Open **Settings → Sounds** or **Call options → Sounds**. Choose from nine original ringtones. **Ripple** is the default. Tap a name to select it, or use its play button to preview once without changing the selection. **Use default** restores Ripple. The volume slider controls alerts independently of voice playback. **Incoming ringtone** and **Sound effects** can be turned off separately. The effects include ringback, connection, departure, unavailable, message and copy sounds.
+
+On the incoming screen, **Silence** quiets just that call. Answer and Decline still work. **Play ringtone** resumes it. Browsers can [restrict autoplay](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay). Tap anywhere on the page before waiting for a call, or use **Enable sound** if ringing is blocked. A suspended or closed page cannot reliably ring on a locked phone.
+
+The browser synthesizes the music locally. These sounds never enter the call mix. The ringtone name, volume and two switches stay in local storage when available. They contain no contact details or call contents.
+
 ### Refreshing a call
 
 After a same-tab reload during a connected shared or dialed call, choose **Rejoin** to return with a fresh connection. Camera and microphone start off. Re-enter custom ICE credentials if needed. No chat, recordings, device preferences or caller names are restored. Direct calls need a fresh invitation after refresh.

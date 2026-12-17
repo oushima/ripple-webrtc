@@ -3,6 +3,8 @@ import { computed, ref, onUnmounted, watch } from 'vue'
 import {
   Phone,
   PhoneOff,
+  Bell,
+  BellOff,
   Volume2,
   Video,
   VideoOff,
@@ -26,9 +28,11 @@ const props = defineProps<{
   switching: boolean
   warning: string
   recording: boolean
+  ringAction: string
 }>()
 const emit = defineEmits<{
   answer: []
+  ring: []
   end: []
   video: []
   audio: []
@@ -196,9 +200,16 @@ function click(e: MouseEvent) {
             <i :style="{ transform: 'translateX(' + offset + 'px)' }"><Icon :icon="Phone" /></i>
             <span :style="{ opacity: 1 - offset / limit }">slide to answer</span>
           </button>
-          <button type="button" class="decline-phone" @click="emit('end')">
-            <Icon :icon="PhoneOff" />{{ stage === 'incoming' ? 'Decline' : 'Cancel' }}
-          </button>
+          <div class="ring-actions">
+            <button v-if="ringAction" type="button" class="quiet-ring" @click="emit('ring')">
+              <Icon :icon="ringAction === 'Silence' ? BellOff : Bell" /><span :key="ringAction">{{
+                ringAction
+              }}</span>
+            </button>
+            <button type="button" class="decline-phone" @click="emit('end')">
+              <Icon :icon="PhoneOff" />{{ stage === 'incoming' ? 'Decline' : 'Cancel' }}
+            </button>
+          </div>
         </template>
       </div>
     </Transition>

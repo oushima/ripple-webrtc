@@ -149,6 +149,7 @@ button:not(
     :disabled,
     .row,
     .rows button,
+    .tone-choice,
     .quality-choices button,
     .quality-tabs button,
     .quality-head button
@@ -846,6 +847,180 @@ dialog::backdrop {
 }
 .sheet p {
   font-size: 15px;
+}
+.sound-row span:not(.icon) {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+.sound-slider {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) 46px;
+  gap: 14px;
+  font-weight: 550;
+}
+.sound-slider span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  text-align: end;
+  font-size: 14px;
+}
+.sound-slider input[type='range'] {
+  min-width: 0;
+  appearance: none;
+  background: linear-gradient(to right, var(--green) var(--level), var(--field) var(--level)) center/100%
+    6px no-repeat;
+}
+.sound-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  background: var(--green);
+  box-shadow: var(--lift);
+  border-radius: 50%;
+}
+.sound-slider input::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  background: var(--green);
+  border: 0;
+  box-shadow: var(--lift);
+  border-radius: 50%;
+}
+.sheet p.sound-info {
+  font-size: 14px;
+  margin-top: -7px;
+}
+.sound-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-block: -8px -12px;
+}
+.sound-heading h3 {
+  margin: 0;
+}
+.sound-heading .text {
+  font-size: 14px;
+}
+.tone-list {
+  padding: 4px;
+  border-radius: 22px;
+  background: var(--field);
+}
+.tone {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 5px;
+  border-radius: 18px;
+  padding: 2px 6px 2px 0;
+  transition:
+    background-color var(--short),
+    box-shadow var(--short);
+}
+.tone.chosen {
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+.tone-choice {
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+  min-height: 58px;
+  padding: 7px 4px 7px 9px;
+  border-radius: 16px;
+  line-height: 1.25;
+}
+.tone-choice small {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  margin-top: 1px;
+}
+.tone-check {
+  width: 20px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--action);
+}
+.tone-check .icon {
+  width: 19px;
+  height: 19px;
+}
+.preview-tone {
+  width: 44px;
+  height: 44px;
+  justify-self: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--action);
+}
+.tone.chosen .preview-tone {
+  background: var(--accent);
+}
+.tone.playing .preview-tone {
+  background: var(--green);
+  color: var(--on-green);
+}
+.preview-tone .icon {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.tone-meter {
+  position: absolute;
+  right: 68px;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  pointer-events: none;
+  color: var(--action);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity var(--short),
+    transform var(--move);
+}
+.playing .tone-meter {
+  transform: none;
+  opacity: 1;
+}
+.tone-meter i {
+  height: 20px;
+  width: 3px;
+  border-radius: 4px;
+  background: currentColor;
+  transform: scaleY(0.28);
+}
+.playing .tone-meter i {
+  animation: beat 580ms ease-in-out infinite alternate;
+}
+.tone-meter i:nth-child(2n) {
+  animation-delay: -0.4s;
+  animation-duration: 365ms;
+  height: 15px;
+}
+.tone-meter i:nth-child(3) {
+  animation-delay: -0.25s;
+  height: 24px;
+}
+.tone-meter i:last-child {
+  animation-delay: -0.15s;
+  height: 12px;
+}
+@keyframes beat {
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (max-width: 410px) {
+  .tone-meter {
+    display: none;
+  }
 }
 .quality-tabs,
 .quality-choices {
@@ -2714,6 +2889,50 @@ header .round.recording {
 .phone-actions .icon {
   width: calc(var(--circle) * 0.43);
   height: calc(var(--circle) * 0.43);
+}
+.ring-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+/* KEEP: changing Silence to Play ringtone used to move Decline by
+   19–21px. Keep the two actions in equal columns (sounds.spec.ts). */
+.ring-actions:has(.quiet-ring) {
+  display: grid;
+  width: min(100%, 342px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ring-actions button {
+  padding-inline: 16px;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ring-actions button span,
+.sound-row span:not(.icon) {
+  animation: fade var(--short);
+}
+.phone-screen .quiet-ring {
+  background: rgb(255 255 255/0.14);
+  border-radius: 99px;
+  min-height: 46px;
+  font-size: 15px;
+  padding-inline: 16px;
+}
+.ring-actions .icon {
+  width: 19px;
+  height: 19px;
+}
+@media (max-width: 375px), (max-height: 520px) {
+  .phone-screen .ring-actions {
+    gap: 8px;
+  }
+  .phone-screen .ring-actions button {
+    padding-inline: 6px;
+    font-size: 14px;
+    gap: 5px;
+  }
 }
 .phone-flip,
 .phone-chat,

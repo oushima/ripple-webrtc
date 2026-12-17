@@ -12,9 +12,20 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   const reset = () => {
     for (const node of active.keys()) cancel(node)
   }
+  // KEEP: pagehide triggered three control animations during teardown.
+  // WebKit can reject animations on a departing document (sounds.spec.ts).
+  let leaving = false
+  function leave() {
+    leaving = true
+    reset()
+  }
+  function restore() {
+    leaving = false
+  }
   let observer: ResizeObserver | undefined
   let spring = 'ease-out'
   function animate(node: HTMLElement, frames: Keyframe[]) {
+    if (leaving) return
     cancel(node)
     const animation = node.animate(frames, { duration: 450, easing: spring })
     active.set(node, animation)
@@ -25,6 +36,8 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   onMounted(() => {
     spring = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim()
     reduced.addEventListener('change', reset)
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', restore)
     let height = 0
     observer = new ResizeObserver(([entry]) => {
       const el = dialog.value
@@ -53,6 +66,8 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
     reset()
     observer?.disconnect()
     reduced.removeEventListener('change', reset)
+    window.removeEventListener('pagehide', leave)
+    window.removeEventListener('pageshow', restore)
   })
   const before = new WeakMap<Element, DOMRect>()
   // KEEP: removing controls from flex only at the end of their fade moved
@@ -83,7 +98,7 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   watch(
     changes,
     () => {
-      if (reduced.matches || pending) return
+      if (leaving || reduced.matches || pending) return
       pending = true
       const items = Array.from(
         document.querySelectorAll<HTMLElement>('header .tools>button,.controls>button,.setup'),
@@ -96,7 +111,7 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
       for (const node of items) cancel(node)
       void nextTick(() => {
         pending = false
-        if (reduced.matches) return
+        if (leaving || reduced.matches) return
         const after = items.map((node) => node.getBoundingClientRect())
         items.forEach((node, i) => {
           if (!node.isConnected || node.classList.contains('pop-leave-active')) return

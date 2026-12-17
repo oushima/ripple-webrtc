@@ -44,6 +44,10 @@ try {
     await click('Close')
   }
   await click('Settings')
+  await click('Sounds')
+  await page.getByRole('group', { name: 'Ringtones' }).waitFor()
+  await save('sounds')
+  await click('Back')
   await click('Call quality')
   await page.getByRole('group', { name: 'Send resolution' }).waitFor()
   await save('quality-video')
