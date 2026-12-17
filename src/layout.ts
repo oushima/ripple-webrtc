@@ -1,0 +1,338 @@
+import { computed, ref, watch, watchEffect, onMounted, onUnmounted, nextTick, type Ref } from 'vue'
+import type { Person } from './call'
+
+type Box = { x: number; y: number; width: number; height: number }
+type Motion = { animation: Animation; delta: Box; velocity: Box }
+const still: Box = { x: 0, y: 0, width: 0, height: 0 }
+// Damped harmonic motion with the same first peak as the controls (about 4%
+// overshoot at 286 ms). Sample once, then let the compositor interpolate.
+const duration = 500
+const omega = 11
+const curve = Array.from({ length: 31 }, (_, i) => {
+  const t = (duration * i) / 30000
+  const c = Math.exp(-omega * t)
+  return {
+    offset: c * (Math.cos(omega * t) + Math.sin(omega * t)),
+    momentum: (c * Math.sin(omega * t)) / omega,
+  }
+})
+function velocityAt(motion?: Motion): Box {
+  if (!motion || motion.animation.playState === 'finished') return still
+  const t = Number(motion.animation.currentTime) / 1000
+  if (!Number.isFinite(t) || t >= duration / 1000) return still
+  const decay = Math.exp(-omega * t)
+  const a = -2 * omega * decay * Math.sin(omega * t)
+  const b = decay * (Math.cos(omega * t) - Math.sin(omega * t))
+  const v = (key: keyof Box) => a * motion.delta[key] + b * motion.velocity[key]
+  return { x: v('x'), y: v('y'), width: v('width'), height: v('height') }
+}
+function move(tile: HTMLElement, from: Box, to: Box, velocity: Box): Motion | undefined {
+  const delta = {
+    x: from.x - to.x,
+    y: from.y - to.y,
+    width: from.width - to.width,
+    height: from.height - to.height,
+  }
+  if (
+    Object.values(delta).every((n) => Math.abs(n) < 0.1) &&
+    Object.values(velocity).every((n) => Math.abs(n) < 1)
+  )
+    return
+  const frames = curve.map(({ offset, momentum }, i) => {
+    if (i === curve.length - 1) return { transform: 'translate(0px,0px) scale(1,1)' }
+    const d = (key: keyof Box) => delta[key] * offset + velocity[key] * momentum
+    return {
+      transform:
+        'translate(' +
+        d('x') +
+        'px,' +
+        d('y') +
+        'px) scale(' +
+        Math.max(0.01, 1 + d('width') / to.width) +
+        ',' +
+        Math.max(0.01, 1 + d('height') / to.height) +
+        ')',
+    }
+  })
+  return { animation: tile.animate(frames, { duration }), delta, velocity }
+}
+
+// Favor large, similarly shaped tiles. Extra rows scroll instead of shrinking
+// the controls out of reach. Two grid tracks per tile allow a centered last row.
+function columns(count: number, width: number, height: number) {
+  if (count <= 1) return 1
+  if (count === 2) return width >= height ? 2 : 1
+  if (count === 3 && (width > height * 1.35 || height > width * 1.35)) return width > height ? 3 : 1
+  let choice = 1,
+    best = Infinity
+  for (let c = 1; c <= Math.min(count, Math.max(1, Math.floor(width / 136))); c++) {
+    const rows = Math.ceil(count / c)
+    const shape = width / c / Math.max(height / rows, 128)
+    const score = Math.abs(Math.log(shape / 1.26)) + (rows * c - count) / count
+    if (score < best) {
+      best = score
+      choice = c
+    }
+  }
+  return choice
+}
+
+export function sampleSpeaker() {
+  const stamps = new WeakMap<RTCRtpReceiver, { source: number; time: number }>()
+  const received = new WeakMap<RTCRtpReceiver, { source: number; counter: number }>()
+  const levels = new WeakMap<RTCRtpReceiver, { energy: number; duration: number }>()
+  async function level(receiver: RTCRtpReceiver) {
+    try {
+      const source = receiver.getSynchronizationSources?.()[0]
+      if (source?.audioLevel != null) {
+        const prior = stamps.get(receiver)
+        if (
+          prior &&
+          prior.source === source.source &&
+          Number.isFinite(source.timestamp) &&
+          source.timestamp <= prior.time
+        )
+          return 0
+        stamps.set(receiver, { source: source.source, time: source.timestamp })
+        return source.audioLevel
+      }
+      const stats = await receiver.getStats()
+      let value = 0
+      stats.forEach((r) => {
+        if (r.type !== 'inbound-rtp') return
+        if (r.audioLevel != null) {
+          const counter = r.packetsReceived ?? r.timestamp
+          if (Number.isFinite(counter)) {
+            const prior = received.get(receiver)
+            if (prior && prior.source === r.ssrc && prior.counter === counter) return
+            received.set(receiver, { source: r.ssrc, counter })
+          }
+          value = r.audioLevel
+          return
+        }
+        const energy = r.totalAudioEnergy,
+          duration = r.totalSamplesDuration
+        if (!Number.isFinite(energy) || !Number.isFinite(duration)) return
+        const old = levels.get(receiver)
+        levels.set(receiver, { energy, duration })
+        if (old && duration > old.duration && energy >= old.energy)
+          value = Math.sqrt((energy - old.energy) / (duration - old.duration))
+      })
+      return value
+    } catch {
+      return 0
+    }
+  }
+  return level
+}
+function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
+  const speaker = ref('')
+  const level = sampleSpeaker()
+  watchEffect((cleanup) => {
+    const sources = people.value.filter((p) => p.connected && p.audio === 'on' && p.receiver)
+    if (!sources.length) speaker.value = ''
+    if (hidden.value || !sources.length) return
+    let stopped = false,
+      timer = 0,
+      candidate = '',
+      samples = 0
+    async function sample() {
+      const values = await Promise.all(sources.map((p) => level(p.receiver!)))
+      if (stopped) return
+      const peak = Math.max(...values)
+      const id = peak > 0.025 ? sources[values.indexOf(peak)].id : ''
+      if (id !== candidate) {
+        candidate = id
+        samples = 0
+      }
+      // Debounce transient noises and hold the last speaker during short pauses.
+      if (++samples === (id ? 2 : 6)) speaker.value = id
+      timer = window.setTimeout(sample, 300)
+    }
+    void sample()
+    cleanup(() => {
+      stopped = true
+      clearTimeout(timer)
+    })
+  })
+  return speaker
+}
+
+export function useLayout(
+  people: Ref<Person[]>,
+  active: Ref<boolean>,
+  hidden: Ref<boolean>,
+  board: Ref<HTMLElement | undefined>,
+) {
+  const mode = ref<'Grid' | 'Speaker'>('Grid')
+  const pins = ref<string[]>([])
+  const speaker = speakerLevels(people, hidden)
+  const previousSpeaker = ref('')
+  const viewport = ref({ width: 0, height: 0 })
+  const count = computed(() => 1 + people.value.filter((p) => p.connected).length)
+  const ids = computed(() => people.value.map((p) => p.id))
+  const featured = computed(() => {
+    if (!ids.value.length) return []
+    if (pins.value.length) return pins.value
+    if (mode.value === 'Grid') return []
+    const available = people.value.filter((p) => p.connected).map((p) => p.id)
+    if (!available.length) return []
+    const last = available.includes(previousSpeaker.value) ? previousSpeaker.value : available[0]
+    return [available.includes(speaker.value) ? speaker.value : last]
+  })
+  watch(speaker, (id) => {
+    if (id) previousSpeaker.value = id
+  })
+  watch(ids, (list) => {
+    pins.value = pins.value.filter((id) => id === 'self' || list.includes(id))
+    if (!list.length) {
+      pins.value = []
+      previousSpeaker.value = ''
+    }
+  })
+  function revealTop() {
+    void nextTick(() => {
+      board.value?.scrollTo({
+        top: 0,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
+    })
+  }
+  function pin(id: string) {
+    if (!pins.value.includes(id)) revealTop()
+    pins.value = pins.value.includes(id)
+      ? pins.value.filter((p) => p !== id)
+      : [...pins.value.slice(-1), id]
+  }
+  function select(value: 'Grid' | 'Speaker') {
+    mode.value = value
+    pins.value = []
+    revealTop()
+  }
+  const grid = computed(() => {
+    const { width, height } = viewport.value
+    const head = featured.value.length
+    const rest = ids.value.length + 1 - head
+    const wide = width >= height * 1.22
+    const side = wide && head === 1 && rest <= 3
+    const focusRows = head === 2 && width >= 400 ? 1 : head
+    const cols = columns(rest, width, head ? height * 0.48 : height)
+    const rows = Math.ceil(rest / cols)
+    const tracks = side ? 'minmax(0, 2fr) minmax(0, 1fr)' : 'repeat(' + cols * 2 + ',minmax(0,1fr))'
+    const min = width < 600 ? 100 : 128
+    const main = focusRows
+      ? 'repeat(' +
+        focusRows +
+        ',minmax(' +
+        Math.max(min, Math.floor((height * 0.45) / focusRows)) +
+        'px,2fr)) '
+      : ''
+    const tail = rows ? 'repeat(' + rows + ',minmax(' + min + 'px,1fr))' : ''
+    const style = {
+      gridTemplateColumns: tracks,
+      gridTemplateRows: side ? 'repeat(' + rest + ',minmax(108px,1fr))' : main + tail,
+    }
+    const slots = new Map<string, { gridColumn: string; gridRow: string }>()
+    let offset = 0
+    for (const id of ['self', ...ids.value]) {
+      const focus = featured.value.indexOf(id)
+      if (focus >= 0) {
+        const paired = head === 2 && focusRows === 1
+        slots.set(id, {
+          gridColumn: side ? '1' : paired ? 1 + focus * cols + ' / span ' + cols : '1 / -1',
+          gridRow: side ? '1 / -1' : String(paired ? 1 : focus + 1),
+        })
+      } else {
+        const row = Math.floor(offset / cols)
+        const inset = row === rows - 1 ? (cols - (rest % cols)) % cols : 0
+        slots.set(id, {
+          gridColumn: side ? '2' : 1 + 2 * (offset % cols) + inset + ' / span 2',
+          gridRow: String(side ? offset + 1 : focusRows + row + 1),
+        })
+        offset++
+      }
+    }
+    return { style, slots }
+  })
+  let observer: ResizeObserver | undefined
+  onMounted(() => {
+    observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width && height) viewport.value = { width, height }
+    })
+    if (board.value) observer.observe(board.value)
+  })
+  onUnmounted(() => observer?.disconnect())
+  // KEEP: move existing video elements, never remount or reorder streams when
+  // speaker or pin changes. The team layout test checks identity and geometry.
+  const running = new Map<HTMLElement, Motion>()
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  function stopMotion() {
+    for (const motion of running.values()) motion.animation.cancel()
+    running.clear()
+  }
+  const onMotionChange = () => {
+    if (reduced.matches) stopMotion()
+  }
+  onMounted(() => reduced.addEventListener('change', onMotionChange))
+  onUnmounted(() => {
+    reduced.removeEventListener('change', onMotionChange)
+    stopMotion()
+  })
+  // KEEP: freeze departures at their displayed bounds. Using the last grid slot
+  // jumped 218 px in all three engines in the mixed batch test in grid.spec.ts.
+  const positions = new WeakMap<Element, Box>()
+  function freezeExit(tile: Element) {
+    if (!(tile instanceof HTMLElement) || !board.value) return
+    const box = positions.get(tile) ?? {
+      x: tile.offsetLeft,
+      y: tile.offsetTop,
+      width: tile.offsetWidth,
+      height: tile.offsetHeight,
+    }
+    tile.style.setProperty('--exit-x', box.x + 'px')
+    tile.style.setProperty('--exit-y', box.y + 'px')
+    tile.style.setProperty('--exit-w', box.width + 'px')
+    tile.style.setProperty('--exit-h', box.height + 'px')
+  }
+  const tiles = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLElement>('.tile:not(.pop-leave-active)'))
+  let pending = false
+  watch([active, ids, featured, viewport], () => {
+    const el = board.value
+    if (!el || pending || reduced.matches) return
+    pending = true
+    const before = new Map<HTMLElement, { rect: DOMRect; velocity: Box }>()
+    const bounds = el.getBoundingClientRect()
+    for (const tile of tiles(el)) {
+      const rect = tile.getBoundingClientRect()
+      positions.set(tile, {
+        x: rect.left - bounds.left + el.scrollLeft,
+        y: rect.top - bounds.top + el.scrollTop,
+        width: rect.width,
+        height: rect.height,
+      })
+      before.set(tile, { rect, velocity: velocityAt(running.get(tile)) })
+    }
+    stopMotion()
+    void nextTick(() => {
+      pending = false
+      if (el !== board.value || reduced.matches) return
+      const targets = tiles(el).map((tile) => ({ tile, to: tile.getBoundingClientRect() }))
+      for (const { tile, to } of targets) {
+        if (!to.width || !to.height) continue
+        const old = before.get(tile)
+        const from = old?.rect ?? {
+          x: to.x + to.width * 0.04,
+          y: to.y + to.height * 0.04,
+          width: to.width * 0.92,
+          height: to.height * 0.92,
+        }
+        if (!from.width || !from.height) continue
+        const motion = move(tile, from, to, old?.velocity ?? still)
+        if (motion) running.set(tile, motion)
+      }
+    })
+  })
+  return { mode, pins, featured, speaker, grid, count, pin, select, freezeExit }
+}

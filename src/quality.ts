@@ -1,0 +1,241 @@
+export const resolutions = [0, 180, 360, 540, 720, 1080]
+export function defaultQuality() {
+  return {
+    send: 0,
+    receive: 0,
+    fps: 0,
+    upload: 0,
+    audio: 48000,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  }
+}
+export type Quality = ReturnType<typeof defaultQuality>
+const defaults = defaultQuality()
+
+// KEEP: constrain the shared source before duplicating frames. The 16-way
+// synthetic mesh saturated this Mac scaling full-size video in each sender.
+// See the group capture budget test and the team call browser test.
+export function cameraBudget(peers: number, preferences: Quality = defaults) {
+  const size = peers >= 12 ? 180 : peers >= 8 ? 270 : peers >= 4 ? 360 : peers >= 2 ? 720 : 1080
+  const height = Math.min(size, preferences.send || 540)
+  const fps = Math.min(peers >= 12 ? 10 : peers >= 4 ? 15 : peers >= 2 ? 20 : 30, preferences.fps || 24)
+  return { width: Math.round((height * 16) / 9), height, fps }
+}
+export function videoLimits(
+  peers: number,
+  settings: Quality,
+  requested: number,
+  level: number,
+  source: MediaTrackSettings,
+) {
+  const budget = cameraBudget(peers, settings)
+  const height = Math.min(
+    budget.height,
+    requested > 0 ? requested : Infinity,
+    level === 2 ? 180 : level === 1 ? 360 : Infinity,
+  )
+  const width = Math.round((height * 16) / 9)
+  const a = source.width ?? 0,
+    b = source.height ?? 0
+  // KEEP: cap both axes and reduce the per-peer rate proportionally. At 12
+  // peers the former 320 kbps ceiling never changed the 133 kbps stream.
+  const scale = Math.max(1, Math.max(a, b) / width, Math.min(a, b) / height)
+  const total =
+    settings.upload || (budget.height > 720 ? 4000000 : budget.height > 540 ? 2500000 : 1600000)
+  const perPeer = total / Math.max(1, peers)
+  const maxBitrate = Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        perPeer * [1, 0.4, 0.2][level],
+        level === 2 ? 160000 : level === 1 ? 320000 : Infinity,
+        height <= 180 ? 240000 : height <= 360 ? 700000 : Infinity,
+      ),
+    ),
+  )
+  return {
+    maxBitrate,
+    maxFramerate: Math.min(budget.fps, level === 2 ? 6 : level === 1 ? 10 : 30),
+    scaleResolutionDownBy: scale,
+  }
+}
+
+// Each link has its own congestion controller. The browser remains free to
+// send less. Never increase a user's limit to meet a receiver's request.
+export function monitor(
+  pc: RTCPeerConnection,
+  changed: (weak: boolean, receive: number) => void,
+  settings: Quality = defaults,
+) {
+  let timer = 0,
+    stopped = false,
+    score = 0,
+    incomingScore = 0,
+    reception = 0,
+    level = 0,
+    peers = 1,
+    requested = 0
+  let busy = false,
+    dirty = false,
+    epoch = 0
+  const capability = new WeakMap<RTCRtpSender, number>()
+  const seen = new Map<string, number>()
+  const counters = new Map<string, { received: number; lost: number }>()
+  function tune() {
+    if (stopped || pc.connectionState !== 'connected') return
+    if (busy) {
+      dirty = true
+      return
+    }
+    const pending: Promise<void>[] = []
+    for (const sender of pc.getSenders()) {
+      const track = sender.track
+      if (!track || !sender.getParameters || !sender.setParameters) continue
+      const options = sender.getParameters()
+      const layer = options.encodings?.[0]
+      if (!layer) continue
+      const target =
+        track.kind === 'video'
+          ? videoLimits(peers, settings, requested, level, track.getSettings())
+          : { maxBitrate: Math.min(settings.audio, level ? 24000 : Infinity) }
+      const video = track.kind === 'video'
+      const preference = requested > 0 || settings.send > 0 ? 'maintain-resolution' : 'balanced'
+      const mode = capability.get(sender) ?? 0
+      const bitrate = { maxBitrate: target.maxBitrate }
+      if (
+        (!video || mode !== 0 || options.degradationPreference === preference) &&
+        Object.entries(mode === 2 ? bitrate : target).every(
+          ([key, value]) => layer[key as keyof RTCRtpEncodingParameters] === value,
+        )
+      )
+        continue
+      const write = async () => {
+        for (let attempt = mode; attempt <= 2; attempt++) {
+          if (stopped || sender.track !== track) return
+          const params = attempt === mode ? options : sender.getParameters()
+          if (!params.encodings?.[0]) return
+          Object.assign(params.encodings[0], attempt === 2 ? bitrate : target)
+          if (video && attempt === 0) params.degradationPreference = preference
+          try {
+            await sender.setParameters(params)
+            capability.set(sender, attempt)
+            return
+          } catch {
+            if (!video || pc.connectionState !== 'connected') return
+          }
+        }
+      }
+      pending.push(write())
+    }
+    if (!pending.length) return
+    busy = true
+    void Promise.allSettled(pending).then(() => {
+      busy = false
+      if (dirty) {
+        dirty = false
+        tune()
+      }
+    })
+  }
+  const hasMedia = () =>
+    pc.getSenders().some((s) => s.track?.readyState === 'live') ||
+    !!pc.getReceivers?.().some((r) => r.track?.readyState === 'live' && !r.track.muted)
+  function idle() {
+    epoch++
+    window.clearTimeout(timer)
+    timer = 0
+    score = 0
+    seen.clear()
+    counters.clear()
+    incomingScore = 0
+    if (level || reception) {
+      level = 0
+      reception = 0
+      changed(false, 0)
+    }
+  }
+  async function measure() {
+    if (stopped) return
+    const started = epoch
+    try {
+      if (pc.connectionState === 'connected' && hasMedia()) {
+        const stats = await pc.getStats()
+        if (stopped || started !== epoch) return
+        if (!hasMedia()) {
+          idle()
+          return
+        }
+        let inboundLoss = -1
+        let loss = -1
+        let constrained = false
+        stats.forEach((r) => {
+          if (!['remote-inbound-rtp', 'inbound-rtp', 'outbound-rtp'].includes(r.type)) return
+          if (Number.isFinite(r.timestamp)) {
+            if (seen.get(r.id) === r.timestamp) return
+            seen.set(r.id, r.timestamp)
+          }
+          if (r.type === 'outbound-rtp') {
+            // A bitrate cap can itself report bandwidth limitation even without
+            // packet loss. Let native congestion control handle that case.
+            if (r.qualityLimitationReason === 'cpu') constrained = true
+            return
+          }
+          if (r.type === 'remote-inbound-rtp' && Number.isFinite(r.fractionLost))
+            loss = Math.max(loss, r.fractionLost)
+          if (
+            r.type === 'inbound-rtp' &&
+            Number.isFinite(r.packetsReceived) &&
+            Number.isFinite(r.packetsLost)
+          ) {
+            const prev = counters.get(r.id)
+            counters.set(r.id, { received: r.packetsReceived, lost: r.packetsLost })
+            if (prev) {
+              const good = r.packetsReceived - prev.received
+              const bad = Math.max(0, r.packetsLost - prev.lost)
+              if (good >= 0 && good + bad > 0) inboundLoss = Math.max(inboundLoss, bad / (good + bad))
+            }
+          }
+        })
+        if (constrained || loss >= 0)
+          score = Math.min(4, Math.max(0, score + (loss > 0.07 || constrained ? 1 : -1)))
+        const next = score === 4 ? 2 : score === 0 ? 0 : score === 2 ? 1 : level
+        // Inbound loss is a request to the other sender. Keep the two
+        // directions independent when only one side has a slow uplink.
+        if (inboundLoss >= 0)
+          incomingScore = Math.min(4, Math.max(0, incomingScore + (inboundLoss > 0.07 ? 1 : -1)))
+        const cap =
+          incomingScore === 4 ? 180 : incomingScore === 2 ? 360 : incomingScore === 0 ? 0 : reception
+        const update = next > 0 !== level > 0 || cap !== reception
+        reception = cap
+        level = next
+        if (update) changed(level > 0 || reception > 0, reception)
+        tune()
+      }
+    } catch {
+      /* Stats can disappear during a network change. */
+    }
+    if (!stopped && started === epoch) {
+      if (hasMedia()) timer = window.setTimeout(measure, 4000)
+      else idle()
+    }
+  }
+  return {
+    refresh(count: number, receive = requested) {
+      peers = count
+      requested = receive
+      if (!hasMedia()) {
+        idle()
+        return
+      }
+      tune()
+      if (!timer && !stopped && pc.connectionState === 'connected')
+        timer = window.setTimeout(measure, 4000)
+    },
+    stop() {
+      stopped = true
+      window.clearTimeout(timer)
+    },
+  }
+}

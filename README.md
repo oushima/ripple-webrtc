@@ -1,0 +1,147 @@
+# Ripple
+
+Peer-to-peer video calls for teams. Ripple runs from a static site. It starts with the camera, microphone, camera effects, signaling service, STUN and TURN off.
+
+## Run locally
+
+Use Node.js 22.13 or a current Node.js 24 release and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local address in the terminal. Use `npm run dev:lan` for layout checks on the local network. Browsers require a secure context for the camera and microphone. Use localhost on one device or a trusted HTTPS origin across devices. The production build is the contents of `dist` after `npm run build`. Serve that directory with a static host supporting JavaScript modules and WebAssembly.
+
+## Make a call
+
+1. Enter an optional display name and enable the devices you want. Choose the sparkles to switch the camera-off view between the animated color field and black. For live video, try blur, Aura or a photo from your device.
+2. Select **Start call**. Send the one-time link privately. Keep the tab open.
+3. The other person opens the link or pastes it into **Join with a link**, then selects **Join call**. They send the reply code back. Paste it into **Their reply** and select **Connect**. Tabs in the same browser storage partition can exchange the reply automatically.
+4. To add more people in direct mode, choose **Invite someone** and create a fresh link for each person. Anyone in the call can invite another person. The existing peers introduce the newcomer over a data channel. Each pair gets its own media connection. Anyone can leave.
+
+Direct invitations contain connection details and can include network addresses. Use a private, trusted channel. Long links can be truncated by messaging apps. Paste the complete link as plain text if necessary. A link starting with a loopback address works only on that device. Other devices can paste the invitation into their own copy of Ripple.
+
+## How many people can join?
+
+Ripple has no fixed participant count. In a [full mesh](https://www.rfc-editor.org/rfc/rfc7667.html#section-4.1), each device connects to every other device. A call with _n_ people needs _n − 1_ connections per device and _n × (n − 1) ÷ 2_ pairs across the call.
+
+| People | Connections per device | Pairs across the call |
+| -----: | ---------------------: | --------------------: |
+|      4 |                      3 |                     6 |
+|      8 |                      7 |                    28 |
+|     12 |                     11 |                    66 |
+|     16 |                     15 |                   120 |
+
+The practical limit depends on the slowest uplinks, available download speed, how many people send video, and each device's ability to encode and decode it. WebRTC also needs a reachable path between each pair. The browser may refuse more connections or reduce quality. Turn off video or background effects if a device struggles. A selective forwarding unit can reduce the sending load for larger meetings. Ripple uses direct peer connections even with the optional Go service.
+
+Select **Call size** before joining or use the participant count during a call. **Grid** keeps the tiles equal. **Speaker** emphasizes a remote participant based on reported audio levels. Pin up to two tiles to override that choice. Layout and pins apply only to your screen. Small screens scroll when the tiles need more room.
+
+## Connect across networks
+
+Distance affects delay. NAT, firewall rules and local address discovery determine whether the peers can find a route. A manual exchange can work on a shared LAN or with directly routable addresses. Two isolated browsers can also fail to resolve each other's private mDNS hostnames on the same machine.
+
+| Setting               | What it does                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Direct, the default   | Exchanges the WebRTC offer and answer through the users. No signaling endpoint or ICE service is contacted. |
+| Self-hosted signaling | Uses the optional Go service for one-link joins and ICE restarts. Media flows between participants.         |
+| STUN                  | Discovers a public-facing network address. Both peers may need to configure it.                             |
+| TURN                  | Relays encrypted packets when a direct route fails. The provider may charge for traffic.                    |
+
+To use your own ICE service, open **Settings**, enable **STUN or TURN** and enter one provider URI per line. Supply credentials for TURN. Settings are held in memory. Credentials are excluded from invite codes and cleared when leaving. Use short-lived credentials for a deployed demo.
+
+Loss of signaling leaves working media alone. An existing peer can relay recovery messages. If every signaling path is lost, reconnect with a fresh invitation. A network change can require a TURN relay even after a successful call.
+
+## Call quality
+
+Open **Settings → Call quality** before or during a call. Preferences apply immediately and stay in the current tab.
+
+- **Video** sets the outgoing resolution target, incoming resolution request, maximum frame rate and total video upload budget. Audio only asks other Ripple clients to stop sending you video. It leaves your own camera choice alone.
+- **Audio** sets a per-recipient microphone bitrate target. Data saver requests 24 kbps, Voice 48 kbps and High 96 kbps. Echo cancellation, noise suppression and automatic gain are adjustable where the browser supports them. The microphone uses a mono preference.
+- **Live stats** samples each connection every two seconds while the panel is visible. It shows available codec, resolution, throughput, frame rate, round-trip time, incoming packet loss and jitter data. It omits network addresses and device IDs.
+
+Automatic capture starts at up to 960 × 540 and 24 fps. The default 1.6 Mbps video budget is shared among recipients. Manually requested HD can raise that budget. The browser manages congestion continuously. Every four seconds Ripple checks fresh loss reports in each direction and encoder CPU limits. Two consecutive samples above 7% loss lower the target. Further loss lowers it again. Healthy reports restore quality in stages. Group size, the camera, effects and browser support limit the actual result. Effects render up to 640 × 360 or its portrait equivalent. The limits exclude audio and network overhead.
+
+## Optional Go service
+
+Use the Go version in [go.mod](signal/go.mod) or later.
+
+```sh
+npm run build
+npm run signal
+```
+
+Open [the local service](http://127.0.0.1:8080) and enable **Self-hosted signaling** before starting. Share the same room link with the team. Anyone holding it can join. The service is a trusted participant in connection setup. It sees session descriptions and network candidates but has no database, recording feature or media endpoints.
+
+The default build looks for the service on its own origin. To split hosting, build with `RIPPLE_SIGNAL_ORIGIN` set to the HTTPS origin of the signaling service. The browser checks `/healthz` and exchanges room and participant IDs inside the encrypted WebSocket at `/signal`. Invitations cannot choose an arbitrary service. Configure the backend with one exact HTTPS `RIPPLE_WEB_ORIGIN` without a path. All projects on one Pages hostname share the same origin. Apply limits at the proxy for public traffic.
+
+## GitHub Pages and Fly.io
+
+The [Pages workflow](.github/workflows/pages.yml) builds on main using the public repository variable `RIPPLE_FLY_APP`. This variable contains just the app name. Pages uses a relative base for project subpaths. The [Fly configuration](signal/fly.toml) runs a single stateless container. Keep exactly one Machine because room membership lives in process memory. A restart loses the roster and clients reconnect. The Machine can stop when idle. Hosting and traffic can incur charges.
+
+1. Create an empty public GitHub repository named `ripple-webrtc`. Choose GitHub Actions for Pages. Enable secret scanning and push protection. Create the Fly application in the intended organization and set the public Pages variable to its name.
+2. Run the release checks below. Use a local Fly login and GitHub CLI login. Keep credentials outside the repository and outside frontend build variables.
+3. Deploy the approved signaling files with `npm run release:fly -- APP_NAME https://OWNER.github.io`. Replace the placeholders with the actual app name and lower-case site origin. Use the custom HTTPS origin instead if applicable.
+4. Publish with `npm run release:github -- OWNER`. This targets only the named owner's `ripple-webrtc` repository. After Pages completes, run `npm run test:host -- SITE_URL SIGNAL_ORIGIN` with the full HTTPS project URL ending in a slash and the HTTPS backend origin. This opt-in test opens a real room using muted synthetic media.
+
+### Publication safeguards
+
+The development checkout should have no public push remote. Install Gitleaks 8.30 or later and use a trusted installation of Git and Node.js. The first release starts from an empty public history. Later releases extend only the public tip recorded locally. The publisher builds a separate Git object database, uses a fixed generic identity and message, and pushes a single main ref. Local commits, other branches, tags, working files and local Git configuration are excluded.
+
+- For an existing reviewed snapshot, inspect the files and `public.sha256`. Compare its SHA-256 digest independently, then run `npm run protect -- REVIEWED_SHA256` to install the local staged-file check and raw-push block. The approval digest lives in Git metadata.
+- For a change, stage the intended files. Run `node scripts/release.mjs manifest` to print the proposed hashes. Review the actual staged diff and file list before replacing `public.sha256`. Stage the manifest and commit locally. Review and approve the new digest explicitly. A changed binary or previously unsupported file type needs a code review of the allowlist as well.
+- Run `npm run release:check` to assemble and verify the approved commit locally without a network push. GitHub Actions verifies the content manifest again before building. The Fly deployment sends only the six named signaling build and configuration files.
+- Hooks only protect the checkout where they were installed. Administrators can bypass them, edit files on GitHub or use another client. Secret scanners cannot recognize all private text. Review every approved byte before it leaves the machine. Revoke any exposed credential immediately. Deleting a file in a later commit does not erase its history.
+
+## Embed
+
+Serve the static build at the iframe source. Allow camera and microphone access in both the iframe and the parent site's Permissions Policy. Give the frame a non-opaque origin.
+
+```html
+<iframe
+  title="Ripple video call"
+  src="./ripple/"
+  allow="camera; microphone"
+  style="width: 100%; height: 85dvh; border: 0"
+></iframe>
+```
+
+For an embedded demo, open a separate instance per participant. Share a direct invitation or host the optional signaling service. All clients need a viable network route. If a browser blocks remote playback, select **Play media**.
+
+## Implementation and checks
+
+- The interface uses TypeScript, Vue Vapor and Vite. Vue 3.6 is pinned to a release candidate. Spring timing, focus styles and reduced motion are shared across screens.
+- Each participant has a color shared across the call. A worker renders a 24-second procedural loop with a different motion path per color. The renderer reuses frame storage and stops animating covered, offscreen and hidden tiles. Reduce Motion freezes the pattern. No wallpaper download is required.
+- WebRTC negotiates audio and video slots even when both devices start off. Changing devices replaces the track on each connection. Presence messages carry display names, device state, visibility and link quality.
+- The [Google MediaPipe landscape model](https://www.kaggle.com/models/mediapipe/selfie-segmentation) runs on demand through TensorFlow.js and WebAssembly. A worker segments a downscaled frame and composites the result locally. Only one frame is being processed at a time. Backgrounds are visual effects and can miss details.
+- [Browser tests](tests/calls.spec.ts) use fake devices or generated media. The WebKit group cases pair a WebKit caller with Chromium peers. Tests include cancellation, device loss, loss of signaling, stalled direct connections, keyboard focus, motion, iframe layout and worker cleanup.
+- The release tests require Gitleaks. The browser suite launches the Go broker locally. Install Go as specified in [go.mod](signal/go.mod) to run `npm test` and `npm run check`, even if deploying a static site.
+- The [Go tests](signal/main_test.go) cover room boundaries, duplicate connections, capacity, sender identity and cleanup. The local Nu HTML Checker validates source, production HTML and rendered states. It needs Java, which the checker can download if missing.
+
+```sh
+npx playwright install chromium firefox webkit
+npm run check
+```
+
+Run `npm run format` to format source. Individual checks are `lint`, `typecheck`, `test`, `test:signal` and `validate`. Build before running browser tests or HTML validation separately.
+
+## Measure a production build
+
+Build once with `npm run build` and install the Playwright browsers as above. These checks serve the built app on loopback. They use muted Chromium with synthetic media. They do not request access to a physical camera.
+
+| Command                 | What it exercises                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm run measure`       | Animated and black tiles, original camera, Aura, blur, a two-way call and cleanup                                         |
+| `npm run soak`          | Ten calls in the same two browser contexts. The first call runs for a minute, sampling both directions every five seconds |
+| `npm run measure:relay` | An optional relay-only call. This requires a TURN server you control and can consume relay bandwidth                      |
+
+For a longer first call, set `RIPPLE_SOAK_SECONDS` to a multiple of five between 5 and 3600. For the relay check, set `RIPPLE_TEST_TURN_URL`, `RIPPLE_TEST_TURN_USER` and `RIPPLE_TEST_TURN_PASSWORD` in the process environment. Use temporary test credentials. The check fails if either selected route bypasses TURN. Ripple still starts with no external servers.
+
+The measurement scripts print JSON. Preview frame rates subtract dropped frames. The relay check follows the transport’s selected candidate pair and fails if the route is ambiguous. Browser CPU is reported as null when a process exits between samples or a counter resets. Use `npm run --silent measure` or `npm run --silent soak` to redirect just the results. They fail on console warnings or errors, stalled audio or video counters, and unreleased capture tracks, media elements or peer connections. A successful result is scoped to the device and network that ran the test.
+
+- **Delivery.** WebRTC statistics give decoded frames, received audio packets, packet loss, received bitrate, jitter and round-trip time. Loopback removes most network variability. These checks cannot rate real speech quality or prove an international route.
+- **Responsiveness.** Display intervals measure the spacing of animation callbacks. Click-to-frame measures the delay from a click handler to the next animation callback. Both differ from physical screen latency. Compare the same display refresh rate and browser version.
+- **Cost.** Renderer task time and process CPU time include different work. The latter covers all Chromium processes in the run, including both callers. Neither measures power consumption. Assess sustained battery use and thermal behavior on the target phone.
+- **Cleanup.** The soak check collects the JavaScript heap, DOM node count and listener count after each hangup. Look for retained media and growth that continues after warm-up. Isolated increases can reflect compiled code or browser buffers.
+
+See [third-party notices](public/NOTICE.txt) for bundled components and model provenance.

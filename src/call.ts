@@ -1,0 +1,939 @@
+import { ref, shallowReactive, shallowRef } from 'vue'
+import { monitor, defaultQuality, resolutions } from './quality'
+import { token, encode, validId, type Invitation } from './invites'
+
+export type MediaKind = 'audio' | 'video'
+export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
+export interface Presence {
+  name: string
+  audio: DeviceState
+  video: DeviceState
+  hidden: boolean
+}
+export interface Person extends Presence {
+  shade: number
+  id: string
+  stream: MediaStream
+  status: string
+  weak: boolean
+  connected: boolean
+  receiver?: RTCRtpReceiver
+}
+interface Link {
+  pc: RTCPeerConnection
+  person: Person
+  channel?: RTCDataChannel
+  chain: Promise<void>
+  retries: number
+  retry?: number
+  failed: Set<MediaKind>
+  waiting?: number
+  quality: ReturnType<typeof monitor>
+  weak: boolean
+  remoteWeak: boolean
+  reception: number
+  requested: number
+  via?: string
+  outgoing?: Description
+  response?: Description
+  offering?: boolean
+  presenceDirty?: boolean
+  rosterDirty?: boolean
+  deliveries?: Map<string, Signal>
+  requestedVia?: string
+  abort: AbortController
+}
+interface Description {
+  type: 'offer' | 'answer'
+  sdp: string
+  request: string
+  fresh?: boolean
+}
+type Signal = Description | { type: 'restart'; fresh?: boolean }
+const states = ['on', 'off', 'blocked', 'paused', 'unavailable', 'starting']
+function isSignal(value: Signal) {
+  return (
+    value &&
+    (value.type === 'restart' ||
+      (['offer', 'answer'].includes(value.type) &&
+        validId(value.request) &&
+        typeof value.sdp === 'string' &&
+        value.sdp.length < 60000))
+  )
+}
+
+// KEEP: collect the final local description. The direct invitation is a single
+// message, so a snapshot taken before ICE completes drops late candidates.
+// Covered by the cross-context call without signaling in calls.spec.ts.
+async function describe(link: Link, desc: RTCSessionDescriptionInit) {
+  const {
+    pc,
+    abort: { signal },
+  } = link
+  signal.throwIfAborted()
+  const renegotiating = !!pc.currentLocalDescription
+  await pc.setLocalDescription(desc)
+  signal.throwIfAborted()
+  // KEEP: on restart Chromium can still report the last round as complete
+  // with no candidates in the new offer. Wait for the new gathering event.
+  // Covered by the simultaneous outage test.
+  if (
+    pc.iceGatheringState !== 'complete' ||
+    ((desc.type === 'offer' || renegotiating) && !pc.localDescription?.sdp.includes('a=candidate:'))
+  ) {
+    await new Promise<void>((resolve, reject) => {
+      function finish() {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        pc.removeEventListener('icegatheringstatechange', changed)
+        if (signal.aborted) reject(signal.reason)
+        else if (pc.iceGatheringState === 'complete') resolve()
+        else reject(Error('Gathering timed out'))
+      }
+      function changed() {
+        if (pc.iceGatheringState === 'complete') finish()
+      }
+      const timer = setTimeout(finish, 15000)
+      signal.addEventListener('abort', finish, { once: true })
+      pc.addEventListener('icegatheringstatechange', changed)
+    })
+  }
+  // KEEP: WebKit can already have an ICE pair when its answer includes
+  // zero candidates. Rejecting that answer tore down a working route in
+  // the reverse browser pairing test. Only a fresh offer needs candidates.
+  if (
+    !pc.localDescription ||
+    (desc.type === 'offer' && !pc.localDescription.sdp.includes('a=candidate:'))
+  )
+    throw Error('No network candidates')
+  return pc.localDescription.sdp
+}
+
+export function useCall(
+  local: () => Presence,
+  track: (kind: MediaKind) => MediaStreamTrack | null,
+  settings = defaultQuality(),
+) {
+  const people = shallowRef<Person[]>([])
+  const shade = ref(0)
+  let assigned = false
+  function nextShade() {
+    const taken = new Set(people.value.map((p) => p.shade))
+    taken.add(shade.value)
+    let i = 0
+    while (taken.has(i)) i++
+    return i
+  }
+  const links = new Map<string, Link>()
+  const departed = new Set<string>()
+  const present = new Set<string>()
+  const expiries = new Map<string, number>()
+  function clearExpiry(id: string) {
+    clearTimeout(expiries.get(id))
+    expiries.delete(id)
+  }
+  function markAbsent(id: string) {
+    if (!links.has(id) || expiries.has(id)) return
+    // KEEP: the departure deadline belongs to the member, not the current
+    // transport. The crashed-member test forces renewal during the grace period.
+    expiries.set(
+      id,
+      window.setTimeout(() => {
+        expiries.delete(id)
+        const link = links.get(id)
+        if (link && !present.has(id) && link.channel?.readyState !== 'open') drop(id)
+      }, 30000),
+    )
+  }
+  const active = ref(false),
+    assisted = ref(false),
+    online = ref(false)
+  const output = ref(''),
+    busy = ref(false),
+    answering = ref(false),
+    notice = ref(''),
+    problem = ref('')
+  let self = '',
+    room = '',
+    pending = '',
+    replyTo = '',
+    generation = 0,
+    servers: RTCIceServer[] = []
+  let socket: WebSocket | undefined,
+    reconnect: number | undefined,
+    attempt = 0
+  let localBus: BroadcastChannel | undefined
+  const current = (link: Link) => links.get(link.person.id) === link
+  const recipients = () => links.size - (pending && links.has(pending) ? 1 : 0)
+  function publish() {
+    if (!active.value) {
+      people.value = []
+      return
+    }
+    for (const link of links.values()) link.quality.refresh(recipients())
+    people.value = Array.from(links.values())
+      .filter((l) => l.person.id !== pending)
+      .map((l) => l.person)
+  }
+  function drop(id: string, replace = false) {
+    const link = links.get(id)
+    if (!link) return
+    links.delete(id)
+    if (active.value && !replace && !assisted.value) departed.add(id)
+    link.abort.abort()
+    link.quality.stop()
+    clearTimeout(link.retry)
+    if (!replace) clearExpiry(id)
+    clearTimeout(link.waiting)
+    if (!replace && answering.value && link.person.id === replyTo) {
+      answering.value = false
+      output.value = ''
+    }
+    link.channel?.close()
+    link.pc.close()
+    if (id === pending) {
+      pending = ''
+      output.value = ''
+    }
+    if (notice.value.startsWith('If the network') || notice.value.startsWith('No direct route'))
+      notice.value = ''
+    if (!replace) publish()
+  }
+  function send(link: Link, data: { kind: string; [key: string]: unknown }) {
+    const dc = link.channel
+    if (dc?.readyState !== 'open') return false
+    // KEEP: congestion must not permanently hide a live mic or camera.
+    // Send the newest state on drain, skipping intermediate toggles.
+    if (dc.bufferedAmount >= 131072 && data.kind !== 'bye') {
+      if (data.kind === 'state') link.presenceDirty = true
+      if (data.kind === 'meet') link.rosterDirty = true
+      return false
+    }
+    try {
+      dc.send(JSON.stringify(data))
+      if (data.kind === 'state') link.presenceDirty = false
+      return true
+    } catch {
+      if (current(link) && active.value) recover(link)
+      return false
+    }
+  }
+  function stateFor(link: Link) {
+    const state = local()
+    return {
+      ...state,
+      shade: shade.value,
+      receive: link.reception
+        ? Math.min(settings.receive || Infinity, link.reception)
+        : settings.receive,
+      weak: link.weak,
+      audio: link.failed.has('audio') ? 'unavailable' : state.audio,
+      video: link.failed.has('video') ? 'unavailable' : link.requested === -1 ? 'off' : state.video,
+    }
+  }
+  function update() {
+    for (const link of links.values()) send(link, { kind: 'state', ...stateFor(link) })
+  }
+  function serial(link: Link, action: () => Promise<void>) {
+    link.chain = link.chain
+      .then(async () => {
+        if (current(link)) await action()
+      })
+      .catch(() => {
+        if (current(link)) {
+          link.person.status = 'Connection interrupted'
+          recover(link)
+        }
+      })
+  }
+  function source(link: Link, kind: MediaKind) {
+    return kind === 'video' && link.requested === -1 ? null : track(kind)
+  }
+  function retune() {
+    for (const link of links.values()) link.quality.refresh(recipients(), link.requested)
+    update()
+  }
+  function replace(kind: MediaKind, only?: Link) {
+    for (const link of only ? [only] : links.values())
+      serial(link, async () => {
+        const trans = link.pc.getTransceivers().find((t) => t.receiver.track.kind === kind)
+        if (trans) {
+          try {
+            if (trans.sender.track !== source(link, kind))
+              await trans.sender.replaceTrack(source(link, kind))
+            if (!current(link)) return
+            link.failed.delete(kind)
+            link.quality.refresh(recipients())
+          } catch {
+            if (!current(link)) return
+            link.failed.add(kind)
+            notice.value = 'Could not send ' + kind + ' to a participant. Toggle the device to retry.'
+          }
+        }
+        if (current(link)) send(link, { kind: 'state', ...stateFor(link) })
+        if (
+          notice.value.startsWith('Could not send') &&
+          !Array.from(links.values()).some((l) => l.failed.size)
+        )
+          notice.value = ''
+      })
+  }
+  function transmit(to: string, signal: Signal, via?: string) {
+    const forward = (through?: Link) =>
+      !!through && through.person.id !== to && send(through, { kind: 'route', to, signal })
+    if (via && forward(links.get(via))) return true
+    // A live socket only reaches peers still registered on the broker.
+    if (socket?.readyState === WebSocket.OPEN && present.has(to)) {
+      socket.send(JSON.stringify({ to, signal }))
+      return true
+    }
+    // KEEP: use the introducing peer first. A random peer may not know a
+    // new arrival. The one-sided outage test also covers this fallback.
+    const introducer = links.get(links.get(to)?.via ?? '')
+    if (forward(introducer)) return true
+    for (const peer of links.values())
+      if (peer !== introducer && peer.person.id !== via && forward(peer)) return true
+    return false
+  }
+  function hasRoute(id: string) {
+    return (
+      (online.value && present.has(id)) ||
+      Array.from(links.values()).some((l) => l.person.id !== id && l.channel?.readyState === 'open')
+    )
+  }
+  async function offer(link: Link, restart = false) {
+    const pc = link.pc
+    if (!restart) {
+      for (const kind of ['audio', 'video'] as const) {
+        const t = pc.addTransceiver(kind, { direction: 'sendrecv' })
+        await t.sender.replaceTrack(source(link, kind))
+      }
+      bindChannel(link, pc.createDataChannel('ripple'))
+    }
+    return describe(link, await pc.createOffer({ iceRestart: restart }))
+  }
+  async function answer(link: Link, sdp: string) {
+    const pc = link.pc
+    await pc.setRemoteDescription({ type: 'offer', sdp })
+    // KEEP: reuse the incoming slots, even for an initially silent participant.
+    // Adding new transceivers here breaks turning the camera on after joining.
+    for (const t of pc.getTransceivers()) {
+      t.direction = 'sendrecv'
+      await t.sender.replaceTrack(source(link, t.receiver.track.kind as MediaKind))
+    }
+    return describe(link, await pc.createAnswer())
+  }
+  function healthy(link: Link) {
+    return link.pc.connectionState === 'connected' && link.channel?.readyState === 'open'
+  }
+  function restored(link: Link) {
+    if (!healthy(link)) return
+    clearTimeout(link.retry)
+    clearTimeout(link.waiting)
+    link.retry = undefined
+    link.retries = 0
+    link.person.connected = true
+    link.person.status = ''
+  }
+  function renew(link: Link) {
+    const { id, name, shade } = link.person
+    const retries = link.retries
+    drop(id, true)
+    const fresh = admit(id, link.via)
+    if (!fresh) {
+      clearExpiry(id)
+      publish()
+      return
+    }
+    fresh.retries = retries
+    Object.assign(fresh.person, { name, shade, status: 'Reconnecting' })
+    deadline(fresh)
+    return fresh
+  }
+  // KEEP: an ICE connection without the control channel is incomplete.
+  // Recovery tests close a transport and also remove signaling during a call.
+  function recover(link: Link, immediate = false) {
+    if (!current(link) || link.retry || link.person.id === pending) return
+    link.person.status = 'Reconnecting'
+    link.person.connected = false
+    link.retry = window.setTimeout(
+      () => {
+        link.retry = undefined
+        if (!current(link)) return
+        if (healthy(link)) {
+          restored(link)
+          return
+        }
+        const id = link.person.id
+        const route = hasRoute(id)
+        if (link.retries++ >= 4 || !route) {
+          link.person.status = 'Connection lost'
+          if (!assisted.value)
+            notice.value =
+              'If the network changed, remove the disconnected participant and send a new invite.'
+          return
+        }
+        // KEEP: regather from a new socket after two unsuccessful restarts.
+        // A prolonged relay outage can strand the old offer with no candidates.
+        const fresh =
+          link.retries >= 3 ||
+          link.pc.signalingState === 'closed' ||
+          link.channel?.readyState === 'closed' ||
+          (link.pc.connectionState === 'connected' && link.channel?.readyState !== 'open')
+        if (self < id) {
+          if (fresh) {
+            const replacement = renew(link)
+            if (replacement) {
+              startOffer(replacement, false, true)
+              recover(replacement)
+            }
+            return
+          }
+          startOffer(link, true, false, true)
+        } else transmit(id, { type: 'restart', fresh })
+        recover(link)
+      },
+      immediate ? 100 : Math.min(12000, 3000 * (1 + link.retries)),
+    )
+  }
+  function startOffer(link: Link, restart = false, fresh = false, retry = false, via?: string) {
+    // Coalesce a simultaneous restart request. Retries reuse the same SDP.
+    if (link.offering) return
+    if (link.outgoing) {
+      if (retry) transmit(link.person.id, link.outgoing, via)
+      return
+    }
+    link.offering = true
+    serial(link, async () => {
+      try {
+        if (link.pc.signalingState !== 'stable') return
+        const sdp = await offer(link, restart)
+        if (!current(link)) return
+        link.outgoing = { type: 'offer', sdp, request: token(), fresh }
+        if (!transmit(link.person.id, link.outgoing, link.requestedVia ?? via)) recover(link)
+        link.requestedVia = undefined
+      } finally {
+        link.offering = false
+      }
+    })
+  }
+  function receive(id: string, signal: Signal, via?: string) {
+    if (!validId(id) || self === id || departed.has(id) || !isSignal(signal)) return
+    let link = links.get(id)
+    if (!link && signal.type === 'offer' && id < self && !(via && assisted.value)) {
+      link = admit(id, via)
+      if (link) deadline(link)
+    }
+    if (!link) return
+    if (signal.type === 'restart' && self < id) {
+      if (link.outgoing) {
+        if (via) transmit(id, link.outgoing, via)
+        return
+      }
+      if (link.offering) {
+        link.requestedVia = via
+        return
+      }
+      if (signal.fresh) {
+        const replacement = renew(link)
+        if (replacement) {
+          startOffer(replacement, false, true, false, via)
+          recover(replacement)
+        }
+      } else startOffer(link, true, false, false, via)
+      return
+    }
+    if (signal.type === 'offer' && id < self) {
+      if (link.response?.request === signal.request) {
+        transmit(id, link.response, via)
+        return
+      }
+      const pair = signal.fresh ? renew(link) : link
+      if (!pair) return
+      serial(pair, async () => {
+        const sdp = await answer(pair, signal.sdp)
+        if (!current(pair)) return
+        pair.response = { type: 'answer', sdp, request: signal.request }
+        if (!transmit(id, pair.response, via)) recover(pair)
+      })
+    }
+    const pair = link
+    if (signal.type === 'answer' && self < id)
+      serial(pair, async () => {
+        if (pair.outgoing?.request !== signal.request || pair.pc.signalingState !== 'have-local-offer')
+          return
+        await pair.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+        pair.outgoing = undefined
+      })
+  }
+  function meet(id: string, via?: string) {
+    if (!validId(id) || id === self || departed.has(id)) return
+    const link = links.get(id)
+    if (link) {
+      clearExpiry(id)
+      if (link.person.status === 'Connection lost' && online.value) {
+        link.retries = 0
+        recover(link, true)
+      }
+    } else {
+      const pair = admit(id, via)
+      if (!pair) return
+      deadline(pair)
+      if (self < id) startOffer(pair)
+    }
+  }
+  function admit(id: string, via?: string) {
+    try {
+      const pair = create(id)
+      pair.via = via
+      return pair
+    } catch {
+      notice.value =
+        'The browser could not open another connection. Close unused tabs or calls and try again.'
+    }
+  }
+  function deadline(link: Link) {
+    clearTimeout(link.waiting)
+    link.waiting = window.setTimeout(() => {
+      if (!current(link) || healthy(link)) return
+      if (assisted.value) {
+        recover(link, true)
+        return
+      }
+      link.person.status = 'Connection lost'
+      if (link.person.id === replyTo && answering.value) {
+        answering.value = false
+        output.value = ''
+      }
+      notice.value =
+        'No direct route. Try the same Wi-Fi or configure STUN or TURN, then exchange a new invite.'
+    }, 30000)
+  }
+  function bindChannel(link: Link, dc: RTCDataChannel) {
+    if (link.channel) {
+      dc.close()
+      return
+    }
+    link.channel = dc
+    dc.bufferedAmountLowThreshold = 65536
+    dc.onbufferedamountlow = () => {
+      if (!current(link)) return
+      if (link.presenceDirty) send(link, { kind: 'state', ...stateFor(link) })
+      if (link.rosterDirty) {
+        link.rosterDirty = false
+        const ids = Array.from(links.values())
+          .filter((other) => other !== link && other.channel?.readyState === 'open')
+          .map((other) => other.person.id)
+        if (ids.length) send(link, { kind: 'meet', ids })
+      }
+      if (link.deliveries)
+        for (const [from, signal] of link.deliveries) {
+          if (!links.has(from) || send(link, { kind: 'delivery', from, signal }))
+            link.deliveries.delete(from)
+          else break
+        }
+    }
+    dc.onopen = () => {
+      if (!current(link)) return
+      clearTimeout(link.waiting)
+      restored(link)
+      if (notice.value.startsWith('No direct route') || notice.value.startsWith('If the network'))
+        notice.value = ''
+      if (link.person.id === pending || (answering.value && link.person.id === replyTo)) {
+        pending = ''
+        output.value = ''
+        answering.value = false
+        publish()
+      }
+      send(link, { kind: 'state', ...stateFor(link) })
+      if (!assisted.value) {
+        // Each endpoint tells its new neighbor which peers it can introduce.
+        // Overlapping invitations then converge even if different people sent them.
+        const ids: string[] = []
+        for (const other of links.values()) {
+          if (other === link || other.channel?.readyState !== 'open') continue
+          ids.push(other.person.id)
+          if (!link.via) send(other, { kind: 'meet', ids: [link.person.id] })
+        }
+        if (ids.length) send(link, { kind: 'meet', ids })
+      }
+    }
+    dc.onclose = () => {
+      if (!current(link)) return
+      if (online.value && !present.has(link.person.id)) markAbsent(link.person.id)
+      if (assisted.value || hasRoute(link.person.id)) recover(link)
+      else drop(link.person.id)
+    }
+    dc.onmessage = ({ data }) => {
+      if (!current(link) || typeof data !== 'string' || data.length > 65536) return
+      try {
+        const msg = JSON.parse(data)
+        if (
+          msg?.kind === 'state' &&
+          typeof msg.name === 'string' &&
+          states.includes(msg.audio) &&
+          states.includes(msg.video)
+        ) {
+          if (Number.isSafeInteger(msg.shade) && msg.shade >= 0 && msg.shade < 2 ** 31) {
+            link.person.shade = msg.shade
+            // Concurrent invitations can pick the same free shade. The higher
+            // peer id moves once and announces the new shade to the whole call.
+            if (shade.value === msg.shade && self > link.person.id) {
+              shade.value = nextShade()
+              update()
+            }
+          }
+          const receive =
+            msg.receive === -1 || resolutions.includes(msg.receive) ? Number(msg.receive) : 0
+          if (link.requested !== receive) {
+            const paused = link.requested === -1 || receive === -1
+            link.requested = receive
+            link.quality.refresh(recipients(), receive)
+            if (paused) replace('video', link)
+          }
+          link.remoteWeak = msg.weak === true
+          Object.assign(link.person, {
+            weak: link.weak || link.remoteWeak,
+            name: msg.name.slice(0, 32),
+            audio: msg.audio,
+            video: msg.video,
+            hidden: msg.hidden === true,
+          })
+        } else if (msg?.kind === 'bye') drop(link.person.id)
+        else if (!assisted.value && msg?.kind === 'meet' && Array.isArray(msg.ids)) {
+          for (const id of msg.ids) meet(id, link.person.id)
+        } else if (msg?.kind === 'route' && msg.to !== link.person.id && isSignal(msg.signal)) {
+          const target = links.get(msg.to)
+          if (
+            target &&
+            target.channel?.readyState === 'open' &&
+            !send(target, { kind: 'delivery', from: link.person.id, signal: msg.signal })
+          ) {
+            // At most the latest negotiation per sender is needed after drain.
+            target.deliveries ??= new Map()
+            target.deliveries.set(link.person.id, msg.signal)
+          }
+        } else if (msg?.kind === 'delivery' && msg.from !== link.person.id) {
+          const known = links.get(msg.from)
+          if (!assisted.value || (known && (!online.value || !healthy(known))))
+            receive(msg.from, msg.signal, link.person.id)
+        }
+      } catch {
+        return
+      }
+    }
+  }
+  function create(id: string): Link {
+    if (links.has(id)) throw Error('Duplicate participant')
+    const pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' })
+    const person = shallowReactive<Person>({
+      id,
+      stream: new MediaStream(),
+      name: 'Guest',
+      shade: nextShade(),
+      audio: 'off',
+      video: 'off',
+      hidden: false,
+      connected: false,
+      status: 'Connecting',
+      weak: false,
+    })
+    const quality = monitor(
+      pc,
+      (weak, reception) => {
+        link.reception = reception
+        link.weak = weak
+        person.weak = weak || link.remoteWeak
+        update()
+      },
+      settings,
+    )
+    const link: Link = {
+      pc,
+      // KEEP: wait for the viewer's preference before attaching any video.
+      // The audio-only join and recovery test checks every replacement.
+      requested: -1,
+      reception: 0,
+      abort: new AbortController(),
+      person,
+      chain: Promise.resolve(),
+      retries: 0,
+      failed: new Set(),
+      quality,
+      weak: false,
+      remoteWeak: false,
+    }
+    links.set(id, link)
+    publish()
+    pc.ondatachannel = (e) => bindChannel(link, e.channel)
+    pc.ontrack = ({ track, receiver }) => {
+      person.stream.addTrack(track)
+      track.onunmute = () => {
+        if (current(link)) quality.refresh(recipients())
+      }
+      if (track.kind === 'audio') person.receiver = receiver
+    }
+    pc.onconnectionstatechange = () => {
+      if (!current(link)) return
+      if (pc.connectionState === 'connected') {
+        restored(link)
+        quality.refresh(recipients())
+        send(link, { kind: 'state', ...stateFor(link) })
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        person.connected = false
+        recover(link)
+      }
+    }
+    return link
+  }
+  const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+  async function connect() {
+    if (!active.value || !assisted.value) return
+    const epoch = generation
+    try {
+      const probe = await fetch(service ? service + '/healthz' : location.pathname, {
+        credentials: 'omit',
+        redirect: 'error',
+        method: 'HEAD',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      })
+      if (epoch !== generation) return
+      if (probe.status >= 500 || probe.status === 408 || probe.status === 429)
+        throw Error('Temporary service failure')
+      if (!probe.ok || probe.headers.get('X-Ripple-Signaling') !== '1') {
+        notice.value =
+          'This site has no signaling service. Leave and turn off self-hosted signaling to share a direct invite.'
+        return
+      }
+    } catch {
+      if (epoch !== generation) return
+      notice.value = 'Signaling unavailable. Trying again.'
+      reconnect = window.setTimeout(connect, Math.min(20000, 1000 * 2 ** attempt++))
+      return
+    }
+    const url = new URL('/signal', service || location.href)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    if (
+      epoch !== generation ||
+      socket?.readyState === WebSocket.OPEN ||
+      socket?.readyState === WebSocket.CONNECTING
+    )
+      return
+    const ws = new WebSocket(url)
+    socket = ws
+    ws.onopen = () => {
+      if (socket === ws && generation === epoch)
+        ws.send(JSON.stringify({ type: 'join', room, id: self }))
+    }
+    ws.onmessage = ({ data }) => {
+      if (socket !== ws) return
+      const msg = JSON.parse(data)
+      if (msg.type === 'peers') {
+        online.value = true
+        attempt = 0
+        notice.value = ''
+        const ids = new Set<string>(msg.ids ?? [])
+        if (!assigned) {
+          shade.value = ids.size
+          assigned = true
+        }
+        present.clear()
+        for (const id of ids) present.add(id)
+        for (const id of links.keys()) if (!ids.has(id)) markAbsent(id)
+        for (const id of ids) meet(id)
+        for (const [id, link] of links)
+          if (ids.has(id) && ['failed', 'disconnected'].includes(link.pc.connectionState)) {
+            link.retries = 0
+            recover(link, true)
+          }
+      }
+      if (msg.type === 'joined') {
+        present.add(msg.id)
+        meet(msg.id)
+      }
+      if (msg.type === 'signal') receive(msg.id, msg.signal)
+      if (msg.type === 'left') {
+        present.delete(msg.id)
+        markAbsent(msg.id)
+      }
+    }
+    ws.onclose = (e) => {
+      if (socket !== ws) return
+      online.value = false
+      present.clear()
+      if (e.code === 1008) {
+        notice.value = 'The signaling service has reached its room limit. Try again later.'
+        return
+      }
+      notice.value = 'Reconnecting to signaling. Check that the server is running.'
+      reconnect = window.setTimeout(connect, Math.min(20000, 1000 * 2 ** attempt++))
+    }
+  }
+  function wake() {
+    if (assisted.value && (!socket || socket.readyState === WebSocket.CLOSED)) {
+      clearTimeout(reconnect)
+      connect()
+    }
+    for (const link of links.values())
+      if (['failed', 'disconnected'].includes(link.pc.connectionState)) {
+        link.retries = 0
+        recover(link, true)
+      }
+    update()
+  }
+  function leave() {
+    generation++
+    active.value = false
+    online.value = false
+    assisted.value = false
+    output.value = ''
+    notice.value = ''
+    problem.value = ''
+    busy.value = false
+    answering.value = false
+    clearTimeout(reconnect)
+    window.removeEventListener('online', wake)
+    window.removeEventListener('pageshow', wake)
+    localBus?.close()
+    localBus = undefined
+    for (const [id, link] of links) {
+      send(link, { kind: 'bye' })
+      drop(id)
+    }
+    departed.clear()
+    present.clear()
+    socket?.close()
+    socket = undefined
+    replyTo = ''
+    shade.value = 0
+    assigned = false
+    pending = ''
+    servers = []
+    attempt = 0
+  }
+  function begin(config: RTCIceServer[], useServer: boolean, invite?: Invitation) {
+    leave()
+    room = invite?.room ?? token()
+    self = invite?.type === 'offer' ? invite.to : token()
+    if (invite?.type === 'offer')
+      shade.value =
+        Number.isSafeInteger(invite.shade) && invite.shade! > 0 && invite.shade! < 2 ** 31
+          ? invite.shade!
+          : 1
+    servers = config
+    active.value = true
+    assisted.value = useServer
+    window.addEventListener('online', wake)
+    window.addEventListener('pageshow', wake)
+    if (useServer) connect()
+    else if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        localBus = new BroadcastChannel('ripple-' + room)
+      } catch {
+        return
+      }
+      localBus.onmessage = ({ data }) => {
+        if (data?.type === 'answer' && data.from === pending) void accept(data)
+      }
+    }
+  }
+  async function invite() {
+    if (busy.value || !active.value || answering.value) return
+    if (pending) drop(pending)
+    const epoch = generation
+    busy.value = true
+    problem.value = ''
+    try {
+      let code: string
+      if (assisted.value) code = await encode({ room, type: 'room' })
+      else {
+        pending = token()
+        const to = pending
+        const link = create(to)
+        const sdp = await offer(link)
+        code = await encode({ type: 'offer', from: self, to, room, sdp, shade: nextShade() })
+      }
+      if (epoch === generation) output.value = location.origin + location.pathname + '#ripple=' + code
+    } catch {
+      if (epoch === generation) {
+        if (pending) drop(pending)
+        problem.value = 'Could not create an invitation. Check your network and server settings.'
+      }
+    } finally {
+      if (epoch === generation) busy.value = false
+    }
+  }
+  async function accept(data: Invitation) {
+    if (data.type !== 'answer' || data.room !== room || data.to !== self || data.from !== pending)
+      return false
+    const link = links.get(pending)
+    if (!link || link.pc.signalingState !== 'have-local-offer') return false
+    try {
+      await link.pc.setRemoteDescription({ type: 'answer', sdp: data.sdp })
+      if (current(link)) {
+        pending = ''
+        output.value = ''
+        problem.value = ''
+        deadline(link)
+        publish()
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+  async function join(data: Invitation, config: RTCIceServer[]) {
+    if (data.type === 'answer') return false
+    begin(config, data.type === 'room', data)
+    if (data.type === 'room') return true
+    const epoch = generation
+    busy.value = true
+    answering.value = true
+    replyTo = data.from
+    try {
+      const link = create(data.from)
+      const sdp = await answer(link, data.sdp)
+      if (!current(link)) return false
+      deadline(link)
+      const reply = { type: 'answer', from: self, to: data.from, room, sdp } as const
+      const code = await encode(reply)
+      if (epoch === generation && answering.value) {
+        output.value = code
+        try {
+          localBus?.postMessage(reply)
+        } catch {
+          /* The manual reply remains available. */
+        }
+      }
+      return epoch === generation
+    } catch {
+      if (epoch === generation) leave()
+      return false
+    } finally {
+      if (epoch === generation) busy.value = false
+    }
+  }
+  return {
+    people,
+    shade,
+    active,
+    assisted,
+    online,
+    busy,
+    notice,
+    problem,
+    output,
+    answering,
+    begin,
+    invite,
+    accept,
+    join,
+    leave,
+    drop,
+    update,
+    retune,
+    connections: () => Array.from(links.values(), (link) => ({ person: link.person, pc: link.pc })),
+    replace,
+  }
+}

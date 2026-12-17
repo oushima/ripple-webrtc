@@ -1,0 +1,7 @@
+dist
+node_modules
+.hallmark
+playwright-report
+test-results
+package-lock.json
+public/model.json

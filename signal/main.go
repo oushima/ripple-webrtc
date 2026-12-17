@@ -1,0 +1,229 @@
+// The optional signaling service passes descriptions between browsers.
+// It has no media endpoints, storage, accounts, or external dependencies at runtime.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+type hub struct {
+	origin string
+	sync.Mutex
+	rooms map[string]map[string]*client
+}
+
+type client struct {
+	id, room string
+	send     chan []byte
+	cancel   context.CancelFunc
+}
+
+type event struct {
+	Type   string          `json:"type"`
+	ID     string          `json:"id,omitempty"`
+	IDs    []string        `json:"ids,omitempty"`
+	To     string          `json:"to,omitempty"`
+	Signal json.RawMessage `json:"signal,omitempty"`
+}
+
+var valid = regexp.MustCompile("^[a-f0-9]{32}$")
+
+func (c *client) enqueue(e event) {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	select {
+	case c.send <- data:
+	default:
+		c.cancel()
+	}
+}
+
+func (h *hub) join(c *client) websocket.StatusCode {
+	h.Lock()
+	defer h.Unlock()
+	room := h.rooms[c.room]
+	if room == nil {
+		if len(h.rooms) >= 1024 {
+			return websocket.StatusPolicyViolation
+		}
+		room = make(map[string]*client)
+		h.rooms[c.room] = room
+	}
+	if room[c.id] != nil {
+		return websocket.StatusTryAgainLater
+	}
+	var ids []string
+	for id, other := range room {
+		ids = append(ids, id)
+		other.enqueue(event{Type: "joined", ID: c.id})
+	}
+	room[c.id] = c
+	c.enqueue(event{Type: "peers", IDs: ids})
+	return 0
+}
+
+func (h *hub) leave(c *client) {
+	h.Lock()
+	defer h.Unlock()
+	room := h.rooms[c.room]
+	delete(room, c.id)
+	if len(room) == 0 {
+		delete(h.rooms, c.room)
+	}
+	for _, other := range room {
+		other.enqueue(event{Type: "left", ID: c.id})
+	}
+}
+
+func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	if len(r.Header.Values("Origin")) != 1 || origin == "" || origin == "null" || r.URL.RawQuery != "" || (h.origin != "" && origin != h.origin) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	var opts websocket.AcceptOptions
+	if h.origin != "" {
+		opts.OriginPatterns = []string{strings.TrimPrefix(h.origin, "https://")}
+	}
+	conn, err := websocket.Accept(w, r, &opts)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	// KEEP: a join belongs inside the encrypted socket, away from access logs.
+	// TestTeamRooms and the cross-origin browser test guard the URL and handshake.
+	conn.SetReadLimit(512)
+	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
+	kind, data, err := conn.Read(handshake)
+	done()
+	var hello struct{ Type, ID, Room string }
+	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil || hello.Type != "join" || !valid.MatchString(hello.ID) || !valid.MatchString(hello.Room) {
+		conn.Close(websocket.StatusPolicyViolation, "Invalid join")
+		return
+	}
+	id, room := hello.ID, hello.Room
+	conn.SetReadLimit(65536)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	c := &client{id, room, make(chan []byte, 128), cancel}
+	if status := h.join(c); status != 0 {
+		conn.Close(status, "Cannot join room")
+		return
+	}
+	defer h.leave(c)
+	go func() {
+		defer cancel()
+		tick := time.NewTicker(20 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				timeout, stop := context.WithTimeout(ctx, 10*time.Second)
+				err := conn.Ping(timeout)
+				stop()
+				if err != nil {
+					return
+				}
+			case data := <-c.send:
+				timeout, stop := context.WithTimeout(ctx, 5*time.Second)
+				err := conn.Write(timeout, websocket.MessageText, data)
+				stop()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	// Each new pair negotiates independently. Limit traffic per destination so a
+	// burst of new teammates does not disconnect a healthy sender.
+	start := time.Now()
+	counts := make(map[string]int)
+	for {
+		kind, data, err := conn.Read(ctx)
+		if err != nil || kind != websocket.MessageText {
+			return
+		}
+		if time.Since(start) > time.Second {
+			start = time.Now()
+			clear(counts)
+		}
+		var msg event
+		if json.Unmarshal(data, &msg) != nil || msg.To == id || !valid.MatchString(msg.To) || len(msg.Signal) == 0 {
+			return
+		}
+		counts[msg.To]++
+		if counts[msg.To] > 24 {
+			return
+		}
+		h.Lock()
+		if peer := h.rooms[room][msg.To]; peer != nil {
+			peer.enqueue(event{Type: "signal", ID: id, Signal: msg.Signal})
+		}
+		h.Unlock()
+	}
+}
+
+func validOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && origin == "https://"+u.Host && !strings.ContainsAny(u.Host, "*?[]\\")
+}
+
+func routes(dir, origin string) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/signal", &hub{origin: origin, rooms: make(map[string]map[string]*client)})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if origin != "" {
+			w.Header().Set("Vary", "Origin")
+			if requested := r.Header.Get("Origin"); requested != "" {
+				if requested != origin {
+					http.Error(w, "Forbidden", http.StatusForbidden)
+					return
+				}
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Expose-Headers", "X-Ripple-Signaling")
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Ripple-Signaling", "1")
+		w.WriteHeader(http.StatusOK)
+	})
+	if dir != "" {
+		files := http.FileServer(http.Dir(dir))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Ripple-Signaling", "1")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			files.ServeHTTP(w, r)
+		})
+	}
+	return mux
+}
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
+	dir := flag.String("dir", "../dist", "static build directory")
+	flag.Parse()
+	origin := os.Getenv("RIPPLE_WEB_ORIGIN")
+	if (origin != "" || *dir == "") && !validOrigin(origin) {
+		log.Fatal("Provide one HTTPS origin in RIPPLE_WEB_ORIGIN without a path")
+	}
+	mux := routes(*dir, origin)
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	log.Fatal(srv.ListenAndServe())
+}
