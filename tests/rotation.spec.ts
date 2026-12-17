@@ -72,7 +72,7 @@ test('a remote camera rotates independently of the receiving screen and keeps it
 })
 test('all controls fit on a small landscape screen', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Create invite').click()
   await button(page, 'Close').click()
   for (const [width, height] of [

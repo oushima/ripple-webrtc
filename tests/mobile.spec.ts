@@ -7,7 +7,7 @@ test('the native scrollbar ends inside both lower curves and leaves the title fi
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari' }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Settings').click()
   await button(page, 'Camera and microphone').click()
   const dialog = page.getByRole('dialog', { name: 'Device access' })
@@ -58,7 +58,7 @@ test('installation uses scope-relative URLs and valid pinned icons and never inc
   page,
 }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   const data = await page.evaluate(async () => {
     const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]')!
     const url = new URL(link.href)
@@ -97,7 +97,7 @@ test('page gestures preserve scale without disabling normal scrolling', async ({
   await page.addInitScript(() => {
     if (!('ongesturestart' in window)) Object.defineProperty(window, 'ongesturestart', { value: null })
   })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Settings').click()
   const result = await page.evaluate(() => {
     const el = document.querySelector('.sheet-scroll')!
@@ -123,7 +123,7 @@ test('allowed but unavailable mic does not block connection', async ({ page }) =
       value: { query: async () => ({ state: 'granted' }) },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException('In use', 'NotReadableError')
@@ -137,7 +137,7 @@ test('allowed but unavailable mic does not block connection', async ({ page }) =
 })
 test('unrelated UI states do not restart the same preview', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Camera').click()
   await expect(page.locator('.local')).toHaveClass(/live/)
   await page.evaluate(() => {
@@ -157,7 +157,7 @@ test('unrelated UI states do not restart the same preview', async ({ page }) => 
 test('settings captures scroll, keeps focus and visibly animates dismissal', async ({ page }) => {
   await setup(page)
   await page.setViewportSize({ width: 390, height: 570 })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     document.body.style.minHeight = '1800px'
   })
@@ -192,7 +192,7 @@ test('a three-lens phone switches front to back and back without flashing the av
 }) => {
   await setup(page)
   await page.setViewportSize({ width: 402, height: 760 })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     let index = 0
     const devices = ['Front camera', 'Back camera', 'Back zoom']
@@ -288,7 +288,7 @@ test('a three-lens phone switches front to back and back without flashing the av
 test('browser toolbar height changes do not resize a mobile preview', async ({ page }) => {
   await setup(page)
   await page.setViewportSize({ width: 402, height: 702 })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.waitForTimeout(580)
   const stage = page.locator('.stage')
   const box = await stage.boundingBox()
@@ -316,7 +316,7 @@ test('permission clearance returns to the same share link', async ({ page }) => 
       permission.onchange()
     })
   })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Settings').click()
   await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(page, 'Done').click()

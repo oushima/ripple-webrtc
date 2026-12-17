@@ -8,6 +8,8 @@ export type MediaKind = 'audio' | 'video'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
 export interface Presence {
   mirror?: boolean
+  hand?: boolean
+  presenting?: boolean
   name: string
   audio: DeviceState
   video: DeviceState
@@ -293,6 +295,24 @@ export function useCall(
       audio: link.failed.has('audio') ? 'unavailable' : state.audio,
       video: link.failed.has('video') ? 'unavailable' : link.requested === -1 ? 'off' : state.video,
     }
+  }
+  const reactions = shallowRef<{ id: number; name: string; value: string; mine: boolean }[]>([])
+  let sequence = 0
+  const expiry = new Set<number>()
+  const emojis = ['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎']
+  function react(value: string, person?: Person) {
+    if (!active.value || !emojis.includes(value)) return
+    if (!person) for (const link of links.values()) send(link, { kind: 'reaction', value })
+    const id = ++sequence
+    reactions.value = [
+      ...reactions.value.slice(-7),
+      { id, name: person?.name || 'You', value, mine: !person },
+    ]
+    const timer = window.setTimeout(() => {
+      expiry.delete(timer)
+      reactions.value = reactions.value.filter((r) => r.id !== id)
+    }, 3100)
+    expiry.add(timer)
   }
   let receiveRecording: ((from: Person, id: string, event: RecordingEvent) => void) | undefined
   function recordEvent(to: string, id: string, event: RecordingEvent) {
@@ -647,10 +667,18 @@ export function useCall(
       if (assisted.value || hasRoute(link.person.id)) recover(link)
       else drop(link.person.id)
     }
+    let lastReaction = -Infinity
     dc.onmessage = ({ data }) => {
       if (!current(link) || typeof data !== 'string' || data.length > 65536) return
       try {
         const msg = JSON.parse(data)
+        if (msg?.kind === 'reaction') {
+          if (typeof msg.value === 'string' && performance.now() - lastReaction >= 250) {
+            lastReaction = performance.now()
+            react(msg.value, link.person)
+          }
+          return
+        }
         if (msg?.kind === 'photo') {
           if (validPhoto(msg.photo)) link.person.photo = msg.photo
           return
@@ -697,6 +725,8 @@ export function useCall(
             video: msg.video,
             hidden: msg.hidden === true,
             mirror: msg.mirror === true,
+            hand: msg.hand === true,
+            presenting: msg.presenting === true,
             signalRetry: assisted.value && msg.signalRetry === true,
           })
         } else if (msg?.kind === 'bye') {
@@ -971,6 +1001,9 @@ export function useCall(
       drop(id)
     }
     messages.clear()
+    expiry.forEach((t) => clearTimeout(t))
+    expiry.clear()
+    reactions.value = []
     departed.clear()
     present.clear()
     socket?.close()
@@ -1131,6 +1164,9 @@ export function useCall(
   return {
     people,
     messages,
+    react,
+    reactions,
+    emojis,
     recordEvent,
     onHangup: (handler: () => void) => {
       hangup = handler

@@ -101,7 +101,7 @@ async function open(instance = browser) {
     },
     { fps, portrait },
   )
-  await p.goto(server.resolvedUrls.local[0])
+  await p.goto(server.resolvedUrls.local[0] + '?view=preview')
   return p
 }
 async function connect(a, b) {

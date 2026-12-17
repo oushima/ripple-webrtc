@@ -23,11 +23,12 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
     leaving = false
   }
   let observer: ResizeObserver | undefined
+  let visibility: MutationObserver | undefined
   let spring = 'ease-out'
   function animate(node: HTMLElement, frames: Keyframe[]) {
     if (leaving) return
     cancel(node)
-    const animation = node.animate(frames, { duration: 450, easing: spring })
+    const animation = node.animate(frames, { duration: 250, easing: spring })
     active.set(node, animation)
     animation.onfinish = () => {
       if (active.get(node) === animation) active.delete(node)
@@ -39,6 +40,13 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
     window.addEventListener('pagehide', leave)
     window.addEventListener('pageshow', restore)
     let height = 0
+    // A close and a new open may land between resize deliveries. Never
+    // scale a newly opened sheet from an unrelated dialog's old bounds.
+    visibility = new MutationObserver(() => {
+      height = 0
+      if (dialog.value) cancel(dialog.value)
+    })
+    if (dialog.value) visibility.observe(dialog.value, { attributes: true, attributeFilter: ['open'] })
     observer = new ResizeObserver(([entry]) => {
       const el = dialog.value
       if (!el) return
@@ -65,6 +73,7 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   onBeforeUnmount(() => {
     reset()
     observer?.disconnect()
+    visibility?.disconnect()
     reduced.removeEventListener('change', reset)
     window.removeEventListener('pagehide', leave)
     window.removeEventListener('pageshow', restore)

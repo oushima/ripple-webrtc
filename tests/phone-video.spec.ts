@@ -36,7 +36,7 @@ async function portrait(p: Page) {
       }
     })
   })
-  await p.goto('/')
+  await p.goto('/?view=preview')
 }
 async function pixels(p: Page, selector: string) {
   return p.locator(selector).evaluate((node) => {

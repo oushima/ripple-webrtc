@@ -31,9 +31,9 @@
   --speaker: var(--green);
   --tone: #07543c;
   --shadow-soft: 0 2px 6px rgb(27 41 66 / 0.1);
-  --spring: cubic-bezier(0.19, 1.31, 0.3, 1);
+  --spring: cubic-bezier(0.38, 1.21, 0.22, 1);
   --out: cubic-bezier(0.18, 0.8, 0.25, 1);
-  --move: 480ms var(--spring);
+  --move: 200ms var(--spring);
   --short: 180ms var(--out);
   font-family: var(--font);
   font-size: 16px;
@@ -41,34 +41,6 @@
   background: var(--page);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
-}
-@supports (animation-timing-function: linear(0, 1)) {
-  :root {
-    --spring: linear(
-      0,
-      0.034,
-      0.127,
-      0.258,
-      0.409,
-      0.56,
-      0.697,
-      0.814,
-      0.904,
-      0.969,
-      1.01,
-      1.033,
-      1.042,
-      1.04,
-      1.032,
-      1.022,
-      1.012,
-      1.004,
-      0.999,
-      0.996,
-      0.996,
-      1
-    );
-  }
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -165,7 +137,7 @@ button:not(
     .quality-tabs button,
     .quality-head button
   ):active {
-  transform: scale(0.94);
+  transform: scale(0.985);
   transition-duration: 95ms;
 }
 a,
@@ -927,13 +899,9 @@ dialog.closing::backdrop {
     opacity: 1;
     transform: none;
   }
-  20% {
-    opacity: 0.98;
-    transform: translateY(-3px) scale(1.004);
-  }
   100% {
     opacity: 0;
-    transform: translateY(25px) scale(0.93);
+    transform: translateY(6px) scale(0.985);
   }
 }
 html.has-modal {
@@ -1572,7 +1540,7 @@ input[type='range'] {
 }
 .js .pop-enter-from,
 .js .pop-leave-to {
-  transform: scale(0.92) translateY(10px);
+  transform: scale(0.98) translateY(4px);
   opacity: 0;
 }
 .sheet-head h2,
@@ -1581,7 +1549,7 @@ input[type='range'] {
 }
 @keyframes arrive {
   from {
-    transform: translateY(16px) scale(0.96);
+    transform: translateY(5px) scale(0.985);
     opacity: 0;
   }
 }
@@ -1602,9 +1570,6 @@ input[type='range'] {
   }
 }
 @media (hover: hover) {
-  button:not(:disabled, :active):hover {
-    transform: translateY(-2px);
-  }
   .primary:not(:disabled):hover {
     background: var(--pressed);
   }
@@ -2447,7 +2412,7 @@ button.tag {
 /* The camera preview stays aligned during mobile browser chrome changes. */
 @media (max-width: 780px) {
   .shell:not(.calling) .stage {
-    aspect-ratio: 16/9;
+    aspect-ratio: auto;
     min-height: 0;
     max-height: none;
     align-self: center;

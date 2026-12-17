@@ -14,7 +14,7 @@ import { decode, encode, token, iceConfig } from '../src/invites'
 
 async function open(page: Page) {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
 }
 test('setup alignment and page-colored lettering in both appearances', async ({ page }) => {
   await open(page)
@@ -133,7 +133,7 @@ test('system share receives the current link and cancellation does not cause an 
       },
     }),
   )
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await button(p, 'Create invite').click()
   const invite = await code(p)
   for (const mode of ['cancel', 'fail', 'success']) {

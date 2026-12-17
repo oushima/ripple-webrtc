@@ -191,11 +191,17 @@ test('a mid-spring departure starts at its displayed edges during a mixed batch'
       join('1')
       await frame()
       await frame()
-      const moving = leaving.getAnimations().filter((a) => a.effect?.getTiming().duration === 500)
+      const moving = leaving
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.effect instanceof KeyframeEffect &&
+            a.effect.getKeyframes().some((frame) => frame.transform),
+        )
       for (const tile of [local, leaving])
         for (const a of tile.getAnimations()) {
           a.pause()
-          a.currentTime = 100
+          a.currentTime = Number(a.effect?.getTiming().duration) * 0.2
         }
       const before = [leaving, local].map(edges)
       window.channels[0].dispatchEvent(

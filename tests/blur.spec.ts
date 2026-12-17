@@ -2,7 +2,7 @@ import { test, expect, setup, button, type Page } from './fixtures'
 
 async function openBlur(p: Page) {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await p.evaluate(() => {
     const capture = navigator.mediaDevices
     capture.getUserMedia = async () => {
@@ -130,7 +130,7 @@ test('blur capture follows a lower hard limit even if the ideal resolution stays
   page: p,
 }) => {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await p.evaluate(() => {
     const c = document.createElement('canvas')
     c.width = 640

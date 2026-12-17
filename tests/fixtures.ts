@@ -171,7 +171,7 @@ const button = (p: Page, name: string) => {
   }
   return p.getByRole('button', { name: key[name] ?? name, exact: true })
 }
-async function user(browser: Browser, name: string, link = '/') {
+async function user(browser: Browser, name: string, link = '/?view=preview') {
   const p = await browser.newPage(
     browser === companion
       ? { baseURL: 'http://127.0.0.1:4297', permissions: ['camera', 'microphone'] }

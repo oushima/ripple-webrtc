@@ -144,6 +144,7 @@ function click(e: MouseEvent) {
           {{ warning }}
         </p></Transition
       >
+      <slot />
     </div>
     <Transition name="swap" @before-leave="retire">
       <div class="phone-buttons" :key="live ? 'active' : 'ring'">

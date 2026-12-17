@@ -4,25 +4,19 @@ import type { Person } from './call'
 type Box = { x: number; y: number; width: number; height: number }
 type Motion = { animation: Animation; delta: Box; velocity: Box }
 const still: Box = { x: 0, y: 0, width: 0, height: 0 }
-// Damped harmonic motion with the same first peak as the controls (about 4%
-// overshoot at 286 ms). Sample once, then let the compositor interpolate.
-const duration = 500
-const omega = 11
-const curve = Array.from({ length: 31 }, (_, i) => {
-  const t = (duration * i) / 30000
-  const c = Math.exp(-omega * t)
-  return {
-    offset: c * (Math.cos(omega * t) + Math.sin(omega * t)),
-    momentum: (c * Math.sin(omega * t)) / omega,
-  }
+// Ease out without a second bounce. Keep velocity only while it points
+// toward the new destination and cap it so an interrupted tile cannot overshoot.
+const duration = 250
+const curve = Array.from({ length: 16 }, (_, i) => {
+  const t = i / 15
+  return { offset: (1 - t) ** 2 * (1 + 2 * t), momentum: (t * (1 - t) ** 2 * duration) / 1000 }
 })
 function velocityAt(motion?: Motion): Box {
   if (!motion || motion.animation.playState === 'finished') return still
-  const t = Number(motion.animation.currentTime) / 1000
-  if (!Number.isFinite(t) || t >= duration / 1000) return still
-  const decay = Math.exp(-omega * t)
-  const a = -2 * omega * decay * Math.sin(omega * t)
-  const b = decay * (Math.cos(omega * t) - Math.sin(omega * t))
+  const t = Number(motion.animation.currentTime) / duration
+  if (!Number.isFinite(t) || t >= 1) return still
+  const a = (-6000 * t * (1 - t)) / duration
+  const b = (1 - t) * (1 - 3 * t)
   const v = (key: keyof Box) => a * motion.delta[key] + b * motion.velocity[key]
   return { x: v('x'), y: v('y'), width: v('width'), height: v('height') }
 }
@@ -38,6 +32,11 @@ function move(tile: HTMLElement, from: Box, to: Box, velocity: Box): Motion | un
     Object.values(velocity).every((n) => Math.abs(n) < 1)
   )
     return
+  velocity = { ...velocity }
+  for (const key of Object.keys(delta) as (keyof Box)[]) {
+    const limit = (-3000 * delta[key]) / duration
+    velocity[key] = Math.max(Math.min(0, limit), Math.min(Math.max(0, limit), velocity[key]))
+  }
   const frames = curve.map(({ offset, momentum }, i) => {
     if (i === curve.length - 1) return { transform: 'translate(0px,0px) scale(1,1)' }
     const d = (key: keyof Box) => delta[key] * offset + velocity[key] * momentum
@@ -387,6 +386,10 @@ export function useLayout(
       if (width && height) viewport.value = { width, height }
     })
     if (board.value) observer.observe(board.value)
+    watch(board, (node) => {
+      observer?.disconnect()
+      if (node) observer?.observe(node)
+    })
   })
   onUnmounted(() => observer?.disconnect())
   // KEEP: move existing video elements, never remount or reorder streams when

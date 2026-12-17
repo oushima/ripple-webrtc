@@ -1,6 +1,9 @@
 import { createVaporApp } from 'vue'
 import App from './App.vue'
 import './style.css'
+import './workspace.css'
+import './conference.css'
+import './settings.css'
 
 document.addEventListener(
   'keydown',

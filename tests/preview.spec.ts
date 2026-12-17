@@ -5,7 +5,7 @@ test('decoded camera frames display even if playing never fires', async ({ page 
   await page.addInitScript(() =>
     document.addEventListener('playing', (event) => event.stopImmediatePropagation(), true),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Camera').click()
   const video = page.locator('video')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0)
@@ -14,7 +14,7 @@ test('decoded camera frames display even if playing never fires', async ({ page 
 })
 test('initially muted camera can attach before first activation', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = async (c) => {
@@ -38,7 +38,7 @@ test('initially muted camera can attach before first activation', async ({ page 
 })
 test('a stalled preview gives a retry without leaving an invisible stream', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     let first = true
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
@@ -69,7 +69,7 @@ test('blocked access is surfaced before connecting, with a device-free alternati
       value: { query: async () => ({ state: 'denied' }) },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await expect(page.locator('.preflight')).toContainText('Camera · Blocked')
   await button(page, 'Create invite').click()
   await expect(page.getByRole('heading', { name: 'Before you connect' })).toBeVisible()
@@ -89,7 +89,7 @@ test('camera surfaces show moving pixels on iPhone even without a native playbac
     Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari' })
     document.addEventListener('playing', (event) => event.stopImmediatePropagation(), true)
   })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Camera').click()
   const pixels = () =>
     page.locator('.ios-preview').evaluate((el: HTMLCanvasElement) => {
@@ -110,7 +110,7 @@ test('bad links never disappear into the device warning', async ({ page }) => {
       value: { query: async () => ({ state: 'denied' }) },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Use invite').click()
   await page.getByLabel('Invite link').fill('bad link')
   await button(page, 'Join call').click()
@@ -131,7 +131,7 @@ test('a late permission check blocks a premature connection without asking for m
       },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Create invite').click()
   await page.evaluate(() => window.dispatchEvent(new Event('grant-check')))
   await expect(page.getByRole('heading', { name: 'Before you connect' })).toBeVisible()

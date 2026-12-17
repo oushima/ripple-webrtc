@@ -26,6 +26,8 @@ async function visit(url, name) {
 }
 try {
   const host = await visit(site.href, 'Sky')
+  await btn(host, 'Calls').click()
+  await btn(host, 'Open dialer').click()
   await btn(host, 'Settings').click()
   const toggle = host.getByRole('switch', { name: 'Self-hosted signaling' })
   if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()

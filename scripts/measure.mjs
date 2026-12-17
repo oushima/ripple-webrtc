@@ -55,7 +55,7 @@ async function open(name) {
     if (['warning', 'error'].includes(msg.type())) issues.push(msg.text())
   })
   await page.addInitScript(instrument, relayOnly)
-  await page.goto(server.resolvedUrls.local[0])
+  await page.goto(server.resolvedUrls.local[0] + '?view=preview')
   await page.getByLabel('Your name').fill(name)
   return page
 }

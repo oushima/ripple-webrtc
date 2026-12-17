@@ -126,6 +126,18 @@ export function useDevices(
   let pipeline: ReturnType<typeof processVideo> | undefined
   let photo: File | undefined
   let cameras: MediaDeviceInfo[] = []
+  const cameraChoices = shallowRef<{ id: string; label: string; selected: boolean }[]>([])
+  const chosenCamera = ref('')
+  async function selectCamera(id: string) {
+    if (switching.value || !cameras.some((c) => c.deviceId === id)) return
+    chosenCamera.value = id
+    if (!raw.video) {
+      cameraChoices.value = cameraChoices.value.map((c) => ({ ...c, selected: c.id === id }))
+      return
+    }
+    if (id === raw.video.getSettings().deviceId) return
+    await switchTo(id)
+  }
   let listing = 0
   let nextCamera: MediaDeviceInfo | undefined
   let direction: 'user' | 'environment' | undefined
@@ -327,6 +339,7 @@ export function useDevices(
     const requested = budget
     const micRequest = audioVersion
     const video: MediaTrackConstraints = constraints()
+    if (!deviceId && !swap && kind === 'video' && chosenCamera.value) deviceId = chosenCamera.value
     if (deviceId && kind === 'video') {
       video.deviceId = { exact: deviceId }
       delete video.facingMode
@@ -446,12 +459,21 @@ export function useDevices(
       if (serial !== listing || disposed) return
       routes.update(list, change?.type === 'devicechange')
       if (raw.audio) routes.actual.value = raw.audio.getSettings()
-      if (!source || source !== raw.video) return
       cameras = Array.from(
         new Map(
           list.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d) => [d.deviceId, d]),
         ).values(),
       )
+      const current = source?.getSettings().deviceId
+      if (chosenCamera.value && !cameras.some((c) => c.deviceId === chosenCamera.value))
+        chosenCamera.value = ''
+      const selected = current || chosenCamera.value || cameras[0]?.deviceId
+      cameraChoices.value = cameras.map((camera, i) => ({
+        id: camera.deviceId,
+        label: camera.label || 'Camera ' + (i + 1),
+        selected: camera.deviceId === selected,
+      }))
+      if (!source || source !== raw.video) return
       describeCamera(source)
       canFlip.value = cameras.length > 1
     } catch {
@@ -469,7 +491,10 @@ export function useDevices(
   async function flip() {
     if (!raw.video || !canFlip.value || switching.value) return
     const opposite = direction && mobile() ? (direction === 'user' ? 'environment' : 'user') : undefined
-    const id = nextCamera?.deviceId
+    chosenCamera.value = ''
+    await switchTo(nextCamera?.deviceId, opposite)
+  }
+  async function switchTo(id?: string, opposite?: 'user' | 'environment') {
     switching.value = true
     const generation = version.video
     // Allow the tile to keep its last displayed frame before releasing the lens.
@@ -576,6 +601,8 @@ export function useDevices(
     switching,
     finishSwitch,
     listAudio: listCameras,
+    cameraChoices,
+    selectCamera,
     selectMic,
     routes,
     release: stop,

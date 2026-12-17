@@ -176,7 +176,7 @@ async function routeFixture(page: Page) {
       return stream
     }
   })
-  await page.goto('/')
+  await page.goto('/?view=preview')
 }
 test('Audio expands from the handset, merges aliases and remembers explicit choices without opening a device', async ({
   page,
@@ -284,7 +284,7 @@ test('a delayed saved output cannot leak call audio to the default speaker', asy
       },
     })
   })
-  await p.goto('/')
+  await p.goto('/?view=preview')
   const peer = await user(await guests(browser), 'Moon')
   try {
     await button(peer, 'Microphone').click()
@@ -308,7 +308,7 @@ test('muting before decline releases the preview mic and one tap enables it agai
   page: p,
 }) => {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await button(p, 'Unmute').click()
   await expect(p.locator('.local')).toBeVisible()
   await listen(p)
@@ -402,7 +402,7 @@ test('a live input change updates a consenting recording without reacquiring a m
 
 test('slide text shimmers at rest and the mic icon animates through both states', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await listen(page)
   const shimmer = button(page, 'Answer').getByText('slide to answer')
   await expect(shimmer).toHaveCSS('animation-name', 'answer-shimmer')

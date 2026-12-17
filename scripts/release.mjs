@@ -19,6 +19,8 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['public/google-sans.woff2', '70ed13275972448c0ae41790dd989c8dda3d04b704bac9608d77de2f60b11117'],
+  ['public/OFL.txt', '87df66a27df6c9a3a463f0d13c4852dafba7e315dc7c6b41a351deddd6d71bc3'],
   ['public/icon-192.png', '165e00735a701bf0d5408b6ca1b78ffaedcb531fdc1d01bd31773509b44ab082'],
   ['public/icon-512.png', 'a360e21e4afaf7d54dc3198830dc11a1c42281df4cfdc2c571ef987260ef357b'],
   ['public/ripple-b5b62f90.mp3', 'b5b62f900e10fe3cc1ad48bd625102245fd920c73db8ceb045a0ac441dd80d58'],

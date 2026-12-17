@@ -1,0 +1,342 @@
+.shell .preferences-page {
+  width: min(800px, calc(100% - 32px));
+  height: min(650px, 90dvh);
+  border-radius: 8px;
+  font-family: var(--ui);
+  box-shadow: 0 6px 22px #0002;
+}
+.preferences-page::backdrop {
+  background: #0005;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.preferences-page .sheet-head {
+  height: 76px;
+  padding: 0 12px 0 24px;
+}
+.preferences-page .sheet-head h2 {
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.preferences-page .sheet-head button {
+  background: none;
+}
+.preferences-page .sheet-scroll,
+.preferences-page .sheet {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  min-height: 0;
+}
+.preferences {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 32px;
+}
+.preferences-nav {
+  display: flex;
+  flex-direction: column;
+}
+.preferences-nav button {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  justify-content: flex-start;
+  gap: 16px;
+  border-radius: 0 36px 36px 0;
+  font: 500 14px/20px var(--ui);
+}
+.preferences-nav button:hover,
+.preferences .row:hover {
+  background: var(--hover);
+}
+.preferences-nav button[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--action);
+}
+.preferences-body {
+  font: 400 14px/20px var(--ui);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 24px 24px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  animation: fade 150ms;
+}
+.preferences-body > * {
+  flex: none;
+}
+.preferences .row,
+.preferences .rows > button,
+.option-row {
+  border-radius: 8px;
+  min-height: 44px;
+  background: transparent;
+  padding: 0 12px;
+  font: 500 14px/20px var(--ui);
+}
+.preferences-body p,
+.option-row small {
+  font-size: 13px;
+  line-height: 18px;
+}
+.preferences .row {
+  padding-block: 8px;
+}
+.preferences .rows {
+  background: var(--field);
+  border-radius: 12px;
+}
+.preferences .done-settings {
+  align-self: end;
+  width: auto;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+.option-row {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  gap: 16px;
+  padding: 10px 0;
+}
+.option-row small {
+  display: block;
+  color: var(--muted);
+  max-width: 320px;
+  font-weight: 400;
+}
+.shell .preferences button[role='switch'] i,
+.shell button.option-row i {
+  width: 39px;
+  height: 24px;
+  border-radius: 20px;
+  position: relative;
+  background: var(--field);
+  box-shadow: 0 0 0 1.5px var(--muted) inset;
+  flex: none;
+  transition: background-color 75ms var(--ui-ease);
+}
+.shell .preferences button[role='switch'] i:after,
+.shell button.option-row i:after {
+  content: '';
+  position: absolute;
+  inset: 5px auto auto 5px;
+  width: 14px;
+  height: 14px;
+  background: var(--muted);
+  border-radius: 50%;
+  transition: transform 75ms var(--ui-ease);
+  transform: none;
+}
+.shell .preferences button[aria-checked='true'] i,
+.shell button.option-row[aria-checked='true'] i {
+  background: var(--action);
+  box-shadow: none;
+}
+.shell .preferences button[aria-checked='true'] i:after,
+.shell button.option-row[aria-checked='true'] i:after {
+  background: var(--surface);
+  transform: translateX(15px) scale(1.25);
+}
+.preferences-body .menu-anchor {
+  width: min(310px, 100%);
+}
+.preferences-body .choice-trigger {
+  font-size: 16px;
+}
+.device-bar.stacked {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.device-bar.stacked .menu-anchor {
+  width: 100%;
+  max-width: 310px;
+}
+.test-output,
+.stacked .effects-link {
+  color: var(--action);
+}
+.caption-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.caption-sample {
+  padding: 10px;
+  background: var(--field);
+  text-align: center;
+  border-radius: 12px;
+}
+@media (max-width: 760px) {
+  .shell .preferences-page {
+    border-radius: 24px;
+  }
+  .preferences-page .sheet-head {
+    height: 62px;
+    padding: 0 12px 0 18px;
+  }
+  .preferences {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: auto;
+    min-height: 0;
+  }
+  .preferences-nav {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0 10px 6px;
+    scrollbar-width: none;
+    background: var(--surface);
+  }
+  .preferences-nav button {
+    min-height: 40px;
+    height: 40px;
+    border-radius: 22px;
+    gap: 5px;
+    padding-inline: 12px;
+  }
+  .preferences-nav .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .preferences-body {
+    overflow: visible;
+    padding: 0 16px 18px;
+    gap: 8px;
+  }
+  .preferences-page .sheet-scroll {
+    height: auto;
+    max-height: 100%;
+    margin: 0 5px 16px;
+  }
+  .preferences-page .sheet {
+    height: auto;
+  }
+}
+.preferences-body {
+  padding-bottom: 32px;
+}
+@media (max-width: 700px) {
+  .shell .preferences-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  .preferences-nav button {
+    padding: 0 6px;
+    font-size: 13px;
+    justify-content: center;
+    gap: 4px;
+  }
+  .preferences-nav .icon {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (max-width: 400px) {
+  .preferences-nav .icon {
+    display: none;
+  }
+}
+.shell .effects-sections {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  gap: 2px;
+  justify-content: space-between;
+  background: var(--surface);
+  padding: 4px 0;
+}
+.effects-sections button {
+  flex: 1;
+  min-width: 0;
+  font: 500 13px/18px var(--ui);
+  border-radius: 8px;
+  position: relative;
+}
+.effects-sections button[aria-pressed='true'] {
+  color: var(--action);
+}
+.effects-sections button:after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 0;
+  background: var(--action);
+  height: 3px;
+  border-radius: 4px;
+  scale: 0 1;
+  transition: scale 180ms var(--ui-ease);
+}
+.effects-sections button[aria-pressed='true']:after {
+  scale: 1;
+}
+.filter-presets .choices button {
+  font: 500 12px var(--ui);
+  gap: 4px;
+}
+.filter-presets .choices span {
+  position: relative;
+  background: #b4dbf4;
+}
+.filter-presets .choices svg {
+  width: 100%;
+  height: 100%;
+  filter: blur(var(--soft));
+}
+.filter-presets .choices span:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(255 255 255 / var(--light)), rgb(255 160 60 / var(--warm)));
+}
+.shell.conference .meeting-panel .choices,
+.meeting-panel #adjustments {
+  background: var(--field);
+  border-radius: 16px;
+  padding: 10px;
+  gap: 8px;
+}
+.shell.conference .meeting-panel .choices button {
+  padding: 0 0 6px;
+  min-width: 0;
+  font-size: 12px;
+  gap: 6px;
+}
+.shell.conference .meeting-panel .choices button > span {
+  height: 68px;
+  background-color: var(--control);
+}
+.meeting-panel .outgoing-preview {
+  order: -2;
+  margin: 0;
+}
+.meeting-panel .outgoing-preview canvas {
+  border-radius: 16px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+}
+.meeting-panel .effects-sections {
+  order: -1;
+}
+.meeting-panel .sheet .rows {
+  font-size: 14px;
+}
+.chat-empty svg {
+  display: block;
+  width: 130px;
+  margin: 0 auto 20px;
+}

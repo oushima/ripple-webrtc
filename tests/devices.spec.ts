@@ -2,7 +2,7 @@ import { test, expect, button, setup, type Page } from './fixtures'
 
 async function open(p: Page) {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
 }
 
 test('permission changes while open, pause and retry', async ({ page: p }) => {
@@ -21,7 +21,7 @@ test('permission changes while open, pause and retry', async ({ page: p }) => {
       permission.onchange()
     })
   })
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await button(p, 'Camera').click()
   await expect(p.locator('.local')).toHaveClass(/live/)
   await p.evaluate(() => {

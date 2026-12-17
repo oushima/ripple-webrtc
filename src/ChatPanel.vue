@@ -73,6 +73,21 @@ function face(index: number) {
     <div class="symbols" aria-hidden="true" v-html="symbols"></div>
     <div ref="scroll" class="conversation" role="log" aria-label="Call messages" aria-live="polite">
       <p v-if="!log.length" class="chat-empty">
+        <svg
+          viewBox="0 0 144 128"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
+          <path d="M10 15H76V60H56L40 74V60H10Z" fill="#86e4a3" />
+          <path d="M24 28H60M24 39H48" stroke="#154d3b" />
+          <path d="M119 118H46Q63 80 82 73Q101 56 119 118Z" fill="#8eaef5" />
+          <path d="M74 43Q89 25 107 45L108 63Q139 71 122 90Q111 96 87 78Z" fill="#9d452d" />
+          <path d="M77 46L69 66H77Q74 86 91 89L98 72L101 61L94 57L90 63L86 46Z" fill="#ffd7b1" />
+          <path d="M27 89H49L55 120H33Z" fill="#dadce0" />
+          <path d="M53 109L41 95Q37 90 44 89L60 99L69 109L61 117Z" fill="#ffd7b1" />
+        </svg>
         Only people in this call receive messages. Chat clears when you leave.
       </p>
       <TransitionGroup name="pop">

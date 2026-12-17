@@ -13,10 +13,10 @@ watchEffect(
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
       node.animate(
         [
-          { opacity: 0.3, transform: 'scale(.64)' },
+          { opacity: 0.3, transform: 'scale(.93)' },
           { opacity: 1, transform: 'scale(1)' },
         ],
-        { duration: 320, easing: 'cubic-bezier(.15,1.48,.28,1)' },
+        { duration: 150, easing: 'linear' },
       )
   },
   { flush: 'post' },

@@ -3,7 +3,7 @@ import { decode, encode, token } from '../src/invites'
 
 test('the public description agrees with team calling', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   const description = page.locator('meta[name=description]')
   await expect(description).toHaveAttribute('content', /team|group/i, { timeout: 1000 })
 })
@@ -11,7 +11,7 @@ test('the public description agrees with team calling', async ({ page }) => {
 test('insecure-context banner leaves setup actions reachable', async ({ page }) => {
   await setup(page)
   await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }))
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.locator('.banner').waitFor()
   for (const [width, height] of [
     [320, 568],
@@ -46,7 +46,7 @@ test('a storage policy blocking tab messaging preserves the manual path', async 
       },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Create invite').click()
   await expect(page.getByLabel('Share code')).toBeVisible({ timeout: 3000 })
   expect((await decode(await code(page))).type).toBe('offer')
@@ -98,7 +98,7 @@ test('expired clipboard operations cannot leak an error into a new sheet', async
       },
     }),
   )
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Create invite').click()
   await button(page, 'Copy invite link').click()
   await button(page, 'Close').click()
@@ -112,7 +112,7 @@ test('expired clipboard operations cannot leak an error into a new sheet', async
 })
 test('temporary signaling errors retry the service probe', async ({ page }) => {
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await page.evaluate(() => {
     const read = window.fetch
     let first = true

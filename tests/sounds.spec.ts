@@ -57,7 +57,7 @@ async function start(p: Page) {
       },
     })
   })
-  await p.goto('/')
+  await p.goto('/?view=preview')
 }
 async function panel(p: Page) {
   await button(p, 'Settings').click()

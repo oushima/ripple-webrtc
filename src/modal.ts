@@ -28,11 +28,19 @@ export function useModal(
     document.body.style.removeProperty('--locked-width')
     window.scrollTo({ left: x, top: y, behavior: 'instant' })
   }
-  function open() {
+  function open(side = false) {
     const dialog = element.value
     if (!dialog) return
     version++
     cleanup?.()
+    if (dialog.open && dialog.matches(':modal') === side) dialog.close()
+    if (side) {
+      unlock()
+      if (!dialog.open) dialog.show()
+      dialog.focus({ preventScroll: true })
+      if (scroller.value) scroller.value.scrollTop = 0
+      return
+    }
     if (!locked) {
       x = window.scrollX
       y = window.scrollY

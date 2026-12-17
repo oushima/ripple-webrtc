@@ -621,6 +621,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     needsTap,
     checkFailed,
     checkRing,
+    test: () => void play(selected.value, 'check', 1, true),
     cue,
     failure,
   }

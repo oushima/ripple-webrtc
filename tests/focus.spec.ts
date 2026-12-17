@@ -3,7 +3,7 @@ import { test, expect, setup, button, type Page } from './fixtures'
 test('display name and dialer preserve field color on autofill', async ({ page, browserName }) => {
   await setup(page)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   const verify = async (selector: string) => {
     const input = page.locator(selector)
     await input.fill('River')
@@ -155,7 +155,7 @@ async function localCall(page: Page) {
       }
     })
   })
-  await page.goto('/')
+  await page.goto('/?view=preview')
   await button(page, 'Settings').click()
   await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(page, 'Done').click()

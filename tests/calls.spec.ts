@@ -117,7 +117,9 @@ test('permissions, settings, malformed links, keyboard focus and reduced motion'
   page: p,
 }) => {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
+  await p.keyboard.press('Tab')
+  await expect(button(p, 'Return to home screen')).toBeFocused()
   await p.keyboard.press('Tab')
   await expect(button(p, 'Help and permissions')).toBeFocused()
   await p.keyboard.press('Enter')
@@ -125,16 +127,24 @@ test('permissions, settings, malformed links, keyboard focus and reduced motion'
   await p.keyboard.press('Escape')
   await expect(button(p, 'Help and permissions')).toBeFocused()
   await button(p, 'Settings').click()
-  await expect(p.getByRole('switch', { checked: false })).toHaveCount(2)
+  for (const name of ['Self-hosted signaling', 'STUN or TURN'])
+    await expect(p.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'false')
   await p.getByRole('switch', { name: 'STUN or TURN' }).click()
   await button(p, 'Done').click()
   await expect(p.getByRole('alert')).toBeVisible()
   await p.getByRole('switch', { name: 'STUN or TURN' }).click()
   await button(p, 'Done').click()
   await button(p, 'Use invite').click()
-  await p.getByLabel('Invite link').fill('bad code')
+  const invite = p.getByLabel('Invite link')
+  await invite.fill('bad code')
+  await expect(p.getByRole('alert')).toContainText('spaces')
+  await invite.fill('invalid')
+  await expect(p.getByRole('alert')).toHaveCount(0)
   await button(p, 'Join call').click()
-  await expect(p.getByRole('alert')).toBeVisible()
+  await expect(p.getByRole('alert')).toContainText('complete invitation link')
+  await invite.fill('incomplete')
+  await invite.press('Enter')
+  await expect(p.getByRole('alert')).toContainText('complete invitation link')
   await p.emulateMedia({ reducedMotion: 'reduce' })
   await button(p, 'Close').click()
   await expect(p.locator('dialog')).not.toBeVisible()
@@ -142,7 +152,7 @@ test('permissions, settings, malformed links, keyboard focus and reduced motion'
 })
 test('camera rejection, independent audio, revocation and cleanup', async ({ page: p }) => {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await p.evaluate(() => {
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = async (opts) => {
@@ -162,7 +172,7 @@ test('effects load only on request, stay local and stop with camera', async ({ p
   const requests: string[] = []
   p.on('request', (req) => requests.push(req.url()))
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await button(p, 'Camera').click()
   await expect(p.locator('.local')).toHaveClass(/live/)
   expect(requests.some((r) => /wasm|tflite/.test(r))).toBe(false)
@@ -187,13 +197,13 @@ test('effects load only on request, stay local and stop with camera', async ({ p
   await button(p, 'Camera').click()
   await expect.poll(() => p.workers().filter((w) => w.url().includes('portrait.worker')).length).toBe(0)
   expect(await p.evaluate(() => window.sources.every((t) => t.readyState === 'ended'))).toBe(true)
-  expect(requests.filter((r) => !r.startsWith(p.url()))).toEqual([])
+  expect(requests.filter((r) => !r.startsWith(new URL('/', p.url()).href))).toEqual([])
 })
 
 test('keyboard-only rings, spring state changes and a small embedded layout', async ({ page: p }) => {
   await setup(p)
   await p.setViewportSize({ width: 375, height: 720 })
-  await p.goto('/')
+  await p.goto('/?view=preview')
   const settings = button(p, 'Settings')
   await settings.click()
   const toggle = p.getByRole('switch', { name: 'Self-hosted signaling' })
@@ -240,7 +250,7 @@ test('unreachable direct routes time out and allow a fresh invitation', async ({
 })
 test('a late permission grant cannot restart a cancelled camera', async ({ page: p }) => {
   await setup(p)
-  await p.goto('/')
+  await p.goto('/?view=preview')
   await p.evaluate(() => {
     const media = navigator.mediaDevices
     const get = media.getUserMedia.bind(media)
@@ -330,12 +340,8 @@ test('team joins with a shared link, changes layout and keeps video elements mou
       p.locator('.tile').evaluateAll((tiles) => tiles.map((el) => el.getAttribute('data-shade')).sort())
     await expect.poll(async () => new Set(await colors(host)).size).toBe(5)
     for (const p of others) await expect.poll(() => colors(p)).toEqual(await colors(host))
-    await expect(host.locator('.controls .desktop-label')).toHaveText([
-      'Unmute',
-      'Start video',
-      'Background',
-      'End call',
-    ])
+    for (const action of ['Unmute', 'Start video', 'Background', 'End call'])
+      await expect(button(host, action)).toBeVisible()
     await button(host, 'Call layout').click()
     await expect(host.getByText(/10 connections/)).toBeVisible()
     await button(host, 'Grid').click()
@@ -417,14 +423,14 @@ test('camera-off styles use vector light or black and the name field has no lowe
   const requests: string[] = []
   page.on('request', (req) => requests.push(req.url()))
   await setup(page)
-  await page.goto('/')
+  await page.goto('/?view=preview')
   const field = page.locator('.field')
   await expect(field).toHaveCSS('box-shadow', 'none')
   await expect(field).toHaveCSS('border-bottom-width', '0px')
   await expect(page.locator('.local canvas.aura')).toBeVisible()
   await expect(page.locator('.local canvas.aura')).toHaveCSS('opacity', '1')
   await expect(page.locator('.local .grain')).toHaveCSS('opacity', '1')
-  await expect(page.locator('.controls .desktop-label').first()).toBeVisible()
+  await expect(button(page, 'Unmute')).toHaveAttribute('title', 'Unmute')
   expect(requests.some((r) => r.includes('fuji'))).toBe(false)
   await button(page, 'Background').click()
   await button(page, 'Black').click()

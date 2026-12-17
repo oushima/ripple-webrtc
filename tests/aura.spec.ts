@@ -47,7 +47,7 @@ test('camera backdrop keeps faint grain over uniform gray', () => {
 })
 
 test('mint backgrounds keep a faint, visible grain', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?view=preview')
   const texture = await page
     .locator('.tile .grain')
     .first()
