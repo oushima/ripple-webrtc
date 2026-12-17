@@ -32,8 +32,8 @@ import {
   RefreshCw,
   Share,
   Phone,
-  PhoneIncoming,
   ArrowUpRight,
+  Share2,
 } from 'lucide'
 import Icon from './Icon.vue'
 import Tile from './Tile.vue'
@@ -48,7 +48,10 @@ import { supported } from './effects'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
 import { useDial } from './dial'
-import { decode, iceConfig, type Invitation } from './invites'
+import PhoneScreen from './Phone.vue'
+import { useModal } from './modal'
+import { takeCall, rememberCall, type ReturnCall } from './rejoin'
+import { compact, token, decode, iceConfig, type Invitation } from './invites'
 
 const name = ref(''),
   hidden = ref(document.hidden)
@@ -60,9 +63,46 @@ const devices = useDevices(
   },
   preferences,
 )
-const { state, preview, canFlip, processing, secure, effect, touch, blur, facing } = devices
+const {
+  state,
+  preview,
+  canFlip,
+  processing,
+  secure,
+  effect,
+  touch,
+  blur,
+  facing,
+  switching,
+  cameraLabel,
+  canFlipLabel: flipLabel,
+  sources,
+  micId,
+  speakerId,
+} = devices
+const audioInputs = computed(() => sources.value.filter((d) => d.kind === 'audioinput'))
+const audioOutputs = computed(() => sources.value.filter((d) => d.kind === 'audiooutput'))
+const supportsOutput = typeof HTMLMediaElement.prototype.setSinkId === 'function'
+const audioDevices = navigator.mediaDevices as
+  (MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> }) | undefined
+async function selectOutput() {
+  try {
+    const result = await audioDevices?.selectAudioOutput?.()
+    if (result) {
+      speakerId.value = result.deviceId
+      void devices.listAudio()
+    }
+  } catch (e) {
+    if ((e as Error).name !== 'NotAllowedError') error.value = 'Could not select that audio output.'
+  }
+}
+function wrongOutput() {
+  speakerId.value = ''
+  warning.value = 'Audio output unavailable. Using the device default.'
+}
+const myWord = ref('')
 const me = computed(() => ({
-  name: name.value.trim(),
+  name: name.value.trim() || myWord.value,
   audio: state.audio,
   video: state.video,
   hidden: hidden.value,
@@ -106,12 +146,111 @@ const warning = ref(''),
   error = ref(''),
   input = ref(''),
   response = ref('')
-const dial = useDial((room) => {
-  hide()
+const destination = ref(''),
+  phoneName = ref(''),
+  wordCopied = ref(false)
+const shareRoom = ref(''),
+  rejoin = ref<ReturnCall>()
+const shareLink = computed(() =>
+  shareRoom.value ? location.origin + location.pathname + '#' + compact(shareRoom.value) : '',
+)
+let phoneSession = false
+const dial = useDial((room, peer, word) => {
+  phoneSession = true
+  phoneName.value = peer
+  myWord.value = word
+  destination.value = ''
   void join({ type: 'room', room })
 })
-const { state: line, number: lineNumber, caller, message: dialMessage } = dial
-const digits = ref('')
+const { state: line, word, peer, message: dialMessage } = dial
+const ringing = computed(() => ['incoming', 'ringing', 'answering'].includes(line.value))
+const phoneMode = computed(() => ringing.value || !!(active.value && phoneName.value))
+const phoneState = computed(() =>
+  line.value === 'incoming'
+    ? 'incoming'
+    : line.value === 'ringing'
+      ? 'ringing'
+      : line.value === 'answering'
+        ? 'answering'
+        : count.value > 1
+          ? 'connected'
+          : 'connecting',
+)
+let running = false
+function refreshLine() {
+  if (!running) return
+  if (settings.signal && !active.value && !incoming.value && !rejoin.value && supportedCall)
+    dial.listen()
+  else dial.stop()
+}
+function ring() {
+  if (line.value === 'ready' && validConnection()) dial.start(destination.value)
+}
+function stopRing() {
+  if (active.value) {
+    end()
+    return
+  }
+  dial.cancel()
+  if (pane.value) hide()
+}
+function validConnection() {
+  try {
+    config()
+    return true
+  } catch {
+    show('Settings')
+    error.value = 'Check your connection settings.'
+    return false
+  }
+}
+function answerPhone() {
+  if (validConnection()) dial.accept()
+}
+function audioMenu() {
+  void devices.listAudio()
+  show('Audio devices')
+}
+function optionsMenu() {
+  show(phase.value === 'idle' ? 'Call options' : 'Recording')
+}
+function prepareLink() {
+  shareRoom.value = token()
+  show('Share link')
+  if (canShare && navigator.maxTouchPoints > 0) void share()
+}
+function enterLink() {
+  const room = shareRoom.value
+  if (!room) return
+  preflight(() => void join({ type: 'room', room }))
+}
+async function copyWord() {
+  const value = word.value
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    if (word.value === value) {
+      wordCopied.value = true
+      clearTimeout(wordTimer)
+      wordTimer = window.setTimeout(() => (wordCopied.value = false), 1600)
+    }
+  } catch {
+    dialMessage.value = 'Select and copy your word above.'
+  }
+}
+function resumeCall() {
+  const hint = rejoin.value
+  if (!hint) return
+  preflight(() => {
+    // KEEP: permission checks may have opened a preview. Rejoin always
+    // starts with devices off, including late grants (rejoin.spec.ts).
+    devices.close()
+    rejoin.value = undefined
+    phoneSession = hint.phone
+    if (hint.phone) phoneName.value = 'Rejoining'
+    void join({ type: 'room', room: hint.room })
+  })
+}
 const muted = reactive(new Set<string>())
 const fill = ref(false)
 function toggleMute(id: string) {
@@ -121,11 +260,15 @@ function toggleMute(id: string) {
 const dialog = ref<HTMLDialogElement>(),
   closing = ref(false),
   copied = ref(false)
+const modal = useModal(dialog)
 const pane = ref<
   | 'Call options'
   | 'Recording'
   | 'Chat'
-  | 'Dial'
+  | 'Audio devices'
+  | 'Share link'
+  | 'Rejoin call?'
+  | 'Call interrupted'
   | 'Call layout'
   | 'Call size'
   | 'Call quality'
@@ -179,7 +322,7 @@ const info = computed(
 const inUseSignal = computed(() => (active.value ? assisted.value : settings.signal))
 const localMode = computed(() => !settings.signal && !settings.ice)
 const canShare = !!navigator.share
-let closeTimer = 0,
+let wordTimer = 0,
   copyTimer = 0,
   previous: HTMLElement | null = null
 
@@ -195,44 +338,34 @@ function lockLeaving(el: Element) {
 }
 function show(value: typeof pane.value) {
   shareRequest++
-  clearTimeout(closeTimer)
   error.value = ''
   problem.value = ''
   copied.value = false
   closing.value = false
   pane.value = value
-  if (dialog.value) dialog.value.scrollTop = 0
-  if (dialog.value && !dialog.value.open) {
-    previous ??= document.activeElement as HTMLElement
-    dialog.value.showModal()
-    dialog.value.focus({ preventScroll: true })
-  }
+  previous ??= document.activeElement as HTMLElement
+  modal.open()
 }
 function hide(immediate = false) {
+  pendingCheck++
   if (pane.value === 'Recording' && phase.value === 'incoming') recording.stop()
   if (pane.value === 'Before you connect') pendingAction = undefined
-  if (pane.value === 'Dial') {
-    dial.stop()
-    digits.value = ''
-  }
-  if (!dialog.value?.open) return
+  if (!dialog.value?.open || (closing.value && !immediate)) return
   shareRequest++
   clearTimeout(copyTimer)
   closing.value = true
-  const finish = () => {
-    dialog.value?.close()
+  modal.close(immediate, () => {
+    rejoin.value = undefined
+    shareRoom.value = ''
     pane.value = ''
     closing.value = false
     const target =
-      previous?.isConnected && previous !== document.body
+      previous?.isConnected && previous !== document.body && !previous.closest('[inert]')
         ? previous
         : document.querySelector<HTMLElement>(active.value ? '.invite-control' : '.field input')
     target?.focus({ preventScroll: true })
     previous = null
-  }
-  clearTimeout(closeTimer)
-  if (immediate || matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
-  else closeTimer = window.setTimeout(finish, 180)
+  })
 }
 function config() {
   const servers = iceConfig(settings.ice, settings.urls, settings.user, settings.secret)
@@ -245,7 +378,8 @@ function config() {
 function save() {
   try {
     config()
-    hide()
+    if (rejoin.value) show(rejoin.value.room ? 'Rejoin call?' : 'Call interrupted')
+    else hide()
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Check the server addresses.'
   }
@@ -255,7 +389,7 @@ function toggle(k: MediaKind) {
   void devices.toggle(k)
 }
 function retry(k: MediaKind) {
-  hide()
+  restorePreflight()
   if (!enabled(k)) toggle(k)
 }
 function cancelInvite() {
@@ -274,6 +408,14 @@ function openInvite() {
   if (!output.value && !busy.value) void call.invite()
 }
 let pendingAction: (() => void) | undefined
+let returnPane: typeof pane.value = ''
+function restorePreflight() {
+  pendingAction = undefined
+  if (pane.value === 'Before you connect' && returnPane) {
+    show(returnPane)
+    returnPane = ''
+  } else hide()
+}
 const access = (k: MediaKind) =>
   state[k] === 'paused'
     ? 'Paused'
@@ -294,16 +436,21 @@ async function preflight(proceed: () => void) {
   const screen = pane.value
   await devices.permissionsReady()
   if (request !== pendingCheck || active.value || pane.value !== screen || closing.value) return
-  if (
-    !secure ||
-    (['video', 'audio'] as const).some(
-      (k) => !enabled(k) && (devices.grants[k] === 'Blocked' || state[k] === 'unavailable'),
-    )
-  ) {
+  if (permissionIssue.value) {
     pendingAction = proceed
+    returnPane = screen
     show('Before you connect')
   } else proceed()
 }
+// A failed capture and a denied permission are different states. A busy mic
+// should not make a user change browser settings when access is already allowed.
+const permissionIssue = computed(
+  () =>
+    !secure || (['video', 'audio'] as const).some((k) => !enabled(k) && devices.grants[k] === 'Blocked'),
+)
+watch(permissionIssue, (blocked) => {
+  if (!blocked && pane.value === 'Before you connect' && !closing.value) restorePreflight()
+})
 function continueCall() {
   const run = pendingAction
   pendingAction = undefined
@@ -327,6 +474,9 @@ function start() {
 }
 async function loadInvite() {
   if (!location.hash.startsWith('#ripple=') && !/^#[\w-]{22}$/.test(location.hash)) return
+  if (rejoin.value) hide(true)
+  if (ringing.value) dial.cancel()
+  pendingCheck++
   const hash = location.hash
   const op = ++operation
   incoming.value = undefined
@@ -359,6 +509,7 @@ async function join(data: Invitation) {
   if (active.value) return
   const op = ++operation
   try {
+    myWord.value ||= word.value
     const task = call.join(data, config())
     if (data.type === 'offer') show('Send your reply')
     else hide()
@@ -370,6 +521,9 @@ async function join(data: Invitation) {
     if (!answering.value) hide()
   } catch {
     if (op !== operation) return
+    phoneName.value = ''
+    phoneSession = false
+    refreshLine()
     show('Join a call')
     error.value = 'Could not join. Check your network or request a fresh invitation.'
   }
@@ -391,7 +545,7 @@ async function copy() {
   const request = ++shareRequest
   error.value = ''
   try {
-    await navigator.clipboard.writeText(output.value)
+    await navigator.clipboard.writeText(shareLink.value || output.value)
     if (op !== operation || request !== shareRequest) return
     copied.value = true
     clearTimeout(copyTimer)
@@ -409,7 +563,7 @@ async function share() {
   const request = ++shareRequest
   error.value = ''
   try {
-    await navigator.share({ text: output.value })
+    await navigator.share(shareLink.value ? { url: shareLink.value } : { text: output.value })
   } catch (e) {
     if (op === operation && request === shareRequest && (e as Error).name !== 'AbortError')
       error.value = 'Use Copy instead.'
@@ -429,12 +583,20 @@ function choose() {
 function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   pendingCheck++
   operation++
+  previewBeforeRing = undefined
   hide(true)
+  const reload = leaveEvent?.type === 'pagehide' && !('persisted' in leaveEvent && leaveEvent.persisted)
+  if (reload && active.value && hadPeers)
+    rememberCall({ room: call.rejoinRoom(), phone: phoneSession, ice: settings.ice })
+  else rememberCall(null)
+  phoneSession = false
+  hadPeers = false
   dial.stop()
   recording.stop()
   if (leaveEvent?.type === 'pagehide') recording.discard()
   muted.clear()
-  call.leave()
+  call.leave(!!reload)
+  myWord.value = phoneName.value = destination.value = ''
   devices.close()
   warning.value = ''
   response.value = ''
@@ -442,7 +604,7 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   incoming.value = undefined
   settings.user = ''
   settings.secret = ''
-  if (leaveEvent?.type !== 'pagehide')
+  if (leaveEvent?.type !== 'pagehide' && !settings.signal)
     void nextTick(() => {
       document.querySelector<HTMLInputElement>('.field input')?.focus({ preventScroll: true })
     })
@@ -450,6 +612,7 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
 }
 function visibility() {
   hidden.value = document.hidden
+  if (!document.hidden) dial.wake()
   call.update()
 }
 function dismissOutside(e: MouseEvent) {
@@ -457,6 +620,60 @@ function dismissOutside(e: MouseEvent) {
   const b = dialog.value.getBoundingClientRect()
   if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) hide()
 }
+let hadPeers = false
+watch(
+  count,
+  (number) => {
+    if (number > 1) hadPeers = true
+    if (number > 2) phoneSession = false
+  },
+  { flush: 'sync' },
+)
+watch([active, incoming, rejoin, () => settings.signal], refreshLine)
+let previewBeforeRing: { audio: boolean; video: boolean } | undefined
+// A camera change can leave the phone view while the word call is still connecting.
+watch([count, active, ringing], ([total], _, cleanup) => {
+  if (!phoneSession || !active.value || total > 1 || ringing.value) return
+  const timer = window.setTimeout(() => {
+    if (active.value && phoneSession && count.value === 1) {
+      end()
+      warning.value = 'The other person could not connect. Try dialing again.'
+    }
+  }, 45000)
+  cleanup(() => clearTimeout(timer))
+})
+watch(ringing, (value) => {
+  if (value) {
+    previewBeforeRing = { audio: enabled('audio'), video: enabled('video') }
+    if (dialog.value?.open) hide()
+  } else if (!active.value && previewBeforeRing) {
+    if (pane.value === 'Audio devices') hide()
+    for (const kind of ['audio', 'video'] as const) {
+      if (!previewBeforeRing[kind] && enabled(kind)) void devices.toggle(kind)
+    }
+    previewBeforeRing = undefined
+  }
+})
+watch(
+  [() => people.value.length, () => people.value.some((p) => p.video === 'on'), () => state.video],
+  () => {
+    if (
+      active.value &&
+      phoneName.value &&
+      (people.value.length > 1 || people.value.some((p) => p.video === 'on') || state.video === 'on')
+    )
+      phoneName.value = ''
+  },
+)
+watch(
+  () => people.value[0]?.name,
+  (n) => {
+    if (phoneName.value === 'Rejoining' && n && n !== 'Guest') phoneName.value = n
+  },
+)
+call.onHangup(() => {
+  if (phoneSession && people.value.length === 0) end()
+})
 watch(count, (number, last) => {
   if (number > last && assisted.value && pane.value === 'Invite someone') hide()
 })
@@ -471,24 +688,43 @@ function chooseLayout(view: 'Grid' | 'Speaker') {
   select(view)
   hide()
 }
+function leavePage(event: PageTransitionEvent) {
+  running = false
+  end(event)
+}
+function returned(event: PageTransitionEvent) {
+  if (event.persisted) {
+    running = true
+    refreshLine()
+  }
+}
 onMounted(() => {
-  void loadInvite()
+  running = true
+  rejoin.value = takeCall()
+  if (rejoin.value) show(rejoin.value.room ? 'Rejoin call?' : 'Call interrupted')
+  else if (location.hash) void loadInvite().finally(refreshLine)
+  else refreshLine()
   window.addEventListener('hashchange', loadInvite)
-  window.addEventListener('pagehide', end)
+  window.addEventListener('pagehide', leavePage)
+  window.addEventListener('pageshow', returned)
+  window.addEventListener('online', dial.wake)
   document.addEventListener('visibilitychange', visibility)
 })
 onUnmounted(() => {
   window.removeEventListener('hashchange', loadInvite)
-  window.removeEventListener('pagehide', end)
+  window.removeEventListener('pagehide', leavePage)
+  window.removeEventListener('pageshow', returned)
+  window.removeEventListener('online', dial.wake)
   document.removeEventListener('visibilitychange', visibility)
+  running = false
   end()
   clearTimeout(copyTimer)
-  clearTimeout(closeTimer)
+  clearTimeout(wordTimer)
 })
 </script>
 <template>
-  <div class="shell" @click.capture="remember" :class="{ calling: active }">
-    <header>
+  <div class="shell" @click.capture="remember" :class="{ calling: active, telephone: phoneMode }">
+    <header :inert="phoneMode">
       <div class="wordmark"><img src="/ripple.svg" width="44" height="44" alt="" />Ripple</div>
       <div class="tools">
         <Transition name="pop" @before-leave="freezeControl">
@@ -562,13 +798,17 @@ onUnmounted(() => {
         Save recording
       </button></transition
     >
-    <main>
+    <main :inert="phoneMode">
       <h1 v-if="active" class="sr">Ripple video call</h1>
       <div class="stage" :class="{ black: darkTile }">
         <div ref="board" class="board" :style="grid.style">
           <Tile
             local
             @retry="devices.retryCamera"
+            :swapping="switching"
+            @swapped="devices.finishSwitch"
+            :lens="enabled('video') ? cameraLabel : undefined"
+            :liquid="effect === 'Aura'"
             :fill="fill"
             @aspect="aspect('self', $event)"
             :cell="grid.slots.get('self')"
@@ -588,6 +828,8 @@ onUnmounted(() => {
               :key="person.id"
               :user="person"
               :member="person.id"
+              :sink="speakerId"
+              @route-error="wrongOutput"
               :shade="person.shade"
               :black="darkTile"
               :cell="grid.slots.get(person.id)"
@@ -626,12 +868,15 @@ onUnmounted(() => {
             ><button
               type="button"
               v-if="canFlip && enabled('video')"
-              class="round"
-              aria-label="Flip camera"
-              title="Switch camera"
+              class="round flip-button"
+              :aria-label="'Switch camera to ' + flipLabel"
+              :title="'Switch camera to ' + flipLabel"
+              :disabled="switching"
               @click="devices.flip"
             >
-              <Icon :icon="SwitchCamera" /><span class="desktop-label">Flip</span>
+              <Icon :icon="SwitchCamera" /><span class="flip-label" :key="flipLabel">{{
+                flipLabel
+              }}</span>
             </button></Transition
           >
           <button
@@ -676,53 +921,82 @@ onUnmounted(() => {
       </div>
       <Transition name="pop" @before-leave="freezeControl">
         <section v-if="!active" class="setup">
-          <h1>{{ incoming ? 'Join a call' : 'New video call' }}</h1>
-          <p>
-            {{
-              incoming
-                ? incoming.type === 'room'
-                  ? 'This invite uses the signaling service at ' + signalingHost + '.'
-                  : 'Join and send a reply to the person who invited you.'
-                : 'Invite your team with a private link.'
-            }}
-          </p>
-          <form @submit.prevent="preflight(start)">
-            <label class="field"
-              ><Icon :icon="UserRound" /><input
-                v-model="name"
-                aria-label="Your name"
-                placeholder="Your name"
-                autocomplete="off"
-                maxlength="32"
-            /></label>
-            <button type="submit" class="pill primary" :disabled="!supportedCall">
-              <Icon :icon="Video" /><span class="changed" :key="incoming ? 'join' : 'start'">{{
-                incoming ? 'Join call' : 'Start call'
-              }}</span>
+          <template v-if="settings.signal && !incoming">
+            <h1 class="word-title">Your word</h1>
+            <button
+              type="button"
+              class="your-word"
+              :disabled="!word"
+              :aria-label="word ? 'Copy your word' : 'Connecting'"
+              @click="copyWord"
+            >
+              <i :class="{ ready: !!word }"></i>
+              <span :key="word">{{ word || 'Connecting' }}</span>
+              <Icon :icon="wordCopied ? Check : Copy" />
             </button>
-          </form>
-          <button type="button" v-if="!incoming" class="pill secondary" @click="show('Join a call')">
-            <Icon :icon="Link2" /><span>Join with a link</span>
-          </button>
-          <button type="button" v-else class="pill secondary" @click="cancelInvite">Cancel</button>
-          <div
-            class="dial-holder"
-            :class="{ available: settings.signal && !incoming }"
-            :inert="!settings.signal || !!incoming"
-          >
-            <div>
-              <Transition name="pop"
-                ><button
-                  v-if="settings.signal && !incoming"
-                  type="button"
-                  class="pill dial-open"
-                  @click="preflight(() => show('Dial'))"
+            <form class="dial-form" @submit.prevent="preflight(ring)">
+              <label class="field"
+                ><Icon :icon="Phone" /><input
+                  aria-label="Their word"
+                  placeholder="Their word"
+                  v-model="destination"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  inputmode="text"
+                  enterkeyhint="go"
+                  maxlength="10"
+                  spellcheck="false"
+              /></label>
+              <div class="word-actions">
+                <button
+                  type="submit"
+                  class="pill primary"
+                  :disabled="!supportedCall || line !== 'ready' || !destination.trim()"
                 >
-                  <Icon :icon="Phone" /><span>Dial or receive a call</span>
-                </button></Transition
-              >
-            </div>
-          </div>
+                  <Icon :icon="Phone" /><span>Dial</span>
+                </button>
+                <button type="button" class="pill secondary" @click="prepareLink">
+                  <Icon :icon="Share2" /><span>Share link</span>
+                </button>
+              </div>
+            </form>
+            <Transition name="pop"
+              ><p class="dial-feedback" role="status" v-if="dialMessage">
+                {{ dialMessage }}
+              </p></Transition
+            >
+          </template>
+          <template v-else>
+            <h1>{{ incoming ? 'You’re invited' : 'Direct call' }}</h1>
+            <p>
+              {{
+                incoming
+                  ? incoming.type === 'room'
+                    ? 'Enter with your current camera and mic settings.'
+                    : 'Join and send a reply to the person who invited you.'
+                  : 'Exchange connection details without a server.'
+              }}
+            </p>
+            <form @submit.prevent="preflight(start)">
+              <label class="field" v-if="!settings.signal"
+                ><Icon :icon="UserRound" /><input
+                  v-model="name"
+                  aria-label="Your name"
+                  placeholder="Your name"
+                  autocomplete="off"
+                  maxlength="32"
+              /></label>
+              <button type="submit" class="pill primary" :disabled="!supportedCall">
+                <Icon :icon="Video" /><span class="changed" :key="incoming ? 'join' : 'start'">{{
+                  incoming ? 'Enter' : 'Create invite'
+                }}</span>
+              </button>
+            </form>
+            <button type="button" v-if="!incoming" class="pill secondary" @click="show('Join a call')">
+              <Icon :icon="Link2" /><span>Use invite</span>
+            </button>
+            <button type="button" v-else class="pill secondary" @click="cancelInvite">Cancel</button>
+          </template>
           <button
             type="button"
             class="preflight"
@@ -752,7 +1026,31 @@ onUnmounted(() => {
         </div>
       </Transition>
     </main>
+    <Transition name="phone">
+      <PhoneScreen
+        v-if="phoneMode"
+        :stage="phoneState"
+        :peer="phoneName || peer"
+        :audio="enabled('audio')"
+        :video="enabled('video')"
+        :lens="cameraLabel"
+        :flip="canFlip ? flipLabel : ''"
+        :switching="switching"
+        :warning="warning || notice"
+        :recording="recordingLive"
+        @answer="answerPhone"
+        @end="stopRing"
+        @audio="toggle('audio')"
+        @video="toggle('video')"
+        @options="optionsMenu"
+        @route="audioMenu"
+        @flip="devices.flip"
+        @invite="openInvite"
+        @chat="show('Chat')"
+      />
+    </Transition>
     <dialog
+      aria-modal="true"
       ref="dialog"
       :class="{ closing }"
       :aria-labelledby="pane ? 'sheet-title' : undefined"
@@ -768,6 +1066,9 @@ onUnmounted(() => {
       <Transition name="swap" @before-leave="lockLeaving">
         <div v-if="pane" :key="pane" class="sheet">
           <template v-if="pane === 'Call options'">
+            <button type="button" class="row" @click="audioMenu">
+              Audio devices <Icon :icon="Volume2" />
+            </button>
             <button type="button" class="row" @click="show('Call quality')">
               Call quality <Icon :icon="ChevronRight" />
             </button>
@@ -858,59 +1159,94 @@ onUnmounted(() => {
             >
           </template>
           <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
-          <template v-else-if="pane === 'Dial'">
-            <Transition name="pop" mode="out-in">
-              <div class="stack dial" :key="line">
-                <template v-if="line === 'idle'">
-                  <p>Call someone who has Ripple open. No phone number needed.</p>
-                  <form @submit.prevent="dial.start(digits, name)" class="stack">
-                    <input
-                      aria-label="Ripple number"
-                      placeholder="000 000 000"
-                      inputmode="numeric"
-                      maxlength="11"
-                      autocomplete="off"
-                      v-model="digits"
-                    />
-                    <button type="submit" class="pill primary" :disabled="!digits.trim()">
-                      <Icon :icon="Phone" />Call
-                    </button>
-                  </form>
-                  <button type="button" class="pill secondary" @click="dial.start()">
-                    <Icon :icon="PhoneIncoming" />Receive calls
-                  </button>
-                </template>
-                <template v-else-if="line === 'listening'">
-                  <p>Share your temporary Ripple number privately. Keep this screen open.</p>
-                  <strong class="number">{{ lineNumber }}</strong>
-                  <p>Available for five minutes or one call.</p>
-                  <button type="button" class="pill secondary" @click="dial.stop()">
-                    Stop receiving
-                  </button>
-                </template>
-                <template v-else-if="line === 'incoming'">
-                  <div class="dial-tone"><Icon :icon="PhoneIncoming" /></div>
-                  <h3>{{ caller }} is calling</h3>
-                  <p>Caller names are unverified. Only answer people you trust.</p>
-                  <button type="button" class="pill primary" @click="dial.accept()">Answer</button>
-                  <button type="button" class="pill decline" @click="dial.decline()">Decline</button>
-                </template>
-                <template v-else
-                  ><div class="dial-tone"><Icon :icon="Phone" /></div>
-                  <h3>
-                    {{
-                      line === 'ringing' ? 'Ringing' : line === 'answering' ? 'Answering' : 'Connecting'
-                    }}
-                  </h3>
-                  <button type="button" class="pill secondary" @click="dial.stop()">
-                    Cancel
-                  </button></template
-                >
-              </div>
-            </Transition>
-            <Transition name="pop"
-              ><p v-if="dialMessage" :key="dialMessage" role="status">{{ dialMessage }}</p></Transition
+          <template v-else-if="pane === 'Share link'">
+            <p>Anyone with this private link can enter. Share it, then enter when you’re ready.</p>
+            <textarea
+              class="compact"
+              aria-label="Share code"
+              readonly
+              :value="shareLink"
+              @focus="($event.target as HTMLTextAreaElement).select()"
+            ></textarea>
+            <div class="word-actions">
+              <button type="button" class="pill secondary" @click="copy">
+                <Icon :icon="copied ? Check : Copy" /><span>{{ copied ? 'Copied' : 'Copy link' }}</span>
+              </button>
+              <button type="button" v-if="canShare" class="pill secondary" @click="share">
+                <Icon :icon="Share" /><span>Share</span>
+              </button>
+            </div>
+            <button type="button" class="pill primary" @click="enterLink">
+              <Icon :icon="Video" /><span>Enter</span>
+            </button>
+          </template>
+          <template v-else-if="pane === 'Rejoin call?' || pane === 'Call interrupted'">
+            <p v-if="rejoin?.room">
+              You refreshed during a call. Rejoin the same room with your camera and microphone off.
+            </p>
+            <p v-else>
+              A direct connection ends on refresh. Ask someone in the call for a fresh invitation.
+            </p>
+            <p v-if="rejoin?.ice">
+              Your network credentials were cleared. If needed, set them again before rejoining.
+            </p>
+            <button v-if="rejoin?.room" type="button" class="pill primary" @click="resumeCall">
+              Rejoin
+            </button>
+            <button v-else type="button" class="pill primary" @click="show('Join a call')">
+              Use new invite
+            </button>
+            <button v-if="rejoin?.ice" type="button" class="row" @click="show('Settings')">
+              Connection settings <Icon :icon="ChevronRight" />
+            </button>
+            <button type="button" class="pill secondary" @click="hide()">Cancel</button>
+          </template>
+          <template v-else-if="pane === 'Audio devices'">
+            <h3>Microphone</h3>
+            <div class="rows">
+              <button type="button" :aria-pressed="!micId" @click="devices.selectMic('')">
+                System default
+              </button>
+              <button
+                type="button"
+                v-for="(device, index) in audioInputs"
+                :key="device.deviceId"
+                :aria-pressed="micId === device.deviceId"
+                @click="devices.selectMic(device.deviceId)"
+              >
+                {{ device.label || 'Microphone ' + (index + 1) }}
+              </button>
+            </div>
+            <p v-if="!enabled('audio')">
+              Your microphone is muted. Unmute to allow access and show available inputs.
+            </p>
+            <button type="button" class="row" @click="toggle('audio')">
+              {{ enabled('audio') ? 'Mute microphone' : 'Unmute microphone'
+              }}<Icon :icon="enabled('audio') ? Mic : MicOff" />
+            </button>
+            <h3>Speaker</h3>
+            <div
+              v-if="supportsOutput && (audioOutputs.length || audioDevices?.selectAudioOutput)"
+              class="rows"
             >
+              <button type="button" :aria-pressed="!speakerId" @click="speakerId = ''">
+                System default
+              </button>
+              <button
+                type="button"
+                v-for="(device, index) in audioOutputs"
+                :key="device.deviceId"
+                :aria-pressed="speakerId === device.deviceId"
+                @click="speakerId = device.deviceId"
+              >
+                {{ device.label || 'Speaker ' + (index + 1) }}
+              </button>
+              <button v-if="audioDevices?.selectAudioOutput" type="button" @click="selectOutput">
+                Choose audio output
+              </button>
+            </div>
+            <p v-else>Use your device’s audio controls to switch between the speaker and headphones.</p>
+            <button type="button" class="pill primary" @click="hide()">Done</button>
           </template>
           <template v-else-if="pane === 'Call layout' || pane === 'Call size'">
             <template v-if="pane === 'Call layout'">
@@ -978,6 +1314,17 @@ onUnmounted(() => {
             />
           </template>
           <template v-else-if="pane === 'Settings'">
+            <label v-if="settings.signal && !active" class="stack"
+              >Display name<input
+                v-model="name"
+                maxlength="32"
+                aria-label="Your name"
+                :placeholder="word || 'Optional'"
+                autocomplete="off"
+            /></label>
+            <button type="button" class="row" @click="audioMenu">
+              Audio devices <Icon :icon="Volume2" />
+            </button>
             <button type="button" class="row" @click="show('Call quality')">
               Call quality <Icon :icon="ChevronRight" />
             </button>

@@ -18,7 +18,7 @@ test('direct three-way mesh, late device switches, release and independent peers
     b = await user(peers, 'Lake'),
     c = await user(peers, 'Snow')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await button(a, 'Invite someone').click()
@@ -88,14 +88,14 @@ test('optional signaling connects without an extra ICE restart and survives sock
   await button(a, 'Settings').click()
   await a.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(a, 'Done').click()
-  await button(a, 'Start call').click()
+  await button(a, 'Share link').click()
   const link = await code(a)
-  await button(a, 'Close').click()
+  await button(a, 'Enter').click()
   const b = await user(peers, 'Lake', link)
-  await button(b, 'Join call').click()
+  await button(b, 'Enter').click()
   await connected(a, 1)
   const c = await user(peers, 'Snow', link)
-  await button(c, 'Join call').click()
+  await button(c, 'Enter').click()
   for (const p of [a, b, c]) {
     await connected(p, 2)
     expect(await p.evaluate(() => window.offers.includes(true))).toBe(false)
@@ -131,7 +131,7 @@ test('permissions, settings, malformed links, keyboard focus and reduced motion'
   await expect(p.getByRole('alert')).toBeVisible()
   await p.getByRole('switch', { name: 'STUN or TURN' }).click()
   await button(p, 'Done').click()
-  await button(p, 'Join with a link').click()
+  await button(p, 'Use invite').click()
   await p.getByLabel('Invite link').fill('bad code')
   await button(p, 'Join call').click()
   await expect(p.getByRole('alert')).toBeVisible()
@@ -211,7 +211,7 @@ test('keyboard-only rings, spring state changes and a small embedded layout', as
   )
   const embedded = p.frameLocator('iframe')
   await expect(embedded.getByLabel('Your name')).toBeVisible()
-  await expect(embedded.getByRole('button', { name: 'Start call' })).toBeVisible()
+  await expect(embedded.getByRole('button', { name: 'Create invite' })).toBeVisible()
   expect(await embedded.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(
     true,
   )
@@ -220,10 +220,10 @@ test('unreachable direct routes time out and allow a fresh invitation', async ({
   const a = await user(browser, 'Sky'),
     b = await user(browser, 'Lake')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     const link = await code(a)
     await b.clock.install()
-    await button(b, 'Join with a link').click()
+    await button(b, 'Use invite').click()
     await b.getByLabel('Invite link').fill(link)
     await button(b, 'Join call').click()
     await code(b)
@@ -264,7 +264,7 @@ test('reverse browser pairing can answer with an already discovered ICE path', a
   const a = await user(callers, 'Lake'),
     b = await user(browser, 'Sky')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await connected(b, 1)
@@ -286,9 +286,9 @@ test('team joins with a shared link, changes layout and keeps video elements mou
     await button(host, 'Settings').click()
     await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
     await button(host, 'Done').click()
-    await button(host, 'Start call').click()
+    await button(host, 'Share link').click()
     const link = await code(host)
-    await button(host, 'Close').click()
+    await button(host, 'Enter').click()
     const initial = await host.locator('.local video').elementHandle()
     const others = await Promise.all(
       ['One', 'Two', 'Three', 'Four'].map((name) => user(visitors, name, link)),
@@ -314,7 +314,7 @@ test('team joins with a shared link, changes layout and keeps video elements mou
       }
     })
     await button(host, 'Camera').click()
-    await Promise.all(others.map((p) => button(p, 'Join call').click()))
+    await Promise.all(others.map((p) => button(p, 'Enter').click()))
     await expect.poll(() => host.locator('.tile:not(.local) .pin').count()).toBe(4)
     await host.evaluate(() => window.dispatchEvent(new Event('grant-camera')))
     await expect(host.locator('body')).toHaveAttribute('data-width', '640')
@@ -447,7 +447,7 @@ test('direct team introductions work through different inviters and survive depa
     for (const name of ['One', 'Two', 'Three', 'Four']) {
       const inviter = team[team.length - 1]
       const newcomer = await user(visitors, name)
-      await button(inviter, team.length === 1 ? 'Start call' : 'Invite someone').click()
+      await button(inviter, team.length === 1 ? 'Create invite' : 'Invite someone').click()
       await direct(inviter, newcomer)
       team.push(newcomer)
       await Promise.all(team.map((p) => connected(p, team.length - 1)))

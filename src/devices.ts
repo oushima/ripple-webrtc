@@ -1,4 +1,4 @@
-import { reactive, ref, shallowRef, onMounted, onUnmounted } from 'vue'
+import { reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
 import { cameraBudget, defaultQuality } from './quality'
 import { processVideo, type Effect } from './effects'
 import type { DeviceState, MediaKind } from './call'
@@ -10,6 +10,12 @@ export function useDevices(
   notify: (message: string) => void,
   quality = defaultQuality(),
 ) {
+  const switching = ref(false)
+  const cameraLabel = ref('Camera'),
+    flipLabel = ref('Switch')
+  const sources = shallowRef<MediaDeviceInfo[]>([]),
+    micId = ref(''),
+    speakerId = ref('')
   const state = reactive<Record<MediaKind, DeviceState>>({ audio: 'off', video: 'off' })
   const grants = reactive<Record<MediaKind, string>>({ audio: 'Unknown', video: 'Unknown' })
   const preview = shallowRef<MediaStream>()
@@ -82,7 +88,46 @@ export function useDevices(
   let filtered: MediaStreamTrack | undefined
   let pipeline: ReturnType<typeof processVideo> | undefined
   let photo: File | undefined
-  let cameras: string[] = []
+  let cameras: MediaDeviceInfo[] = []
+  let listing = 0
+  let nextCamera: MediaDeviceInfo | undefined
+  let direction: 'user' | 'environment' | undefined
+  function lens(label: string) {
+    if (/\b(front|facetime|selfie|voorzijde|frontal)\b/i.test(label)) return 'user'
+    if (/\b(back|rear|environment|achterzijde|trasera)\b/i.test(label)) return 'environment'
+  }
+  function describeCamera(track: MediaStreamTrack) {
+    const settings = track.getSettings()
+    const index = cameras.findIndex((d) => d.deviceId === settings.deviceId)
+    const actual = settings.facingMode
+    direction =
+      actual === 'user' || actual === 'environment'
+        ? actual
+        : (lens(track.label || '') ?? lens(cameras[index]?.label || ''))
+    if (direction) facing.value = direction
+    cameraLabel.value =
+      direction === 'user'
+        ? 'Front'
+        : direction === 'environment'
+          ? 'Back'
+          : index >= 0
+            ? 'Camera ' + (index + 1)
+            : 'Camera'
+    const opposite = direction === 'user' ? 'environment' : 'user'
+    const different = cameras.find((c) => c.deviceId !== settings.deviceId && lens(c.label) === opposite)
+    nextCamera = different ?? cameras[(index + 1) % cameras.length]
+    flipLabel.value =
+      different || (direction && mobile() && (!nextCamera?.label || !lens(nextCamera.label)))
+        ? opposite === 'user'
+          ? 'Front'
+          : 'Back'
+        : nextCamera
+          ? 'Cam ' + (cameras.indexOf(nextCamera) + 1)
+          : 'Switch'
+  }
+  const mobile = () =>
+    /iPhone|iPad|Android|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1
+
   const version = { audio: 0, video: 0 }
   const watchers: PermissionStatus[] = []
   let disposed = false
@@ -108,21 +153,28 @@ export function useDevices(
     filtered = undefined
     processing.value = false
   }
-  function stop(kind: MediaKind, next: DeviceState = 'off') {
+  function stop(kind: MediaKind, next: DeviceState = 'off', replacing = false) {
     version[kind]++
     if (kind === 'video') {
+      listing++
       adjusting?.stop()
       adjusting = undefined
       clearFilter()
       outgoing?.stop()
       outgoing = undefined
-      canFlip.value = false
+      if (!replacing) {
+        canFlip.value = false
+        switching.value = false
+        cameraLabel.value = 'Camera'
+      }
     }
     const t = raw[kind]
     delete raw[kind]
     t?.stop()
-    state[kind] = next
-    publish(kind)
+    if (!replacing) {
+      state[kind] = next
+      publish(kind)
+    }
   }
   function applyEffect(next: Effect, file?: File) {
     if (file) photo = file
@@ -167,8 +219,18 @@ export function useDevices(
     if (next === 'Aura') pipeline.setShade(shade)
     void pipeline.set(next, blur.value, photo)
   }
-  async function toggle(kind: MediaKind, deviceId?: string) {
-    if (raw[kind] || state[kind] === 'starting') {
+  async function toggle(
+    kind: MediaKind,
+    deviceId?: string,
+    swap = false,
+    opposite?: 'user' | 'environment',
+  ) {
+    if (
+      !swap &&
+      (raw[kind] ||
+        ['starting', 'on', 'paused'].includes(state[kind]) ||
+        (kind === 'video' && switching.value))
+    ) {
       stop(kind)
       return
     }
@@ -177,15 +239,39 @@ export function useDevices(
       return
     }
     const id = ++version[kind]
-    state[kind] = 'starting'
-    changed(kind)
+    if (!swap) {
+      state[kind] = 'starting'
+      changed(kind)
+    }
     const requested = budget
     const micRequest = audioVersion
     const video: MediaTrackConstraints = constraints()
-    if (deviceId) video.deviceId = { exact: deviceId }
-    const audio = audioSettings()
+    if (deviceId) {
+      video.deviceId = { exact: deviceId }
+      delete video.facingMode
+    }
+    if (opposite) {
+      delete video.deviceId
+      video.facingMode = { exact: opposite }
+    }
+    const audio: MediaTrackConstraints = audioSettings()
+    if (micId.value) audio.deviceId = { exact: micId.value }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio } : { video })
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio } : { video })
+      } catch (e) {
+        if (
+          !opposite ||
+          !deviceId ||
+          id !== version.video ||
+          !['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
+        )
+          throw e
+        delete video.facingMode
+        video.deviceId = { exact: deviceId }
+        stream = await navigator.mediaDevices.getUserMedia({ video })
+      }
       if (id !== version[kind]) {
         stream.getTracks().forEach((t) => t.stop())
         return
@@ -223,11 +309,11 @@ export function useDevices(
         if (raw[kind] === t) publish(kind)
       }
       if (kind === 'video') {
-        const actual = t.getSettings().facingMode
-        if (actual === 'user' || actual === 'environment') facing.value = actual
+        describeCamera(t)
         void listCameras()
         applyEffect(effect.value)
       } else {
+        void listCameras()
         if (micRequest !== audioVersion) retuneAudio()
         publish(kind)
       }
@@ -247,35 +333,58 @@ export function useDevices(
     }
   }
   async function listCameras() {
-    const source = raw.video
-    if (!source) return
+    const source = raw.video,
+      serial = ++listing
     try {
       const list = await navigator.mediaDevices.enumerateDevices()
-      if (source !== raw.video) return
+      if (serial !== listing || disposed) return
+      sources.value = list.filter((d) => d.kind !== 'videoinput' && d.deviceId)
+      if (!source || source !== raw.video) return
       cameras = Array.from(
-        new Set(
-          list
-            .filter((d) => d.kind === 'videoinput')
-            .map((d) => d.deviceId)
-            .filter(Boolean),
-        ),
+        new Map(
+          list.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d) => [d.deviceId, d]),
+        ).values(),
       )
+      describeCamera(source)
       canFlip.value = cameras.length > 1
     } catch {
-      if (source === raw.video) canFlip.value = false
+      if (source && source === raw.video && serial === listing && !switching.value) canFlip.value = false
     }
   }
   async function retryCamera() {
-    const current = raw.video?.getSettings().deviceId
+    if (!raw.video || switching.value) return
+    const current = raw.video.getSettings().deviceId
     stop('video')
-    await toggle('video', current && cameras.includes(current) ? current : undefined)
+    await toggle('video', cameras.some((d) => d.deviceId === current) ? current : undefined)
   }
+  // KEEP: hold the last displayed frame and reserve the switch button's slot
+  // until the new lens supplies pixels. The three-lens test delays that grant.
   async function flip() {
-    const current = raw.video?.getSettings().deviceId
-    if (!raw.video || !canFlip.value) return
-    const next = cameras[(cameras.indexOf(current ?? '') + 1) % cameras.length]
-    stop('video')
-    await toggle('video', next)
+    if (!raw.video || !canFlip.value || switching.value) return
+    const opposite = direction && mobile() ? (direction === 'user' ? 'environment' : 'user') : undefined
+    const id = nextCamera?.deviceId
+    switching.value = true
+    const generation = version.video
+    // Allow the tile to keep its last displayed frame before releasing the lens.
+    await nextTick()
+    if (generation !== version.video || !switching.value) return
+    stop('video', 'off', true)
+    await toggle('video', id, true, opposite)
+  }
+  function selectMic(device: string) {
+    micId.value = device
+    if (raw.audio || state.audio === 'starting') {
+      stop('audio')
+      void toggle('audio')
+    }
+  }
+  function finishSwitch() {
+    if (switching.value && !raw.video) {
+      stop('video', 'unavailable')
+      notify('Camera switch timed out. Tap Start video to try again.')
+      return
+    }
+    switching.value = false
   }
   async function observe(kind: MediaKind) {
     try {
@@ -286,7 +395,7 @@ export function useDevices(
         grants[kind] =
           status.state === 'denied' ? 'Blocked' : status.state === 'granted' ? 'Allowed' : 'Ask'
         if (status.state === 'denied') {
-          const used = !!raw[kind] || state[kind] === 'starting'
+          const used = !!raw[kind] || ['starting', 'on', 'paused'].includes(state[kind])
           stop(kind, 'blocked')
           if (used) notify('Access to the ' + permissions[kind] + ' was removed.')
         } else if (state[kind] === 'blocked') {
@@ -304,6 +413,11 @@ export function useDevices(
     for (const kind of kinds) stop(kind)
     effect.value = 'Original'
     touch.Polish = touch.Lighting = touch.Warmth = 0
+    micId.value = speakerId.value = ''
+    facing.value = 'user'
+    direction = nextCamera = undefined
+    cameras = []
+    sources.value = []
     photo = undefined
   }
   let checks = Promise.resolve()
@@ -335,6 +449,15 @@ export function useDevices(
   })
   return {
     state,
+    canFlipLabel: flipLabel,
+    cameraLabel,
+    switching,
+    finishSwitch,
+    listAudio: listCameras,
+    selectMic,
+    sources,
+    micId,
+    speakerId,
     permissionsReady: () => checks,
     grants,
     setShade,

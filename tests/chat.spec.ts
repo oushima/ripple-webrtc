@@ -34,7 +34,7 @@ test('chat sends literal text, an animated sticker and chunked GIF then clears o
   const a = await user(browser, 'River'),
     b = await user(await guests(browser), 'Moon')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(b, 1)
     await a.setViewportSize({ width: 390, height: 844 })
@@ -70,7 +70,7 @@ test('chat sends literal text, an animated sticker and chunked GIF then clears o
     await expect.poll(() => sticker.evaluate((el) => el.getAnimations().length)).toBe(0)
     await button(b, 'Close').click()
     await button(b, 'End call').click()
-    await button(b, 'Start call').click()
+    await button(b, 'Create invite').click()
     await button(b, 'Close').click()
     await button(b, 'Chat').click()
     await expect(b.locator('.message')).toHaveCount(0)
@@ -85,7 +85,7 @@ test('muting a participant is local and can be reversed independently', async ({
   const a = await user(browser, 'River'),
     b = await user(await guests(browser), 'Moon')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await button(b, 'Microphone').click()
@@ -139,7 +139,7 @@ test('a reconnecting participant keeps the draft and incoming names cannot imper
 test('chat, sticker tray and call changes animate on entry and exit', async ({ browser }) => {
   const page = await user(browser, 'Host')
   try {
-    await button(page, 'Start call').click()
+    await button(page, 'Create invite').click()
     await page.getByLabel('Share code').waitFor()
     await button(page, 'Close').click()
     await button(page, 'Chat').click()

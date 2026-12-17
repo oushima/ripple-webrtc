@@ -80,7 +80,7 @@ async function stats(page) {
   return summarizeStats(new Map(entries))
 }
 async function release(page) {
-  await page.getByRole('button', { name: 'Start call' }).waitFor()
+  await page.getByRole('button', { name: 'Create invite' }).waitFor()
   const result = await page.evaluate(remainingMedia)
   assert.deepEqual(result, { liveTracks: 0, openPeers: 0, attached: 0 })
   return result
@@ -169,9 +169,9 @@ try {
   if (relayOnly) await Promise.all([a, b].map(configureRelay))
   for (let i = 0; i < cycles; i++) {
     const start = performance.now()
-    await click(a, 'Start call')
+    await click(a, 'Create invite')
     const invite = await a.getByLabel('Share code').inputValue()
-    await click(b, 'Join with a link')
+    await click(b, 'Use invite')
     await b.getByLabel('Invite link').fill(invite)
     await click(b, 'Join call')
     const reply = await b.getByLabel('Share code').inputValue()

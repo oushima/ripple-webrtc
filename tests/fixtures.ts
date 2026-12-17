@@ -6,6 +6,7 @@ declare global {
     sources: MediaStreamTrack[]
     offers: boolean[]
     sockets: WebSocket[]
+    lines: WebSocket[]
     joinIds: string[]
     channels: RTCDataChannel[]
   }
@@ -36,15 +37,17 @@ export const test = base.extend<{ checkBrowser: void }>({
   ],
 })
 async function setup(p: Page) {
-  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('pageerror', (e) => errors.push(e.message + ' ' + (e.stack ?? '')))
   p.on('console', (e) => {
-    if (['warning', 'error'].includes(e.type())) errors.push(e.text())
+    if (['warning', 'error'].includes(e.type()))
+      errors.push(e.text() + ' ' + JSON.stringify(e.location()))
   })
   await p.addInitScript(() => {
     window.pcs = []
     window.sources = []
     window.offers = []
     window.sockets = []
+    window.lines = []
     window.joinIds = []
     window.channels = []
     const pc = window.RTCPeerConnection
@@ -75,13 +78,16 @@ async function setup(p: Page) {
       send(data: Parameters<WebSocket['send']>[0]) {
         if (typeof data === 'string') {
           const msg = JSON.parse(data)
-          if (msg.type === 'join') window.joinIds.push(msg.id)
+          if (msg.type === 'join') {
+            window.joinIds.push(msg.id)
+            window.sockets.push(this)
+          }
+          if (msg.type === 'listen') window.lines.push(this)
         }
         super.send(data)
       }
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
-        window.sockets.push(this)
       }
     }
     const play = HTMLMediaElement.prototype.play
@@ -168,7 +174,7 @@ async function code(p: Page) {
 }
 async function direct(a: Page, b: Page) {
   const link = await code(a)
-  await button(b, 'Join with a link').click()
+  await button(b, 'Use invite').click()
   await b.getByLabel('Invite link').fill(link)
   await button(b, 'Join call').click()
   const reply = await code(b)

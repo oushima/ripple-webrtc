@@ -232,7 +232,7 @@ figcaption,
 .shell {
   max-width: 1536px;
   min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100svh;
   margin: auto;
   display: flex;
   flex-direction: column;
@@ -699,7 +699,7 @@ textarea[readonly] {
 }
 .calling .stage {
   aspect-ratio: auto;
-  height: calc(100dvh - 146px);
+  height: calc(100svh - 146px);
   min-height: 360px;
   padding-bottom: 84px;
 }
@@ -718,7 +718,7 @@ textarea[readonly] {
   row-gap: 12px;
 }
 .calling .stage:has(+ .banner) {
-  height: calc(100dvh - 260px);
+  height: calc(100svh - 260px);
 }
 .calling .setup {
   position: absolute;
@@ -731,6 +731,8 @@ dialog {
   color: var(--ink);
   padding: 0;
   width: min(440px, calc(100% - 32px));
+  overflow: auto;
+  overscroll-behavior: contain;
   border-radius: 30px;
   border: 0;
   box-shadow: var(--shadow);
@@ -749,10 +751,51 @@ dialog::backdrop {
   -webkit-backdrop-filter: blur(8px);
   animation: fade var(--short);
 }
-dialog.closing,
-dialog.closing::backdrop {
-  animation: depart var(--short) both;
+dialog.closing {
+  pointer-events: none;
+  animation: sheet-dismiss 300ms cubic-bezier(0.36, 0.03, 0.69, 0.36) both;
 }
+dialog.closing::backdrop {
+  animation: veil-dismiss 295ms ease-out both;
+}
+@keyframes veil-dismiss {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-dismiss {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  20% {
+    opacity: 0.98;
+    transform: translateY(-3px) scale(1.004);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(25px) scale(0.93);
+  }
+}
+html.has-modal {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.has-modal body {
+  position: fixed;
+  top: var(--scroll-y);
+  left: var(--scroll-x);
+  width: var(--locked-width);
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+dialog::backdrop {
+  touch-action: none;
+}
+
 .sheet-head {
   padding: 20px 24px 12px;
   position: sticky;
@@ -1107,7 +1150,7 @@ input[type='range'] {
   .stage {
     min-height: 212px;
     aspect-ratio: 1.43;
-    max-height: 36dvh;
+    max-height: 36svh;
   }
   .setup {
     max-width: 420px;
@@ -1161,7 +1204,7 @@ input[type='range'] {
   }
   .calling .stage {
     max-height: none;
-    height: calc(100dvh - 118px - env(safe-area-inset-bottom));
+    height: calc(100svh - 118px - env(safe-area-inset-bottom));
     gap: 8px;
     padding-bottom: 72px;
   }
@@ -1181,15 +1224,11 @@ input[type='range'] {
 }
 @media (max-width: 560px) {
   dialog {
-    width: 100%;
-    max-width: 100%;
-    margin: auto auto 0;
-    border-radius: 26px 26px 0 0;
-    max-height: 92dvh;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  dialog[open] {
-    transform-origin: bottom;
+    width: calc(100% - 24px);
+    max-width: 440px;
+    margin: auto;
+    border-radius: 28px;
+    max-height: min(86dvh, 100svh - 36px);
   }
   .sheet {
     padding: 6px 20px 24px;
@@ -1205,7 +1244,7 @@ input[type='range'] {
   }
   .stage {
     min-height: 174px;
-    max-height: 30dvh;
+    max-height: 30svh;
   }
   .avatar {
     width: 64px;
@@ -1233,13 +1272,13 @@ input[type='range'] {
     padding-block: 10px;
   }
   .stage {
-    height: 70dvh;
+    height: 70svh;
     aspect-ratio: auto;
     max-height: none;
     min-height: 218px;
   }
   .calling .stage {
-    height: calc(100dvh - 88px);
+    height: calc(100svh - 88px);
     min-height: 220px;
     padding-bottom: 56px;
   }
@@ -1440,7 +1479,7 @@ button.tag {
     max-width: none;
   }
   .calling .stage:has(+ .banner) {
-    height: calc(100dvh - 240px - env(safe-area-inset-bottom));
+    height: calc(100svh - 240px - env(safe-area-inset-bottom));
   }
 }
 @media (max-width: 420px) {
@@ -1560,7 +1599,7 @@ button.tag {
     padding-block: 6px 0;
   }
   .calling .stage {
-    height: calc(100dvh - 68px - env(safe-area-inset-bottom));
+    height: calc(100svh - 68px - env(safe-area-inset-bottom));
     min-height: 160px;
     padding-bottom: 54px;
   }
@@ -1578,76 +1617,167 @@ button.tag {
     scroll-behavior: auto !important;
   }
 }
-.dial-holder {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transform: scale(0.94);
-  transition:
-    grid-template-rows 350ms var(--out),
-    opacity var(--short),
-    transform var(--move);
+.setup .word-title {
+  font-size: 16px;
+  letter-spacing: 0;
+  color: var(--muted);
+  font-weight: 550;
 }
-.dial-holder > div {
-  overflow: hidden;
-  min-height: 0;
+.your-word,
+.your-word:disabled {
+  display: inline-flex;
+  max-width: 100%;
+  font-weight: 720;
+  letter-spacing: -0.045em;
+  gap: 12px;
+  color: var(--ink);
+  font-size: clamp(30px, 8.5vw, 39px);
+  min-height: 54px;
+  background: none;
+  margin: 1px auto 21px;
 }
-.dial-holder.available {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transform: none;
+.your-word > span {
+  user-select: text;
+  animation: arrive var(--move);
 }
-.dial-holder.available > div {
-  overflow: clip;
-  overflow-clip-margin: 6px;
-}
-.dial-open {
-  margin-top: 8px;
-  color: var(--action);
-  background: var(--surface);
-  box-shadow: var(--shadow-soft);
-}
-.dial {
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.dial input,
-.number {
-  text-align: center;
-  font-size: 26px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-}
-.number {
-  font-size: clamp(22px, 6.8vw, 32px);
-  font-weight: 650;
-}
-.dial-tone {
-  width: 72px;
-  height: 72px;
-  display: grid;
-  place-items: center;
+.your-word > i {
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  margin: 12px auto;
+  background: var(--muted);
+  transition: background var(--short);
+}
+.your-word > i.ready {
+  background: var(--green);
+  box-shadow: 0 0 0 5px var(--accent);
+}
+.your-word .icon {
+  width: 18px;
+  height: 18px;
   color: var(--action);
-  background: var(--accent);
-  animation: ring 1.75s var(--spring) infinite;
 }
-.dial-tone .icon {
-  width: 30px;
-  height: 30px;
+.word-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 44%), 1fr));
+  gap: 10px;
 }
-@keyframes ring {
-  0%,
-  100% {
-    transform: rotate(0);
+.word-actions .pill {
+  margin: 0;
+  padding: 10px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 16px;
+}
+.word-actions .icon {
+  width: 18px;
+  height: 18px;
+}
+.dial-form .word-actions {
+  margin-top: 12px;
+}
+.dial-form .primary:disabled {
+  background: var(--green);
+  opacity: 0.68;
+  color: var(--on-green);
+  text-shadow: var(--letter-lift);
+}
+.setup .dial-feedback {
+  margin: 10px auto;
+  font-size: 14px;
+}
+.dial-form input {
+  text-transform: lowercase;
+}
+.dial-form input::placeholder {
+  text-transform: none;
+}
+@media (min-height: 741px) and (max-width: 780px) {
+  .setup .your-word {
+    margin-bottom: 15px;
   }
-  35% {
-    transform: rotate(12deg) scale(1.12);
-    box-shadow: 0 0 0 10px var(--accent);
+}
+@media (max-height: 740px) {
+  .your-word,
+  .your-word:disabled {
+    font-size: 29px;
+    min-height: 42px;
+    margin-bottom: 8px;
   }
-  60% {
-    transform: rotate(-8deg);
+  .setup .word-title {
+    font-size: 14px;
+  }
+}
+@media (max-width: 365px) {
+  .word-actions .pill {
+    font-size: 14px;
+  }
+  .word-actions .icon {
+    width: 16px;
+  }
+  .your-word {
+    font-size: 28px;
+  }
+}
+/* The camera preview stays aligned during mobile browser chrome changes. */
+@media (max-width: 780px) {
+  .shell:not(.calling) .stage {
+    aspect-ratio: 16/9;
+    min-height: 0;
+    max-height: none;
+    align-self: center;
+  }
+}
+.live.liquid video,
+.live.liquid .ios-preview,
+.live.liquid .held {
+  background: transparent;
+}
+.held {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 210ms ease-out;
+}
+.held.mirror {
+  transform: scaleX(-1);
+}
+.held.fill {
+  object-fit: cover;
+}
+.held.show {
+  opacity: 1;
+  transition: none;
+}
+.flip-button:disabled {
+  opacity: 0.9;
+  pointer-events: none;
+}
+.flip-label {
+  animation: arrive var(--move);
+}
+@media (max-width: 780px) {
+  .controls .flip-button {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.05;
+    font-size: 10px;
+    font-weight: 650;
+  }
+  .controls .flip-button .icon {
+    width: 19px;
+    height: 19px;
+  }
+}
+@media (min-width: 781px) {
+  .controls .flip-button {
+    min-width: 100px;
   }
 }
 .decline {
@@ -1826,7 +1956,7 @@ textarea.compact {
   grid-template-columns: repeat(auto-fit, minmax(45px, 1fr));
   gap: 4px;
   border-radius: 19px;
-  max-height: min(30dvh, 230px);
+  max-height: min(30svh, 230px);
   overflow-y: auto;
   overscroll-behavior: contain;
   transform-origin: bottom left;
@@ -1965,7 +2095,7 @@ textarea.compact {
 }
 @media (max-height: 520px) {
   .conversation {
-    height: 30dvh;
+    height: 30svh;
   }
   .chat:has(.sticker-tray) .conversation {
     display: none;
@@ -2014,4 +2144,357 @@ header .round.recording {
 .rows button span {
   overflow-wrap: anywhere;
   min-width: 0;
+}
+
+/* The phone view reuses the call's media elements. Its background is the same
+   procedural field as the preview, shaded for white labels and controls. */
+.telephone {
+  padding: 0;
+  height: 100svh;
+  min-height: 0;
+  overflow: hidden;
+}
+.telephone > header,
+.telephone .setup,
+.telephone .controls,
+.telephone .banner {
+  visibility: hidden;
+  pointer-events: none;
+}
+.telephone main {
+  position: fixed;
+  inset: 0;
+  max-width: none;
+  display: block;
+  padding: 0;
+  pointer-events: none;
+  z-index: 11;
+}
+.telephone .stage,
+.telephone .board {
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  min-height: 0;
+  max-height: none;
+  display: block;
+  position: relative;
+  overflow: hidden;
+}
+.telephone .tile {
+  visibility: hidden;
+  position: absolute;
+  inset: 0;
+}
+.telephone .local.live {
+  visibility: visible;
+  inset: 23% 10% auto;
+  margin: auto;
+  height: 30%;
+  width: min(74%, 400px);
+  box-shadow: 0 12px 45px #061e3340;
+  border-radius: 28px;
+  animation: arrive var(--move);
+}
+.telephone .local.live .tag,
+.telephone .local.live .pin {
+  display: none;
+}
+.phone-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  color: #fff;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  text-align: center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(env(safe-area-inset-top), 8svh) max(20px, env(safe-area-inset-left))
+    max(4svh, env(safe-area-inset-bottom));
+  --circle: clamp(62px, min(20.8vw, 10svh), 88px);
+}
+.phone-wash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #09634a;
+  pointer-events: none;
+}
+.phone-wash .aura {
+  filter: saturate(1.35);
+}
+.phone-wash .grain {
+  opacity: 0.52;
+}
+.phone-wash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(154deg, #003327b8, #00614155 48%, #003d28ba), linear-gradient(#001e1b4a, #0145276b);
+}
+.phone-screen h1 {
+  font-size: clamp(32px, 8.4vw, 48px);
+  font-weight: 620;
+  letter-spacing: -0.036em;
+  line-height: 1.13;
+}
+.phone-screen .identity {
+  position: relative;
+  text-shadow: 0 1px 9px #07372354;
+}
+.phone-state {
+  font-size: clamp(17px, 4.7vw, 22px);
+  font-weight: 520;
+  opacity: 0.82;
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.phone-camera {
+  display: block;
+  font-size: 15px;
+  margin-top: 8px;
+  opacity: 0.94;
+}
+.phone-state,
+.phone-camera,
+.phone-warning {
+  animation: arrive var(--move);
+}
+.phone-screen .phone-warning {
+  color: #fff;
+  font-size: 14px;
+  max-width: 320px;
+  background: #01281e61;
+  border-radius: 20px;
+  margin-top: 10px;
+  padding: 8px 14px;
+}
+.phone-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 3.8svh, 34px);
+  width: min(100%, 372px);
+  align-items: center;
+  position: relative;
+  margin: 20px 0 0;
+}
+.phone-buttons.swap-leave-active {
+  top: auto;
+  bottom: 5svh;
+}
+.phone-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  row-gap: clamp(16px, 3.6svh, 32px);
+}
+.phone-actions button {
+  flex-direction: column;
+  gap: 8px;
+  color: #fff;
+  font-weight: 480;
+  font-size: 15px;
+  line-height: 1.2;
+}
+.phone-screen button {
+  color: white;
+  touch-action: manipulation;
+}
+.phone-actions button i,
+.phone-flip,
+.answer-slider,
+.phone-chat,
+.decline-phone {
+  background: linear-gradient(155deg, #ffffff33, #ffffff16);
+  box-shadow:
+    inset 0 0 0 1px #ffffff38,
+    inset 1px 1px 1px #ffffff35,
+    0 6px 20px #002d2010;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.phone-actions button i {
+  border-radius: 50%;
+  width: var(--circle);
+  height: var(--circle);
+  display: grid;
+  place-items: center;
+  transition:
+    background-color var(--short),
+    color var(--short),
+    transform var(--move);
+}
+.phone-actions button:active i {
+  transform: scale(0.91);
+}
+.phone-actions button[aria-pressed='true'] i {
+  background-color: white;
+  color: #0b422e;
+}
+.phone-actions button.reject i,
+.decline-phone {
+  background-color: #e42a37;
+}
+.phone-actions .icon {
+  width: calc(var(--circle) * 0.43);
+  height: calc(var(--circle) * 0.43);
+}
+.phone-flip,
+.phone-chat,
+.decline-phone {
+  border-radius: 99px;
+  min-height: 46px;
+  padding: 10px 24px;
+  font-size: 16px;
+}
+.phone-flip {
+  position: absolute;
+  bottom: calc(100% + 15px);
+  animation: arrive var(--move);
+}
+.answer-slider {
+  position: relative;
+  border-radius: 48px;
+  height: 76px;
+  width: min(100%, 342px);
+  font-size: 19px;
+  font-weight: 460;
+  user-select: none;
+  isolation: isolate;
+}
+.phone-screen .answer-slider {
+  touch-action: none;
+}
+.answer-slider i {
+  background: white;
+  border-radius: 50%;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 8px;
+  color: #14bd58;
+  z-index: 1;
+  box-shadow: 0 2px 6px #00261d30;
+  transition: transform var(--move);
+}
+.answer-slider .icon {
+  width: 28px;
+  height: 28px;
+  animation: phone-ring 1.65s var(--spring) infinite;
+}
+.answer-slider > span {
+  padding-left: 42px;
+  transition: opacity var(--short);
+}
+.answer-slider.dragging > :is(i, span) {
+  transition: none;
+}
+.phone-enter-active {
+  animation: phone-arrive 510ms var(--spring);
+}
+.phone-leave-active {
+  pointer-events: none;
+  animation: phone-depart 0.26s var(--out) both;
+}
+@keyframes phone-arrive {
+  from {
+    transform: translateY(12%) scale(0.97);
+    opacity: 0;
+  }
+}
+@keyframes phone-depart {
+  to {
+    transform: translateY(9%) scale(0.985);
+    opacity: 0;
+  }
+}
+@keyframes phone-ring {
+  0%,
+  62%,
+  100% {
+    transform: none;
+  }
+  72% {
+    transform: rotate(-18deg);
+  }
+  80% {
+    transform: rotate(15deg);
+  }
+  90% {
+    transform: rotate(-10deg);
+  }
+}
+@media (min-width: 660px) and (min-height: 521px) {
+  .phone-screen {
+    padding-top: 10svh;
+    padding-bottom: 7svh;
+  }
+  .phone-screen .phone-buttons {
+    width: 390px;
+  }
+}
+@media (max-height: 600px) {
+  .phone-screen {
+    padding-top: 4svh;
+    --circle: 60px;
+  }
+  .phone-buttons {
+    gap: 12px;
+  }
+  .phone-actions button {
+    font-size: 13px;
+  }
+  .answer-slider {
+    height: 66px;
+  }
+  .telephone .local.live {
+    top: 22%;
+    height: 24%;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .phone-screen {
+    padding: 10px 5%;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    --circle: clamp(50px, 16svh, 70px);
+  }
+  .phone-screen .identity {
+    width: 42%;
+  }
+  .phone-screen.with-camera .identity {
+    align-self: flex-start;
+  }
+  .phone-screen h1 {
+    font-size: clamp(22px, 4vw, 34px);
+  }
+  .phone-screen .phone-buttons {
+    width: 54%;
+    margin: 0;
+  }
+  .phone-screen .phone-actions {
+    gap: 12px 0;
+  }
+  .phone-screen .answer-slider {
+    font-size: 16px;
+  }
+  .telephone .local.live {
+    inset: 36% auto auto 6%;
+    width: 36%;
+    height: 56%;
+  }
+  .phone-screen .phone-flip {
+    bottom: auto;
+    top: calc(100% + 4px);
+    min-height: 34px;
+    padding: 4px 14px;
+  }
 }

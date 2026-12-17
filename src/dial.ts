@@ -1,152 +1,175 @@
 import { ref } from 'vue'
 import { token, validId } from './invites'
 
-// A temporary number is a rendezvous in the signaling service. The actual
-// room ID is unrelated and only sent to the selected caller after consent.
-export function useDial(join: (room: string) => void) {
-  const state = ref<'idle' | 'connecting' | 'listening' | 'ringing' | 'incoming' | 'answering'>('idle')
-  const number = ref(''),
-    caller = ref(''),
+const wordPattern = /^[a-z]{4,10}$/
+export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+
+// A line socket has no media. Only the server can pair two reserved words.
+export function useDial(join: (room: string, peer: string, word: string) => void) {
+  const state = ref<'offline' | 'connecting' | 'ready' | 'ringing' | 'incoming' | 'answering'>('offline')
+  const word = ref(''),
+    peer = ref(''),
     message = ref('')
   let socket: WebSocket | undefined,
-    other = '',
-    room = '',
-    timer = 0,
-    epoch = 0
-  function stop(text = '') {
-    epoch++
+    wanted = false,
+    request = '',
+    retry = 0,
+    timer = 0
+  function clear(next: typeof state.value, reason = '') {
     clearTimeout(timer)
-    socket?.close()
+    state.value = next
+    peer.value = request = ''
+    message.value = reason
+  }
+  function disconnect() {
+    clearTimeout(timer)
+    const prev = socket
     socket = undefined
-    room = other = number.value = caller.value = ''
-    message.value = text
-    state.value = 'idle'
+    word.value = ''
+    prev?.close()
   }
-  function limit(ms: number, text: string) {
-    clearTimeout(timer)
-    timer = window.setTimeout(() => stop(text), ms)
+  function stop() {
+    wanted = false
+    disconnect()
+    clear('offline')
   }
-  function send(type: string) {
-    if (!socket || socket.readyState !== WebSocket.OPEN) return false
+  function lost() {
+    disconnect()
+    clear('offline', 'Reconnecting')
+    if (wanted) timer = window.setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(4, retry++)))
+  }
+  function send(type: string, to?: string) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      lost()
+      return false
+    }
     try {
-      socket.send(JSON.stringify({ to: other, signal: { type, room, name: caller.value } }))
+      socket.send(JSON.stringify({ type, id: request, word: to }))
       return true
     } catch {
-      stop('Connection interrupted. Try again.')
+      lost()
       return false
     }
   }
-  function accept() {
-    if (state.value !== 'incoming') return
-    room = token()
-    if (send('accept')) {
-      state.value = 'answering'
-      limit(10000, 'The caller disconnected.')
-    }
+  function cancel() {
+    if (!request) return
+    if (send(state.value === 'incoming' ? 'decline' : 'cancel')) clear('ready')
   }
-  function decline() {
-    if (state.value === 'incoming') send('decline')
-    stop()
+  function timeout() {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      cancel()
+      message.value = 'No answer.'
+    }, 47000)
   }
-  function enter() {
-    const value = room
-    stop()
-    join(value)
-  }
-  async function start(target = '', name = '') {
-    stop()
-    const id = token(),
-      op = epoch
-    const outgoing = Boolean(target)
-    const digits = outgoing
-      ? target.replace(/[ -]/g, '')
-      : String((crypto.getRandomValues(new Uint32Array(1))[0] % 900000000) + 100000000)
-    if (!/^[1-9][0-9]{8}$/.test(digits)) {
-      stop('Enter a nine-digit Ripple number.')
-      return
-    }
-    if (!crypto.subtle) {
-      stop('Open Ripple over HTTPS or localhost to dial.')
-      return
-    }
+  function connect() {
+    if (!wanted || socket) return
     state.value = 'connecting'
-    limit(15000, 'The call service did not respond.')
+    clearTimeout(timer)
     try {
-      const hash = await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode('ripple-line-' + digits),
-      )
-      if (epoch !== op) return
-      const line = Array.from(new Uint8Array(hash, 0, 16), (n) => n.toString(16).padStart(2, '0')).join(
-        '',
-      )
-      const url = new URL('/signal', import.meta.env.RIPPLE_SIGNAL_ORIGIN || location.href)
+      const url = new URL('/signal', service || location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       const ws = new WebSocket(url)
       socket = ws
+      timer = window.setTimeout(lost, 17000)
       ws.onopen = () => {
-        if (epoch === op) ws.send(JSON.stringify({ type: 'join', id, room: line }))
+        if (socket === ws) ws.send(JSON.stringify({ type: 'listen' }))
       }
       ws.onclose = () => {
-        if (epoch === op) stop('Connection closed. Try again.')
+        if (socket === ws) lost()
       }
       ws.onmessage = (e) => {
-        if (epoch !== op || typeof e.data !== 'string' || e.data.length > 2048) return
+        if (ws !== socket || typeof e.data !== 'string' || e.data.length > 1024) return
         let m
         try {
           m = JSON.parse(e.data)
         } catch {
           return
         }
-        if (m?.type === 'peers' && state.value === 'connecting') {
-          if (m.ids !== undefined && !Array.isArray(m.ids)) {
-            stop('Invalid call response.')
+        if (!m || typeof m.type !== 'string') return
+        if (
+          m.type === 'ready' &&
+          state.value === 'connecting' &&
+          typeof m.word === 'string' &&
+          wordPattern.test(m.word)
+        ) {
+          retry = 0
+          word.value = m.word
+          clear('ready')
+          return
+        }
+        if (!validId(m.id)) return
+        if (m.type === 'incoming' && typeof m.word === 'string' && wordPattern.test(m.word)) {
+          if (state.value !== 'ready') {
+            ws.send(JSON.stringify({ type: 'decline', id: m.id }))
             return
           }
-          if (!outgoing) {
-            if (m.ids?.length) {
-              stop('Number unavailable. Try again.')
-              return
-            }
-            state.value = 'listening'
-            number.value = digits.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')
-            limit(300000, 'Number expired. Tap Receive calls for a new one.')
-          } else if (m.ids?.length === 1 && validId(m.ids[0])) {
-            other = m.ids[0]
-            state.value = 'ringing'
-            caller.value = name.trim().slice(0, 32) || 'Guest'
-            if (send('ring')) limit(30000, 'No answer.')
-          } else stop('This number is unavailable or busy.')
-          return
-        }
-        if (m?.type === 'left' && other && m.id === other) {
-          stop('The other person disconnected.')
-          return
-        }
-        if (m?.type !== 'signal' || !validId(m.id) || !m.signal) return
-        const type = m.signal.type
-        if (
-          !outgoing &&
-          state.value === 'listening' &&
-          type === 'ring' &&
-          typeof m.signal.name === 'string'
-        ) {
-          other = m.id
-          caller.value = m.signal.name.slice(0, 32).trim() || 'Guest'
+          request = m.id
+          peer.value = m.word
+          message.value = ''
           state.value = 'incoming'
-          limit(30000, 'Missed call.')
-        } else if (other === m.id) {
-          if (state.value === 'ringing' && type === 'decline') stop('Call declined.')
-          if (state.value === 'ringing' && type === 'accept' && validId(m.signal.room)) {
-            room = m.signal.room
-            if (send('confirm')) enter()
-          }
-          if (state.value === 'answering' && type === 'confirm' && m.signal.room === room) enter()
+          timeout()
+          return
         }
+        if (m.type === 'answered' && m.id !== request) {
+          lost()
+          return
+        }
+        if (request !== m.id) return
+        if (
+          m.type === 'answered' &&
+          validId(m.room) &&
+          m.word === peer.value &&
+          ['ringing', 'answering'].includes(state.value)
+        ) {
+          const recipient = peer.value,
+            mine = word.value
+          stop()
+          join(m.room, recipient, mine)
+          return
+        }
+        const feedback: Record<string, string> = {
+          declined: 'Call declined.',
+          cancelled: 'Call cancelled.',
+          expired: 'No answer.',
+          unavailable: 'That word is offline or busy.',
+          slow: 'Wait a few seconds before dialing again.',
+        }
+        if (Object.hasOwn(feedback, m.type)) clear('ready', feedback[m.type])
       }
     } catch {
-      if (epoch === op) stop('Cannot connect to the call service.')
+      lost()
     }
   }
-  return { state, number, caller, message, start, accept, decline, stop }
+  function listen() {
+    wanted = true
+    if (!socket) connect()
+  }
+  function start(input: string) {
+    if (state.value !== 'ready') return
+    const target = input.trim().toLowerCase()
+    if (!wordPattern.test(target)) {
+      message.value = 'Enter the word from the other person’s screen.'
+      return
+    }
+    if (target === word.value) {
+      message.value = 'That’s your word. Enter someone else’s.'
+      return
+    }
+    request = token()
+    peer.value = target
+    message.value = ''
+    if (send('dial', target)) {
+      state.value = 'ringing'
+      timeout()
+    }
+  }
+  function accept() {
+    if (state.value === 'incoming' && send('accept')) state.value = 'answering'
+  }
+  function wake() {
+    if (wanted && socket?.readyState === WebSocket.CLOSED) lost()
+    if (wanted && !socket) connect()
+  }
+  return { state, word, peer, message, start, accept, cancel, listen, stop, wake }
 }

@@ -25,13 +25,7 @@ try {
   }
   await page.goto(server.resolvedUrls.local[0])
   await save('home')
-  for (const name of [
-    'Call size',
-    'Join with a link',
-    'Help and permissions',
-    'Background',
-    'Settings',
-  ]) {
+  for (const name of ['Call size', 'Use invite', 'Help and permissions', 'Background', 'Settings']) {
     await click(name)
     if (name === 'Settings') await page.getByRole('switch', { name: 'STUN or TURN' }).click()
     await save(name.replaceAll(' ', '-'))
@@ -48,7 +42,7 @@ try {
   await click('Settings')
   await page.getByRole('switch', { name: 'STUN or TURN' }).click()
   await click('Done')
-  await click('Start call')
+  await click('Create invite')
   await page.getByLabel('Share code').waitFor()
   await save('invite')
   await click('Close')
@@ -70,7 +64,7 @@ try {
   await click('Settings')
   await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await click('Done')
-  await click('Dial or receive a call')
+  await page.getByLabel('Their word').waitFor()
   await save('dial')
   const result = await vnu.vnu.check(['--format', 'text', ...files])
   console.log(result || 'Nu HTML Checker passed for ' + files.length + ' documents.')

@@ -1,6 +1,6 @@
 # Ripple
 
-Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service for short invitations. Without a configured service, Ripple defaults to direct exchange.
+Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service to reserve a word and set up short invitations. Without a configured service, Ripple defaults to direct exchange.
 
 ## Run locally
 
@@ -15,10 +15,19 @@ Open the local address in the terminal. Use `npm run dev:lan` for layout checks 
 
 ## Make a call
 
-1. Enter an optional name. Check the camera and microphone labels under the controls. Ripple checks available permissions without requesting a stream. Tap the labels for browser instructions or try a device in the preview. If access is blocked, review it before connecting or continue with unavailable devices off.
-2. On the hosted demo, select **Start call** and privately share the link. Open it and select **Join call** to join. The link encodes a random 128-bit room identifier in a 22-character URL fragment. Anyone with the link can join. No reply code is needed.
-3. To ring another Ripple user, choose **Dial or receive a call**. One person selects **Receive calls** and shares the temporary nine-digit number. The other enters it and taps **Call**. The first person can answer or decline. Keep the receiver open. Numbers expire after five minutes or one call. Caller names are unverified. This feature does not use a phone network or place background calls.
-4. For direct mode, turn off **Self-hosted signaling** in Settings. The invited person uses the one-time link and sends the reply back to the caller. Paste it into **Their reply** and select **Connect**. Tabs in the same browser storage partition can exchange the reply automatically. Choose **Invite someone** for a fresh invitation per additional participant.
+The hosted page registers a temporary word when it opens. The server reserves each word for one connected page at a time. Tap your word to copy it. No device is opened when you arrive. Permissions and capture status are checked separately, so a busy microphone does not produce a request to change permissions.
+
+- **Dial**. Enter the other person's word and tap Dial or press Enter. They see the incoming call over the animated mint background. They can preview the camera, mute or choose audio before accepting. Slide the handset, tap Answer or use the keyboard to answer. No call media is sent until the invitation is accepted. A pending ring expires after 45 seconds. Returning to the page while it is still ringing restores the controls. Closing a tab, losing its connection or the OS suspending the site can interrupt ringing. Use Decline on screen. Hardware buttons and system call notifications are controlled by the operating system.
+- **Share link**. Share or copy the generated link and select Enter. Anyone with that link can enter the room. Opening it needs no typing or reply code. Invite more participants from inside the call. The link encodes a random 128-bit room identifier in a 22-character URL fragment. Keep it private.
+- **Direct exchange**. On a standalone build, or with Self-hosted signaling off, choose Create invite and send the code privately. The other person can open it or choose Use invite. They send a reply back to the caller. Paste it into Their reply and select Connect. Tabs in the same browser storage partition can exchange the reply automatically.
+
+Words are temporary routing labels, not verified identities or secret room keys. A fresh visit or a new connection can change your word. Answer only expected calls. The service keeps word reservations, recent releases and pending rings in memory. An open page counts as an active connection for hosting.
+
+### Refreshing a call
+
+After a same-tab reload during a connected shared or dialed call, choose **Rejoin** to return with a fresh connection. Camera and microphone start off. Re-enter custom ICE credentials if needed. No chat, recordings, device preferences or caller names are restored. Direct calls need a fresh invitation after refresh.
+
+The reload prompt uses a one-use, five-minute hint in session storage. It includes the shared room token when applicable. It is scoped to the page and configured service, but other scripts on the same origin can access session storage. Explicit hangup clears it. A browser that disables storage or discards a page without a pagehide event can prevent recovery.
 
 Direct invitations contain connection details and can include network addresses. Use a private, trusted channel. Long links can be truncated by messaging apps. Paste the complete link as plain text if necessary. A link starting with a loopback address works only on that device. Other devices can paste the invitation into their own copy of Ripple.
 
@@ -101,7 +110,7 @@ The development checkout should have no public push remote. Install Gitleaks 8.3
 
 - For an existing reviewed snapshot, inspect the files and `public.sha256`. Compare its SHA-256 digest independently, then run `npm run protect -- REVIEWED_SHA256` to install the local staged-file check and raw-push block. The approval digest lives in Git metadata.
 - For a change, stage the intended files. Run `node scripts/release.mjs manifest` to print the proposed hashes. Review the actual staged diff and file list before replacing `public.sha256`. Stage the manifest and commit locally. Review and approve the new digest explicitly. A changed binary or previously unsupported file type needs a code review of the allowlist as well.
-- Run `npm run release:check` to assemble and verify the approved commit locally without a network push. The optional Actions workflow verifies the content manifest before building. The Fly deployment sends only the six named signaling build and configuration files.
+- Run `npm run release:check` to assemble and verify the approved commit locally without a network push. The optional Actions workflow verifies the content manifest before building. The Fly deployment sends only the seven named signaling build and configuration files.
 - Hooks only protect the checkout where they were installed. Administrators can bypass them, edit files on GitHub or use another client. Secret scanners cannot recognize all private text. Review every approved byte before it leaves the machine. Revoke any exposed credential immediately. Deleting a file in a later commit does not erase its history.
 
 ## Embed

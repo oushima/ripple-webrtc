@@ -50,7 +50,7 @@ test('polish softens detail, lighting and warmth change transmitted pixels witho
         return stream
       }
     })
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await button(a, 'Camera').click()

@@ -629,8 +629,10 @@ export function useCall(
             video: msg.video,
             hidden: msg.hidden === true,
           })
-        } else if (msg?.kind === 'bye') drop(link.person.id)
-        else if (!assisted.value && msg?.kind === 'meet' && Array.isArray(msg.ids)) {
+        } else if (msg?.kind === 'bye') {
+          drop(link.person.id)
+          if (msg.reload === false) hangup?.()
+        } else if (!assisted.value && msg?.kind === 'meet' && Array.isArray(msg.ids)) {
           for (const id of msg.ids) meet(id, link.person.id)
         } else if (msg?.kind === 'route' && msg.to !== link.person.id && isSignal(msg.signal)) {
           const target = links.get(msg.to)
@@ -825,7 +827,8 @@ export function useCall(
       }
     update()
   }
-  function leave() {
+  let hangup: (() => void) | undefined
+  function leave(reload = false) {
     generation++
     active.value = false
     online.value = false
@@ -841,7 +844,7 @@ export function useCall(
     localBus?.close()
     localBus = undefined
     for (const [id, link] of links) {
-      send(link, { kind: 'bye' })
+      send(link, { kind: 'bye', reload })
       drop(id)
     }
     messages.clear()
@@ -963,6 +966,9 @@ export function useCall(
     people,
     messages,
     recordEvent,
+    onHangup: (handler: () => void) => {
+      hangup = handler
+    },
     onRecording: (handler: NonNullable<typeof receiveRecording>) => {
       receiveRecording = handler
     },
@@ -976,6 +982,7 @@ export function useCall(
     output,
     answering,
     begin,
+    rejoinRoom: () => (assisted.value ? room : ''),
     invite,
     accept,
     join,

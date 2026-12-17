@@ -71,7 +71,7 @@ test('blocked access is surfaced before connecting, with a device-free alternati
   )
   await page.goto('/')
   await expect(page.locator('.preflight')).toContainText('Camera · Blocked')
-  await button(page, 'Start call').click()
+  await button(page, 'Create invite').click()
   await expect(page.getByRole('heading', { name: 'Before you connect' })).toBeVisible()
   expect(
     await page.evaluate(() => [window.sources.length, window.pcs.length, window.sockets.length]),
@@ -111,7 +111,7 @@ test('bad links never disappear into the device warning', async ({ page }) => {
     }),
   )
   await page.goto('/')
-  await button(page, 'Join with a link').click()
+  await button(page, 'Use invite').click()
   await page.getByLabel('Invite link').fill('bad link')
   await button(page, 'Join call').click()
   await expect(page.getByRole('alert')).toContainText('complete invitation')
@@ -132,7 +132,7 @@ test('a late permission check blocks a premature connection without asking for m
     }),
   )
   await page.goto('/')
-  await button(page, 'Start call').click()
+  await button(page, 'Create invite').click()
   await page.evaluate(() => window.dispatchEvent(new Event('grant-check')))
   await expect(page.getByRole('heading', { name: 'Before you connect' })).toBeVisible()
   expect(

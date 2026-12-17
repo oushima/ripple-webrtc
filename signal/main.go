@@ -22,6 +22,7 @@ type hub struct {
 	origin string
 	sync.Mutex
 	rooms map[string]map[string]*client
+	lines directory
 }
 
 type client struct {
@@ -31,6 +32,8 @@ type client struct {
 }
 
 type event struct {
+	Word   string          `json:"word,omitempty"`
+	Room   string          `json:"room,omitempty"`
 	Type   string          `json:"type"`
 	ID     string          `json:"id,omitempty"`
 	IDs    []string        `json:"ids,omitempty"`
@@ -89,44 +92,9 @@ func (h *hub) leave(c *client) {
 	}
 }
 
-func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	if len(r.Header.Values("Origin")) != 1 || origin == "" || origin == "null" || r.URL.RawQuery != "" || (h.origin != "" && origin != h.origin) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
-		return
-	}
-	var opts websocket.AcceptOptions
-	if h.origin != "" {
-		opts.OriginPatterns = []string{strings.TrimPrefix(h.origin, "https://")}
-	}
-	conn, err := websocket.Accept(w, r, &opts)
-	if err != nil {
-		return
-	}
-	defer conn.CloseNow()
-	// KEEP: a join belongs inside the encrypted socket, away from access logs.
-	// TestTeamRooms and the cross-origin browser test guard the URL and handshake.
-	conn.SetReadLimit(512)
-	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
-	kind, data, err := conn.Read(handshake)
-	done()
-	var hello struct{ Type, ID, Room string }
-	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil || hello.Type != "join" || !valid.MatchString(hello.ID) || !valid.MatchString(hello.Room) {
-		conn.Close(websocket.StatusPolicyViolation, "Invalid join")
-		return
-	}
-	id, room := hello.ID, hello.Room
-	conn.SetReadLimit(65536)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	c := &client{id, room, make(chan []byte, 128), cancel}
-	if status := h.join(c); status != 0 {
-		conn.Close(status, "Cannot join room")
-		return
-	}
-	defer h.leave(c)
+func startWriter(ctx context.Context, c *client, conn *websocket.Conn) {
 	go func() {
-		defer cancel()
+		defer c.cancel()
 		tick := time.NewTicker(20 * time.Second)
 		defer tick.Stop()
 		for {
@@ -150,6 +118,53 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+}
+
+func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	if len(r.Header.Values("Origin")) != 1 || origin == "" || origin == "null" || r.URL.RawQuery != "" || (h.origin != "" && origin != h.origin) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	var opts websocket.AcceptOptions
+	if h.origin != "" {
+		opts.OriginPatterns = []string{strings.TrimPrefix(h.origin, "https://")}
+	}
+	conn, err := websocket.Accept(w, r, &opts)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	// KEEP: a join belongs inside the encrypted socket, away from access logs.
+	// TestTeamRooms and the cross-origin browser test guard the URL and handshake.
+	conn.SetReadLimit(512)
+	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
+	kind, data, err := conn.Read(handshake)
+	done()
+	var hello struct{ Type, ID, Room string }
+	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil {
+		conn.Close(websocket.StatusPolicyViolation, "Invalid request")
+		return
+	}
+	if hello.Type == "listen" {
+		h.lines.listen(r.Context(), conn)
+		return
+	}
+	if hello.Type != "join" || !valid.MatchString(hello.ID) || !valid.MatchString(hello.Room) {
+		conn.Close(websocket.StatusPolicyViolation, "Invalid join")
+		return
+	}
+	id, room := hello.ID, hello.Room
+	conn.SetReadLimit(65536)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	c := &client{id, room, make(chan []byte, 128), cancel}
+	if status := h.join(c); status != 0 {
+		conn.Close(status, "Cannot join room")
+		return
+	}
+	defer h.leave(c)
+	startWriter(ctx, c, conn)
 	// Each new pair negotiates independently. Limit traffic per destination so a
 	// burst of new teammates does not disconnect a healthy sender.
 	start := time.Now()

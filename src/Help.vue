@@ -68,8 +68,8 @@ const guide = ios
     <figcaption>Example in desktop Chrome, before and after.</figcaption>
   </figure>
   <p>
-    Check that your device also allows the browser to use the camera and microphone. Tap Try now. If the
-    browser requires a reload, leave the call and get a new invite.
+    Check that your device also allows the browser to use the camera and microphone. Tap Try now. After a
+    refresh you can rejoin a shared room. For a direct call, ask for a new invitation.
   </p>
   <a :href="guide.url" target="_blank" rel="noopener noreferrer"
     >Open the browser guide <Icon :icon="ExternalLink"

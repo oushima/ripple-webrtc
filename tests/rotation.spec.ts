@@ -39,7 +39,7 @@ test('a remote camera rotates independently of the receiving screen and keeps it
   const remote = await user(await guests(browser), 'Moon')
   try {
     await rotatingCamera(host)
-    await button(host, 'Start call').click()
+    await button(host, 'Create invite').click()
     await direct(host, remote)
     await connected(host, 1)
     await button(host, 'Camera').click()
@@ -69,7 +69,7 @@ test('a remote camera rotates independently of the receiving screen and keeps it
 test('all controls fit on a small landscape screen', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 })
   await page.goto('/')
-  await button(page, 'Start call').click()
+  await button(page, 'Create invite').click()
   await button(page, 'Close').click()
   for (const [width, height] of [
     [568, 320],

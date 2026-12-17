@@ -69,13 +69,13 @@ test('receive limits apply independently and audio continues when one viewer sto
   await button(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(host, 'Done').click()
-  await button(host, 'Start call').click()
+  await button(host, 'Share link').click()
   const link = await code(host)
-  await button(host, 'Close').click()
+  await button(host, 'Enter').click()
   const a = await user(visitors, 'Reed', link),
     b = await user(visitors, 'Lake', link)
   try {
-    await Promise.all([a, b].map((p) => button(p, 'Join call').click()))
+    await Promise.all([a, b].map((p) => button(p, 'Enter').click()))
     await Promise.all([a, b, host].map((p) => connected(p, 2)))
     await button(host, 'Camera').click()
     await button(host, 'Microphone').click()
@@ -185,9 +185,9 @@ test('audio-only viewers never get a camera track on join or recovery', async ({
   await button(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(host, 'Done').click()
-  await button(host, 'Start call').click()
+  await button(host, 'Share link').click()
   const link = await code(host)
-  await button(host, 'Close').click()
+  await button(host, 'Enter').click()
   const guest = await user(visitors, 'Guest', link)
   try {
     await panel(guest)
@@ -203,7 +203,7 @@ test('audio-only viewers never get a camera track on join or recovery', async ({
         },
       })
     })
-    await button(guest, 'Join call').click()
+    await button(guest, 'Enter').click()
     await connected(host, 1)
     await connected(guest, 1)
     await host.evaluate(() => {

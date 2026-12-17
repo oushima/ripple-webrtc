@@ -65,7 +65,7 @@ test('increased contrast raises the light call button above 4.5 to 1', async ({ 
     expect(browserName).not.toBe('chromium')
     return
   }
-  const swatch = await button(page, 'Start call').evaluate((el) => {
+  const swatch = await button(page, 'Create invite').evaluate((el) => {
     const style = getComputedStyle(el)
     return [style.backgroundColor, style.color].map((c) => c.match(/\d+/g)!.slice(0, 3).map(Number))
   })
@@ -134,7 +134,7 @@ test('system share receives the current link and cancellation does not cause an 
     }),
   )
   await p.goto('/')
-  await button(p, 'Start call').click()
+  await button(p, 'Create invite').click()
   const invite = await code(p)
   for (const mode of ['cancel', 'fail', 'success']) {
     await p.evaluate((m) => (document.body.dataset.mode = m), mode)
@@ -147,10 +147,10 @@ test('an invalid fragment cannot retain a previous invitation', async ({ page: p
   await open(p)
   const encoded = await encode({ type: 'room', room: token() })
   await p.evaluate((s) => (location.hash = 'ripple=' + s), encoded)
-  await expect(button(p, 'Join call')).toBeVisible()
+  await expect(button(p, 'Enter')).toBeVisible()
   await p.evaluate(() => (location.hash = 'ripple=broken'))
   await expect(p.getByText(/Invalid invite/)).toBeVisible()
-  await expect(button(p, 'Start call')).toBeVisible()
+  await expect(button(p, 'Create invite')).toBeVisible()
   expect(new URL(p.url()).hash).toBe('')
 })
 test('ICE syntax, credential requirements and disabled defaults', async () => {
@@ -212,7 +212,7 @@ test('TURN form validates, locks mid-call and erases credentials on hangup', asy
     { name, password },
   )
   await button(p, 'Done').click()
-  await button(p, 'Start call').click()
+  await button(p, 'Create invite').click()
   const offer = JSON.stringify(await decode(await code(p)))
   await expect(p.locator('body')).toHaveAttribute('data-turn', 'configured')
   expect(offer.includes(name) || offer.includes(password)).toBe(false)
@@ -231,7 +231,7 @@ test('an interrupted answer cannot overwrite a newer call', async ({ browser }) 
   const a = await user(browser, 'Host')
   const b = await user(visitors, 'Guest')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     const invitation = await code(a)
     await b.evaluate(() => {
       RTCPeerConnection.prototype.createAnswer = new Proxy(RTCPeerConnection.prototype.createAnswer, {
@@ -242,13 +242,13 @@ test('an interrupted answer cannot overwrite a newer call', async ({ browser }) 
           }),
       })
     })
-    await button(b, 'Join with a link').click()
+    await button(b, 'Use invite').click()
     await b.getByLabel('Invite link').fill(invitation)
     await button(b, 'Join call').click()
     await expect(b.locator('body')).toHaveAttribute('data-pending', 'true')
     await button(b, 'Close').click()
     await button(b, 'End call').click()
-    await button(b, 'Start call').click()
+    await button(b, 'Create invite').click()
     const current = await code(b)
     await b.evaluate(() => window.dispatchEvent(new Event('cancel-test')))
     await expect(b.getByRole('heading', { name: 'Invite someone' })).toBeVisible()
@@ -272,7 +272,7 @@ test('blocked playback is resumable and actual inbound audio advances', async ({
       }
     })
     await button(b, 'Microphone').click()
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await expect(button(a, 'Play media')).toBeVisible()

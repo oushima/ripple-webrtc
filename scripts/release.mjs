@@ -31,7 +31,7 @@ const reject = (message) => {
   throw Error(message)
 }
 const allowed =
-  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|main(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
+  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
 const sensitive =
   /(?:\/(?:Users|home|var\/folders)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/]|-----BEGIN [\w ]*PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^/\s]*:[^/\s]*@)/i
 function inspect(name, bytes) {
@@ -308,10 +308,9 @@ function deploy(files, app, origin) {
     reject('Pass the Fly app name and one HTTPS Pages origin')
   temporary((dir) => {
     const context = new Map(
-      ['Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'main.go', 'fly.toml'].map((name) => [
-        name,
-        files.get('signal/' + name),
-      ]),
+      ['Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'main.go', 'lines.go', 'fly.toml'].map(
+        (name) => [name, files.get('signal/' + name)],
+      ),
     )
     extract(context, dir)
     execFileSync(

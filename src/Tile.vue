@@ -1,5 +1,5 @@
 <script setup lang="ts" vapor>
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
 import { MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
@@ -22,8 +22,20 @@ const props = defineProps<{
   member?: string
   silenced?: boolean
   fill?: boolean
+  swapping?: boolean
+  lens?: string
+  sink?: string
+  liquid?: boolean
 }>()
-const emit = defineEmits<{ remove: []; pin: []; mute: []; retry: []; aspect: [ratio: number] }>()
+const emit = defineEmits<{
+  remove: []
+  pin: []
+  mute: []
+  retry: []
+  swapped: []
+  routeError: []
+  aspect: [ratio: number]
+}>()
 const player = ref<HTMLVideoElement>()
 const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
@@ -90,12 +102,79 @@ watchEffect(
 watchEffect(() => {
   if (sound.value) sound.value.muted = !!props.silenced
 })
+let routing = Promise.resolve()
+watch([sound, () => props.sink], () => {
+  routing = routing.then(async () => {
+    const el = sound.value
+    const id = props.sink || ''
+    if (!el?.setSinkId || el.sinkId === id) return
+    try {
+      await el.setSinkId(id)
+    } catch {
+      if (sound.value === el && (props.sink || '') === id) emit('routeError')
+    }
+  })
+})
+const still = ref<HTMLCanvasElement>()
+const held = ref(false)
+let resetStill = 0,
+  waiting = 0,
+  prior: MediaStream | undefined
+function releaseStill() {
+  held.value = false
+  prior = undefined
+  clearTimeout(waiting)
+  clearTimeout(resetStill)
+  const c = still.value
+  if (!c) return
+  const clear = () => {
+    c.width = 1
+    c.height = 1
+  }
+  if (!props.stream || matchMedia('(prefers-reduced-motion: reduce)').matches) clear()
+  else resetStill = window.setTimeout(clear, 230)
+}
+watch(
+  () => props.swapping,
+  (swap) => {
+    if (!swap) {
+      releaseStill()
+      return
+    }
+    clearTimeout(resetStill)
+    const video = player.value,
+      c = still.value
+    prior = props.stream
+    if (video && c && video.readyState >= 2 && video.videoWidth) {
+      const ratio = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
+      c.width = Math.round(video.videoWidth * ratio)
+      c.height = Math.round(video.videoHeight * ratio)
+      c.classList.toggle('mirror', !!props.mirror)
+      c.classList.toggle('fill', !!props.fill)
+      c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height)
+      held.value = true
+    }
+    waiting = window.setTimeout(() => {
+      if (props.swapping) {
+        emit('swapped')
+        blockedVideo.value = true
+      }
+    }, 6500)
+  },
+  { flush: 'sync' },
+)
+onBeforeUnmount(() => {
+  clearTimeout(waiting)
+  clearTimeout(resetStill)
+})
 let orientation = 0
 function ready() {
   const el = player.value
   if (!el?.srcObject || el.paused || !el.videoWidth || el.readyState < 2) return
+  if (props.swapping && (el.srcObject === prior || el.srcObject !== props.stream)) return
   blockedVideo.value = false
   playing.value = true
+  if (props.swapping) emit('swapped')
   measure()
 }
 function measure() {
@@ -120,7 +199,7 @@ const blockedAudio = ref(false)
 const blockedVideo = ref(false)
 const tap = computed(() => blockedVideo.value || blockedAudio.value)
 const playing = ref(false)
-const videoOn = computed(() => props.user.video === 'on' && playing.value)
+const videoOn = computed(() => held.value || (props.user.video === 'on' && playing.value))
 const label = computed(() => (props.local ? 'You' : props.user.name || 'Guest'))
 const initials = computed(() =>
   props.user.name
@@ -133,11 +212,13 @@ const initials = computed(() =>
 )
 const statusText = computed(() => {
   if (props.status) return props.status
-  if (props.user.video === 'on' && !playing.value && !blockedVideo.value) return 'Starting camera'
+  if (props.user.video === 'on' && !playing.value && !blockedVideo.value && !props.swapping)
+    return 'Starting camera'
   if (props.weak) return 'Poor connection'
   if (props.user.hidden && !props.local) return 'In another app'
   const labels: string[] = []
   for (const kind of ['video', 'audio'] as const) {
+    if (kind === 'video' && props.swapping) continue
     const device = kind === 'video' ? 'Camera' : 'Mic'
     switch (props.user[kind]) {
       case 'paused':
@@ -177,13 +258,16 @@ function bind(kind: 'audio' | 'video') {
         blocked.value = true
     }
   }
-  watchEffect(
-    (cleanup) => {
-      const el = output.value
+  // KEEP: watch the media identity, not the entire presence object. Updating
+  // a name or microphone used to pause the live camera on every change.
+  const enabled = computed(
+    () =>
+      props.user[kind] === 'on' || !!(kind === 'video' && props.local && props.user.video === 'paused'),
+  )
+  watch(
+    [output, () => props.stream, enabled],
+    ([el, stream, on], _, cleanup) => {
       if (!el) return
-      const stream = props.stream
-      const on =
-        props.user[kind] === 'on' || (kind === 'video' && props.local && props.user.video === 'paused')
       let timer = 0,
         frame = 0
       blocked.value = false
@@ -203,6 +287,7 @@ function bind(kind: 'audio' | 'video') {
         if (!el || !stream) return
         const tracks = kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks()
         if (!tracks.length) return
+        if (el.srcObject instanceof MediaStream && el.srcObject.getTracks()[0] === tracks[0]) return
         // KEEP: iOS can deliver a muted track before playback. Attach it
         // immediately and accept a decoded frame without waiting on playing.
         el.srcObject = kind === 'video' && props.local ? stream : new MediaStream(tracks)
@@ -230,7 +315,7 @@ function bind(kind: 'audio' | 'video') {
         el.srcObject = null
       })
     },
-    { flush: 'post' },
+    { flush: 'post', immediate: true },
   )
   return play
 }
@@ -247,12 +332,12 @@ function resume() {
 <template>
   <div
     class="tile"
-    :class="{ local, live: videoOn, featured, speaking, pinned }"
+    :class="{ local, live: videoOn, featured, speaking, pinned, liquid, swapping }"
     :style="{ ...cell, '--hue': hue(shade) }"
     :data-shade="shade"
     :data-member="member"
   >
-    <Aura :slot-index="shade" :paused="videoOn || black" />
+    <Aura :slot-index="shade" :paused="(videoOn && !liquid) || black" />
     <div class="grain" aria-hidden="true"></div>
     <video
       ref="player"
@@ -274,6 +359,7 @@ function resume() {
       :class="{ mirror, fill }"
       aria-hidden="true"
     ></canvas>
+    <canvas v-if="local" ref="still" class="held" :class="{ show: held }" aria-hidden="true"></canvas>
     <audio v-if="!local" ref="sound"></audio>
     <div class="avatar" aria-hidden="true">
       <Transition name="pop" mode="out-in">
@@ -296,7 +382,9 @@ function resume() {
         <Icon :icon="pinned ? PinOff : Pin" />
       </button>
     </Transition>
-    <div v-if="local" class="tag"><span>You</span></div>
+    <div v-if="local" class="tag">
+      <span>{{ lens || 'You' }}</span>
+    </div>
     <button
       v-else
       type="button"

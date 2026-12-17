@@ -10,7 +10,7 @@ test('recording waits for approval and honors denial, remote stop and discard', 
   const a = await user(browser, 'River'),
     b = await user(await guests(browser), 'Moon')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await a.evaluate(() => {
@@ -65,7 +65,7 @@ test('the recorder stops on a change of membership', async ({ browser }) => {
   const a = await user(browser, 'River'),
     b = await user(await guests(browser), 'Moon')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await request(a)

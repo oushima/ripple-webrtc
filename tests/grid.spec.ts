@@ -4,9 +4,9 @@ async function createRoom(host: Page) {
   await button(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(host, 'Done').click()
-  await button(host, 'Start call').click()
+  await button(host, 'Share link').click()
   const link = await code(host)
-  await button(host, 'Close').click()
+  await button(host, 'Enter').click()
   return link
 }
 
@@ -16,7 +16,7 @@ test('a mid-spring departure starts at its displayed edges during a mixed batch'
   const host = await user(browser, 'Host')
   const guest = await user(await guests(browser), 'Lake', await createRoom(host))
   try {
-    await button(guest, 'Join call').click()
+    await button(guest, 'Enter').click()
     await connected(host, 1)
     const result = await host.evaluate(async () => {
       const tiles = () => Array.from(document.querySelectorAll<HTMLElement>('.board .tile'))

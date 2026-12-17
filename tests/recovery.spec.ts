@@ -5,9 +5,9 @@ async function assisted(host: Page) {
   await button(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(host, 'Done').click()
-  await button(host, 'Start call').click()
+  await button(host, 'Share link').click()
   const link = await code(host)
-  await button(host, 'Close').click()
+  await button(host, 'Enter').click()
   return link
 }
 async function advance(p: Page) {
@@ -32,7 +32,7 @@ test('a destroyed transport re-pairs existing members and resumes video', async 
   const a = await user(browser, 'Host')
   const b = await user(visitors, 'Guest', await assisted(a))
   try {
-    await button(b, 'Join call').click()
+    await button(b, 'Enter').click()
     await connected(a, 1)
     await button(b, 'Camera').click()
     await advance(a)
@@ -66,9 +66,9 @@ for (const oneOffline of [false, true])
       const b = await user(visitors, 'Guest', link),
         c = await user(visitors, 'Observer', link)
       try {
-        await button(b, 'Join call').click()
+        await button(b, 'Enter').click()
         await connected(a, 1)
-        await button(c, 'Join call').click()
+        await button(c, 'Enter').click()
         for (const p of [a, b, c]) await connected(p, 2)
         const ids = await Promise.all([a, b].map((p) => p.evaluate(() => window.joinIds[0])))
         const offline = oneOffline ? [ids[0] > ids[1] ? a : b] : [a, b]
@@ -137,7 +137,7 @@ test('a late direct introduction cannot resurrect a participant who left', async
     b = await user(visitors, 'Meadow'),
     c = await user(visitors, 'River')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     const first = await decode(await code(a))
     if (first.type !== 'offer') throw Error('Missing first invitation')
     await direct(a, b)
@@ -175,7 +175,7 @@ test('a direct group repairs an unexpected channel closure without losing the me
     b = await user(visitors, 'Guest'),
     c = await user(visitors, 'Bridge')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await button(a, 'Invite someone').click()
@@ -204,7 +204,7 @@ test('congestion flushes the latest microphone state when the channel drains', a
   const a = await user(browser, 'Host'),
     b = await user(visitors, 'Guest')
   try {
-    await button(a, 'Start call').click()
+    await button(a, 'Create invite').click()
     await direct(a, b)
     await connected(a, 1)
     await connected(b, 1)
@@ -240,9 +240,9 @@ for (const refuse of [false, true]) {
     const guest = await user(visitors, 'Guest', link),
       bridge = await user(visitors, 'Bridge', link)
     try {
-      await button(guest, 'Join call').click()
+      await button(guest, 'Enter').click()
       await connected(host, 1)
-      await button(bridge, 'Join call').click()
+      await button(bridge, 'Enter').click()
       for (const p of [host, guest, bridge]) await connected(p, 2)
       const id = (p: Page) => p.evaluate(() => window.joinIds[0])
       const [survivor, crashed] = (await id(host)) < (await id(guest)) ? [host, guest] : [guest, host]
@@ -306,7 +306,7 @@ test('a direct invitation announced during congestion is delivered on drain', as
     a = await user(visitors, 'One'),
     b = await user(visitors, 'Two')
   try {
-    await button(host, 'Start call').click()
+    await button(host, 'Create invite').click()
     await direct(host, a)
     await connected(host, 1)
     const restore = await host.evaluateHandle(() => {
