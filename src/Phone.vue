@@ -18,6 +18,7 @@ import Aura from './Aura.vue'
 const props = defineProps<{
   stage: 'incoming' | 'answering' | 'ringing' | 'connected' | 'connecting'
   peer: string
+  label: string
   video: boolean
   audio: boolean
   lens: string
@@ -66,6 +67,12 @@ const offset = ref(0),
   dragging = ref(false)
 let start = 0,
   dragged = false
+function retire(el: Element) {
+  if (el instanceof HTMLElement) {
+    el.inert = true
+    el.setAttribute('aria-hidden', 'true')
+  }
+}
 function down(e: PointerEvent) {
   if (!slider.value || !e.isPrimary || e.button !== 0) return
   start = e.clientX
@@ -118,13 +125,14 @@ function click(e: MouseEvent) {
                   : 'Connecting'
         }}
       </div>
-      <h1>{{ peer }}</h1>
+      <h1 dir="auto" :key="label || peer">{{ label || peer || 'Guest' }}</h1>
+      <span v-if="label && peer && label !== peer" class="phone-address">{{ peer }}</span>
       <span class="phone-camera" :key="video ? lens : 'off'">{{
         video ? (lens === 'Front' || lens === 'Back' ? lens + ' camera' : lens) : 'Camera disabled'
       }}</span>
       <p v-if="warning" class="phone-warning">{{ warning }}</p>
     </div>
-    <Transition name="swap">
+    <Transition name="swap" @before-leave="retire">
       <div class="phone-buttons" :key="live ? 'active' : 'ring'">
         <button
           v-if="!live && video && flip"

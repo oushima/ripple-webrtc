@@ -64,7 +64,7 @@ try {
   await click('Settings')
   await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await click('Done')
-  await page.getByLabel('Their word').waitFor()
+  await page.getByLabel('Their six-digit code').waitFor()
   await save('dial')
   const result = await vnu.vnu.check(['--format', 'text', ...files])
   console.log(result || 'Nu HTML Checker passed for ' + files.length + ' documents.')

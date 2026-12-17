@@ -1617,14 +1617,14 @@ button.tag {
     scroll-behavior: auto !important;
   }
 }
-.setup .word-title {
+.setup .number-title {
   font-size: 16px;
   letter-spacing: 0;
   color: var(--muted);
   font-weight: 550;
 }
-.your-word,
-.your-word:disabled {
+.your-number,
+.your-number:disabled {
   display: inline-flex;
   max-width: 100%;
   font-weight: 720;
@@ -1636,32 +1636,32 @@ button.tag {
   background: none;
   margin: 1px auto 21px;
 }
-.your-word > span {
+.your-number > span {
   user-select: text;
   animation: arrive var(--move);
 }
-.your-word > i {
+.your-number > i {
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--muted);
   transition: background var(--short);
 }
-.your-word > i.ready {
+.your-number > i.ready {
   background: var(--green);
   box-shadow: 0 0 0 5px var(--accent);
 }
-.your-word .icon {
+.your-number .icon {
   width: 18px;
   height: 18px;
   color: var(--action);
 }
-.word-actions {
+.dial-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(126px, 44%), 1fr));
   gap: 10px;
 }
-.word-actions .pill {
+.dial-actions .pill {
   margin: 0;
   padding: 10px 8px;
   display: flex;
@@ -1670,11 +1670,11 @@ button.tag {
   gap: 7px;
   font-size: 16px;
 }
-.word-actions .icon {
+.dial-actions .icon {
   width: 18px;
   height: 18px;
 }
-.dial-form .word-actions {
+.dial-form .dial-actions {
   margin-top: 12px;
 }
 .dial-form .primary:disabled {
@@ -1694,29 +1694,29 @@ button.tag {
   text-transform: none;
 }
 @media (min-height: 741px) and (max-width: 780px) {
-  .setup .your-word {
+  .setup .your-number {
     margin-bottom: 15px;
   }
 }
 @media (max-height: 740px) {
-  .your-word,
-  .your-word:disabled {
+  .your-number,
+  .your-number:disabled {
     font-size: 29px;
     min-height: 42px;
     margin-bottom: 8px;
   }
-  .setup .word-title {
+  .setup .number-title {
     font-size: 14px;
   }
 }
 @media (max-width: 365px) {
-  .word-actions .pill {
+  .dial-actions .pill {
     font-size: 14px;
   }
-  .word-actions .icon {
+  .dial-actions .icon {
     width: 16px;
   }
-  .your-word {
+  .your-number {
     font-size: 28px;
   }
 }
@@ -2496,5 +2496,44 @@ header .round.recording {
     top: calc(100% + 4px);
     min-height: 34px;
     padding: 4px 14px;
+  }
+}
+.your-number,
+.your-number:disabled {
+  font-size: clamp(25px, 7vw, 34px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  gap: 10px;
+}
+.your-number .icon {
+  flex-shrink: 0;
+}
+.phone-address {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
+  font-size: 17px;
+  opacity: 0.86;
+  margin-top: 4px;
+  animation: arrive var(--move);
+}
+.phone-screen h1 {
+  overflow-wrap: anywhere;
+  line-height: 1.12;
+  max-width: min(90vw, 480px);
+  animation: arrive var(--move);
+}
+.phone-screen .identity {
+  min-width: 0;
+}
+.self-label .icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+@media (max-height: 600px) {
+  .phone-screen .phone-address {
+    font-size: 14px;
   }
 }

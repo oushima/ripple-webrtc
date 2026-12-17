@@ -1,6 +1,6 @@
 # Ripple
 
-Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service to reserve a word and set up short invitations. Without a configured service, Ripple defaults to direct exchange.
+Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service to reserve a code and set up short invitations. Without a configured service, Ripple defaults to direct exchange.
 
 ## Run locally
 
@@ -15,13 +15,13 @@ Open the local address in the terminal. Use `npm run dev:lan` for layout checks 
 
 ## Make a call
 
-The hosted page registers a temporary word when it opens. The server reserves each word for one connected page at a time. Tap your word to copy it. No device is opened when you arrive. Permissions and capture status are checked separately, so a busy microphone does not produce a request to change permissions.
+The hosted page registers a temporary six-digit code when it opens. The server reserves each code for one connected page at a time. Tap your code to copy it. Use the pencil on your preview or Display name in Settings to choose a label. The caller’s chosen name and temporary code appear on the incoming screen. Names are held in memory and excluded from links. No device is opened when you arrive. Permissions and capture status are checked separately, so a busy microphone does not produce a request to change permissions.
 
-- **Dial**. Enter the other person's word and tap Dial or press Enter. They see the incoming call over the animated mint background. They can preview the camera, mute or choose audio before accepting. Slide the handset, tap Answer or use the keyboard to answer. No call media is sent until the invitation is accepted. A pending ring expires after 45 seconds. Returning to the page while it is still ringing restores the controls. Closing a tab, losing its connection or the OS suspending the site can interrupt ringing. Use Decline on screen. Hardware buttons and system call notifications are controlled by the operating system.
+- **Dial**. Enter the other person's six-digit code and tap Dial or press Enter. They see the incoming call over the animated mint background. They can preview the camera, mute or choose audio before accepting. Slide the handset, tap Answer or use the keyboard to answer. No call media is sent until the invitation is accepted. A pending ring expires after 45 seconds. Returning to the page while it is still ringing restores the controls. Closing a tab, losing its connection or the OS suspending the site can interrupt ringing. Use Decline on screen. Hardware buttons and system call notifications are controlled by the operating system.
 - **Share link**. Share or copy the generated link and select Enter. Anyone with that link can enter the room. Opening it needs no typing or reply code. Invite more participants from inside the call. The link encodes a random 128-bit room identifier in a 22-character URL fragment. Keep it private.
 - **Direct exchange**. On a standalone build, or with Self-hosted signaling off, choose Create invite and send the code privately. The other person can open it or choose Use invite. They send a reply back to the caller. Paste it into Their reply and select Connect. Tabs in the same browser storage partition can exchange the reply automatically.
 
-Words are temporary routing labels, not verified identities or secret room keys. A fresh visit or a new connection can change your word. Answer only expected calls. The service keeps word reservations, recent releases and pending rings in memory. An open page counts as an active connection for hosting.
+These six digits route calls inside Ripple worldwide. They are public addresses and provide no proof of identity. A fresh visit or a new connection can change your code. Answer only expected calls. The service keeps code reservations, recent releases and pending rings in memory. An open page counts as an active connection for hosting.
 
 ### Refreshing a call
 

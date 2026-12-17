@@ -6,7 +6,7 @@ async function openDial(p: Page) {
   await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(p, 'Done').click()
   await expect(p.locator('dialog')).not.toBeVisible()
-  await expect(p.locator('.your-word span:not(.icon)')).toHaveText(/^[a-z]{4,10}$/)
+  await expect(p.locator('.your-number span:not(.icon)')).toHaveText(/^\d{3} \d{3}$/)
   await expect(p.getByText('Start call', { exact: true })).toHaveCount(0)
   await expect(p.getByText('Join with a link', { exact: true })).toHaveCount(0)
 }
@@ -37,20 +37,21 @@ test('a short invite preserves all 128 bits and both participants can enter with
   }
 })
 
-test('word dialing supports decline, cancel, background return and slide to answer', async ({
+test('number dialing supports decline, cancel, background return and slide to answer', async ({
   browser,
 }) => {
   const a = await user(browser, 'River'),
     b = await user(await guests(browser), 'Moon')
   try {
     await Promise.all([a, b].map(openDial))
-    const word = await b.locator('.your-word span:not(.icon)').innerText()
-    const mine = await a.locator('.your-word span:not(.icon)').innerText()
-    expect(mine).not.toBe(word)
+    const address = await b.locator('.your-number span:not(.icon)').innerText()
+    const mine = await a.locator('.your-number span:not(.icon)').innerText()
+    expect(mine).not.toBe(address)
     async function ring() {
-      await a.getByLabel('Their word').fill(word.toUpperCase())
-      await a.getByLabel('Their word').press('Enter')
-      await expect(b.locator('.phone-screen h1')).toHaveText(mine)
+      await a.getByLabel('Their six-digit code').fill(address.replaceAll(' ', '-'))
+      await a.getByLabel('Their six-digit code').press('Enter')
+      await expect(b.locator('.phone-screen h1')).toHaveText('River')
+      await expect(b.locator('.phone-address')).toHaveText(mine)
       await expect(b.getByText('Camera disabled')).toBeVisible()
     }
     await ring()
@@ -96,7 +97,7 @@ test('word dialing supports decline, cancel, background return and slide to answ
       ).toBe(true)
     }
     await button(b, 'End call').click()
-    await expect(b.locator('.your-word span:not(.icon)')).not.toHaveText(word)
+    await expect(b.locator('.your-number span:not(.icon)')).not.toHaveText(address)
   } finally {
     await a.close()
     await b.close()
@@ -110,8 +111,8 @@ test('incoming call supports local device setup without sending media until answ
     b = await user(await guests(browser), 'Moon')
   try {
     await Promise.all([a, b].map(openDial))
-    const word = await b.locator('.your-word span:not(.icon)').innerText()
-    await a.getByLabel('Their word').fill(word)
+    const address = await b.locator('.your-number span:not(.icon)').innerText()
+    await a.getByLabel('Their six-digit code').fill(address)
     await button(a, 'Dial').click()
     await expect(button(b, 'Answer')).toBeVisible()
     await button(b, 'Camera').click()
@@ -123,6 +124,49 @@ test('incoming call supports local device setup without sending media until answ
     await connected(a, 1)
     await expect(a.locator('.tile:not(.local).live')).toBeVisible()
     await button(b, 'End call').click()
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+test('six-digit codes dial across browsers and show editable names', async ({ browser }) => {
+  const visitors = await guests(browser)
+  const a = await user(browser, ''),
+    b = await user(visitors, '')
+  async function rename(p: Page, name: string, active = false) {
+    if (active) {
+      await button(p, 'Call options').click()
+      await button(p, 'Display name').click()
+    } else await button(p, 'Edit display name').click()
+    await p.getByLabel('Display name', { exact: true }).fill(name)
+    await button(p, 'Save').click()
+    await expect(p.locator('dialog')).not.toBeVisible()
+  }
+  try {
+    await Promise.all([a, b].map(openDial))
+    const mine = a.locator('.your-number span:not(.icon)'),
+      target = b.locator('.your-number span:not(.icon)')
+    const address = await mine.innerText()
+    await rename(a, 'Sky')
+    await rename(b, '月')
+    await expect(mine).toHaveText(address)
+    await a.getByLabel('Their six-digit code').fill((await target.innerText()).replace(' ', ''))
+    await button(a, 'Dial').click()
+    await expect(b.locator('.phone-screen h1')).toHaveText('Sky')
+    await expect(b.locator('.phone-address')).toHaveText(address)
+    await button(b, 'Answer').click()
+    await connected(a, 1)
+    await expect(a.locator('.phone-screen h1')).toHaveText('月')
+    await rename(a, 'Guest', true)
+    await expect(b.locator('.phone-screen h1')).toHaveText('Guest')
+    await rename(a, 'River', true)
+    await expect(b.locator('.phone-screen h1')).toHaveText('River')
+    await button(a, 'Start video').click()
+    await expect(b.locator('.tile:not(.local) .tag')).toContainText('River')
+    await button(b, 'End call').click()
+    await expect(a.locator('.your-number i.ready')).toBeVisible()
+    await expect(mine).not.toHaveText(address)
   } finally {
     await a.close()
     await b.close()

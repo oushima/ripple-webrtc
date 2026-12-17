@@ -1,13 +1,21 @@
 import { ref } from 'vue'
 import { token, validId } from './invites'
 
-const wordPattern = /^[a-z]{4,10}$/
+const numberPattern = /^\d{6}$/
+export function formatNumber(value: string) {
+  return value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
+}
+export function normalizeNumber(input: string) {
+  const digits = input.normalize('NFKC').replace(/[\s-]/g, '')
+  return numberPattern.test(digits) ? digits : ''
+}
 export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
 
-// A line socket has no media. Only the server can pair two reserved words.
-export function useDial(join: (room: string, peer: string, word: string) => void) {
+// A line socket has no media. Only the server can pair two reserved codes.
+export function useDial(join: (room: string, peer: string, number: string, label: string) => void) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'ringing' | 'incoming' | 'answering'>('offline')
-  const word = ref(''),
+  const callerName = ref(''),
+    number = ref(''),
     peer = ref(''),
     message = ref('')
   let socket: WebSocket | undefined,
@@ -18,15 +26,16 @@ export function useDial(join: (room: string, peer: string, word: string) => void
   function clear(next: typeof state.value, reason = '') {
     clearTimeout(timer)
     state.value = next
-    peer.value = request = ''
+    callerName.value = peer.value = request = ''
     message.value = reason
   }
   function disconnect() {
     clearTimeout(timer)
     const prev = socket
     socket = undefined
-    word.value = ''
-    prev?.close()
+    number.value = ''
+    if (prev?.readyState === WebSocket.CONNECTING) prev.onopen = () => prev.close()
+    else prev?.close()
   }
   function stop() {
     wanted = false
@@ -38,13 +47,13 @@ export function useDial(join: (room: string, peer: string, word: string) => void
     clear('offline', 'Reconnecting')
     if (wanted) timer = window.setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(4, retry++)))
   }
-  function send(type: string, to?: string) {
+  function send(type: string, to?: string, name?: string) {
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       lost()
       return false
     }
     try {
-      socket.send(JSON.stringify({ type, id: request, word: to }))
+      socket.send(JSON.stringify({ type, id: request, number: to, name }))
       return true
     } catch {
       lost()
@@ -90,22 +99,23 @@ export function useDial(join: (room: string, peer: string, word: string) => void
         if (
           m.type === 'ready' &&
           state.value === 'connecting' &&
-          typeof m.word === 'string' &&
-          wordPattern.test(m.word)
+          typeof m.number === 'string' &&
+          numberPattern.test(m.number)
         ) {
           retry = 0
-          word.value = m.word
+          number.value = m.number
           clear('ready')
           return
         }
         if (!validId(m.id)) return
-        if (m.type === 'incoming' && typeof m.word === 'string' && wordPattern.test(m.word)) {
+        if (m.type === 'incoming' && typeof m.number === 'string' && numberPattern.test(m.number)) {
           if (state.value !== 'ready') {
             ws.send(JSON.stringify({ type: 'decline', id: m.id }))
             return
           }
           request = m.id
-          peer.value = m.word
+          peer.value = m.number
+          callerName.value = typeof m.name === 'string' ? m.name.slice(0, 32).trim() : ''
           message.value = ''
           state.value = 'incoming'
           timeout()
@@ -119,20 +129,21 @@ export function useDial(join: (room: string, peer: string, word: string) => void
         if (
           m.type === 'answered' &&
           validId(m.room) &&
-          m.word === peer.value &&
+          m.number === peer.value &&
           ['ringing', 'answering'].includes(state.value)
         ) {
           const recipient = peer.value,
-            mine = word.value
+            mine = number.value,
+            label = callerName.value
           stop()
-          join(m.room, recipient, mine)
+          join(m.room, recipient, mine, label)
           return
         }
         const feedback: Record<string, string> = {
           declined: 'Call declined.',
           cancelled: 'Call cancelled.',
           expired: 'No answer.',
-          unavailable: 'That word is offline or busy.',
+          unavailable: 'That code is offline or busy.',
           slow: 'Wait a few seconds before dialing again.',
         }
         if (Object.hasOwn(feedback, m.type)) clear('ready', feedback[m.type])
@@ -145,21 +156,21 @@ export function useDial(join: (room: string, peer: string, word: string) => void
     wanted = true
     if (!socket) connect()
   }
-  function start(input: string) {
+  function start(input: string, name: string) {
     if (state.value !== 'ready') return
-    const target = input.trim().toLowerCase()
-    if (!wordPattern.test(target)) {
-      message.value = 'Enter the word from the other person’s screen.'
+    const target = normalizeNumber(input)
+    if (!numberPattern.test(target)) {
+      message.value = 'Enter the six digits on the other person’s screen.'
       return
     }
-    if (target === word.value) {
-      message.value = 'That’s your word. Enter someone else’s.'
+    if (target === number.value) {
+      message.value = 'That’s your code. Enter someone else’s.'
       return
     }
     request = token()
     peer.value = target
     message.value = ''
-    if (send('dial', target)) {
+    if (send('dial', target, name.trim().slice(0, 32))) {
       state.value = 'ringing'
       timeout()
     }
@@ -171,5 +182,17 @@ export function useDial(join: (room: string, peer: string, word: string) => void
     if (wanted && socket?.readyState === WebSocket.CLOSED) lost()
     if (wanted && !socket) connect()
   }
-  return { state, word, peer, message, start, accept, cancel, listen, stop, wake }
+  return {
+    state,
+    number,
+    callerName,
+    peer,
+    message,
+    start,
+    accept,
+    cancel,
+    listen,
+    stop,
+    wake,
+  }
 }

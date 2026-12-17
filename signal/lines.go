@@ -5,17 +5,36 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"math/big"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 )
 
-// An address is a pronounceable compound such as sunfox. It is not a room
-// credential. Only the two participants get a room ID, after an answer.
-var beginnings = strings.Fields("sun ice red sea hot sky day oak pine mist soft moon cool rose fire warm snow dew lake wind hill rock milk gold sand mint rain aqua star jade wild leaf pear blue gray pink lime dawn noon plum moss lily fern sage clay deep cozy dusk fig dark wave west east slow fast calm high gem shy tiny pure bold loud fair tall good pale silk new big flat free low air fun joy hay pop fresh web key rich")
-var endings = strings.Fields("bee fish bird fox bear owl hare jay pup cat bat fin ray ant seal frog hen crow cub dove swan lion goat kite duck cow wolf pig dog wren ape cod worm yak panda pony moth fern pie cake nut milk jam plum pear tree leaf bud sand bay pond beam land lake sea dew ice oak star moon sun snow hill rose fog day wind park twig ball dot hat van cup box gem bell ring pin sock car bag boot lamp book ship boat wing bark tea run town rain fall wave")
+// Numbers are temporary addresses within Ripple. They are never used as
+// room credentials, carrier phone numbers or proof of identity.
+func issueNumber() string {
+	value, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%06d", value.Int64())
+}
+
+func label(name string) string {
+	clean := strings.Map(func(c rune) rune {
+		if unicode.IsPrint(c) {
+			return c
+		}
+		return -1
+	}, name)
+	runes := []rune(strings.TrimSpace(clean))
+	return string(runes[:min(32, len(runes))])
+}
 
 type directory struct {
 	sync.Mutex
@@ -45,15 +64,16 @@ func (d *directory) register(c *client) *line {
 		d.entries = make(map[string]*line)
 	}
 	for attempt := 0; attempt < 128; attempt++ {
-		var b [2]byte
-		rand.Read(b[:])
-		word := beginnings[int(b[0])%len(beginnings)] + endings[int(b[1])%len(endings)]
-		if d.entries[word] != nil {
+		number := issueNumber()
+		if number == "" {
+			return nil
+		}
+		if d.entries[number] != nil {
 			continue
 		}
 		reused := false
 		for _, recent := range d.recent {
-			if word == recent {
+			if number == recent {
 				reused = true
 				break
 			}
@@ -61,18 +81,18 @@ func (d *directory) register(c *client) *line {
 		if reused {
 			continue
 		}
-		c.id = word
+		c.id = number
 		l := &line{client: c}
-		d.entries[word] = l
-		l.enqueue(event{Type: "ready", Word: word})
+		d.entries[number] = l
+		l.enqueue(event{Type: "ready", Number: number})
 		return l
 	}
 	return nil
 }
 
-// finish runs under the directory lock. The transaction ID prevents an old
-// cancel or timeout from ending a later ring between the same two words.
 func randomID() string { var id [16]byte; rand.Read(id[:]); return hex.EncodeToString(id[:]) }
+
+// The server issues a distinct prompt ID so a stale answer cannot accept a later call.
 func (r *ring) finish(reason string) {
 	if r == nil || r.caller.call != r {
 		return
@@ -85,8 +105,8 @@ func (r *ring) finish(reason string) {
 		r.caller.busy, r.callee.busy = true, true
 		room = randomID()
 	}
-	r.caller.enqueue(event{Type: reason, ID: r.id, Word: r.callee.id, Room: room})
-	r.callee.enqueue(event{Type: reason, ID: r.prompt, Word: r.caller.id, Room: room})
+	r.caller.enqueue(event{Type: reason, ID: r.id, Number: r.callee.id, Room: room})
+	r.callee.enqueue(event{Type: reason, ID: r.prompt, Number: r.caller.id, Room: room})
 }
 func (d *directory) unregister(l *line) {
 	d.Lock()
@@ -138,7 +158,7 @@ func (d *directory) handle(l *line, m event) {
 	}
 	l.last[i] = now
 	l.attempts++
-	next := d.entries[m.Word]
+	next := d.entries[m.Number]
 	if next == nil || next == l || next.call != nil || next.busy || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
 		l.enqueue(event{Type: "unavailable", ID: m.ID})
 		return
@@ -149,8 +169,8 @@ func (d *directory) handle(l *line, m event) {
 	l.call = r
 	next.call = r
 	r.timer = time.AfterFunc(45*time.Second, func() { d.Lock(); defer d.Unlock(); r.finish("expired") })
-	l.enqueue(event{Type: "ringing", ID: m.ID, Word: next.id})
-	next.enqueue(event{Type: "incoming", ID: r.prompt, Word: l.id})
+	l.enqueue(event{Type: "ringing", ID: m.ID, Number: next.id})
+	next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: label(m.Name)})
 }
 func (d *directory) listen(parent context.Context, conn *websocket.Conn) {
 	ctx, cancel := context.WithCancel(parent)
@@ -168,7 +188,7 @@ func (d *directory) listen(parent context.Context, conn *websocket.Conn) {
 			return
 		}
 		var msg event
-		if json.Unmarshal(data, &msg) != nil || !valid.MatchString(msg.ID) || len(msg.Word) > 16 {
+		if json.Unmarshal(data, &msg) != nil || !valid.MatchString(msg.ID) || len(msg.Number) > 6 {
 			return
 		}
 		d.handle(l, msg)

@@ -19,6 +19,7 @@ export interface Person extends Presence {
   status: string
   weak: boolean
   connected: boolean
+  identified?: boolean
   receiver?: RTCRtpReceiver
 }
 interface Link {
@@ -624,7 +625,8 @@ export function useCall(
           link.remoteWeak = msg.weak === true
           Object.assign(link.person, {
             weak: link.weak || link.remoteWeak,
-            name: msg.name.slice(0, 32),
+            name: msg.name.slice(0, 32).trim() || 'Guest',
+            identified: true,
             audio: msg.audio,
             video: msg.video,
             hidden: msg.hidden === true,

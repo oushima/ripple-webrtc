@@ -47,13 +47,14 @@ import { useDevices } from './devices'
 import { supported } from './effects'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
-import { useDial } from './dial'
+import { useDial, formatNumber, normalizeNumber } from './dial'
 import PhoneScreen from './Phone.vue'
 import { useModal } from './modal'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, type Invitation } from './invites'
 
 const name = ref(''),
+  nameDraft = ref(''),
   hidden = ref(document.hidden)
 const preferences = reactive(defaultQuality())
 const devices = useDevices(
@@ -100,9 +101,9 @@ function wrongOutput() {
   speakerId.value = ''
   warning.value = 'Audio output unavailable. Using the device default.'
 }
-const myWord = ref('')
+const myNumber = ref('')
 const me = computed(() => ({
-  name: name.value.trim() || myWord.value,
+  name: name.value.trim() || formatNumber(myNumber.value),
   audio: state.audio,
   video: state.video,
   hidden: hidden.value,
@@ -148,21 +149,29 @@ const warning = ref(''),
   response = ref('')
 const destination = ref(''),
   phoneName = ref(''),
-  wordCopied = ref(false)
+  numberCopied = ref(false)
 const shareRoom = ref(''),
   rejoin = ref<ReturnCall>()
 const shareLink = computed(() =>
   shareRoom.value ? location.origin + location.pathname + '#' + compact(shareRoom.value) : '',
 )
+const originalCaller = ref('')
 let phoneSession = false
-const dial = useDial((room, peer, word) => {
+const dial = useDial((room, peer, address, label) => {
+  originalCaller.value = label
   phoneSession = true
   phoneName.value = peer
-  myWord.value = word
+  myNumber.value = address
   destination.value = ''
   void join({ type: 'room', room })
 })
-const { state: line, word, peer, message: dialMessage } = dial
+const { state: line, number: address, peer, message: dialMessage, callerName } = dial
+const identity = computed(() => {
+  if (ringing.value) return callerName.value
+  const person = people.value[0]
+  if (person?.identified) return person.name || 'Guest'
+  return originalCaller.value
+})
 const ringing = computed(() => ['incoming', 'ringing', 'answering'].includes(line.value))
 const phoneMode = computed(() => ringing.value || !!(active.value && phoneName.value))
 const phoneState = computed(() =>
@@ -184,7 +193,7 @@ function refreshLine() {
   else dial.stop()
 }
 function ring() {
-  if (line.value === 'ready' && validConnection()) dial.start(destination.value)
+  if (line.value === 'ready' && validConnection()) dial.start(destination.value, name.value)
 }
 function stopRing() {
   if (active.value) {
@@ -224,18 +233,18 @@ function enterLink() {
   if (!room) return
   preflight(() => void join({ type: 'room', room }))
 }
-async function copyWord() {
-  const value = word.value
+async function copyNumber() {
+  const value = address.value
   if (!value) return
   try {
     await navigator.clipboard.writeText(value)
-    if (word.value === value) {
-      wordCopied.value = true
-      clearTimeout(wordTimer)
-      wordTimer = window.setTimeout(() => (wordCopied.value = false), 1600)
+    if (address.value === value) {
+      numberCopied.value = true
+      clearTimeout(numberTimer)
+      numberTimer = window.setTimeout(() => (numberCopied.value = false), 1600)
     }
   } catch {
-    dialMessage.value = 'Select and copy your word above.'
+    dialMessage.value = 'Select and copy your code above.'
   }
 }
 function resumeCall() {
@@ -262,6 +271,7 @@ const dialog = ref<HTMLDialogElement>(),
   copied = ref(false)
 const modal = useModal(dialog)
 const pane = ref<
+  | 'Your name'
   | 'Call options'
   | 'Recording'
   | 'Chat'
@@ -322,7 +332,7 @@ const info = computed(
 const inUseSignal = computed(() => (active.value ? assisted.value : settings.signal))
 const localMode = computed(() => !settings.signal && !settings.ice)
 const canShare = !!navigator.share
-let wordTimer = 0,
+let numberTimer = 0,
   copyTimer = 0,
   previous: HTMLElement | null = null
 
@@ -332,7 +342,14 @@ function remember(event: MouseEvent) {
   if (!dialog.value?.open && event.target instanceof Element) previous = event.target.closest('button')
 }
 function lockLeaving(el: Element) {
-  if (el instanceof HTMLElement) el.inert = true
+  if (el instanceof HTMLElement) {
+    // KEEP: during the handset-to-grid transition two End buttons used to
+    // be exposed at once. The display-name call test verifies a single action.
+    if (document.activeElement instanceof HTMLElement && el.contains(document.activeElement))
+      document.activeElement.blur()
+    el.inert = true
+    el.setAttribute('aria-hidden', 'true')
+  }
   if (el.classList.contains('invite-ready'))
     el.querySelector('textarea[readonly]')?.removeAttribute('aria-label')
 }
@@ -374,6 +391,15 @@ function config() {
     probe.close()
   }
   return servers
+}
+function editName() {
+  nameDraft.value = name.value
+  show('Your name')
+}
+function saveName() {
+  name.value = nameDraft.value.trim()
+  if (active.value) call.update()
+  hide()
 }
 function save() {
   try {
@@ -509,7 +535,7 @@ async function join(data: Invitation) {
   if (active.value) return
   const op = ++operation
   try {
-    myWord.value ||= word.value
+    myNumber.value ||= address.value
     const task = call.join(data, config())
     if (data.type === 'offer') show('Send your reply')
     else hide()
@@ -596,7 +622,7 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   if (leaveEvent?.type === 'pagehide') recording.discard()
   muted.clear()
   call.leave(!!reload)
-  myWord.value = phoneName.value = destination.value = ''
+  originalCaller.value = myNumber.value = phoneName.value = destination.value = ''
   devices.close()
   warning.value = ''
   response.value = ''
@@ -631,7 +657,7 @@ watch(
 )
 watch([active, incoming, rejoin, () => settings.signal], refreshLine)
 let previewBeforeRing: { audio: boolean; video: boolean } | undefined
-// A camera change can leave the phone view while the word call is still connecting.
+// A camera change can leave the phone view while the dialed call is still connecting.
 watch([count, active, ringing], ([total], _, cleanup) => {
   if (!phoneSession || !active.value || total > 1 || ringing.value) return
   const timer = window.setTimeout(() => {
@@ -663,12 +689,6 @@ watch(
       (people.value.length > 1 || people.value.some((p) => p.video === 'on') || state.video === 'on')
     )
       phoneName.value = ''
-  },
-)
-watch(
-  () => people.value[0]?.name,
-  (n) => {
-    if (phoneName.value === 'Rejoining' && n && n !== 'Guest') phoneName.value = n
   },
 )
 call.onHangup(() => {
@@ -719,7 +739,7 @@ onUnmounted(() => {
   running = false
   end()
   clearTimeout(copyTimer)
-  clearTimeout(wordTimer)
+  clearTimeout(numberTimer)
 })
 </script>
 <template>
@@ -805,6 +825,8 @@ onUnmounted(() => {
           <Tile
             local
             @retry="devices.retryCamera"
+            :display-name="name"
+            @rename="editName"
             :swapping="switching"
             @swapped="devices.finishSwitch"
             :lens="enabled('video') ? cameraLabel : undefined"
@@ -849,7 +871,7 @@ onUnmounted(() => {
             />
           </TransitionGroup>
         </div>
-        <div class="controls">
+        <div class="controls" :aria-hidden="phoneMode">
           <button
             type="button"
             v-for="k in ['audio', 'video'] as const"
@@ -922,36 +944,37 @@ onUnmounted(() => {
       <Transition name="pop" @before-leave="freezeControl">
         <section v-if="!active" class="setup">
           <template v-if="settings.signal && !incoming">
-            <h1 class="word-title">Your word</h1>
+            <h1 class="number-title">Your Ripple code</h1>
             <button
               type="button"
-              class="your-word"
-              :disabled="!word"
-              :aria-label="word ? 'Copy your word' : 'Connecting'"
-              @click="copyWord"
+              class="your-number"
+              :disabled="!address"
+              :aria-label="address ? 'Copy your code' : 'Connecting'"
+              @click="copyNumber"
             >
-              <i :class="{ ready: !!word }"></i>
-              <span :key="word">{{ word || 'Connecting' }}</span>
-              <Icon :icon="wordCopied ? Check : Copy" />
+              <i :class="{ ready: !!address }"></i>
+              <span :key="address">{{ formatNumber(address) || 'Connecting' }}</span>
+              <Icon :icon="numberCopied ? Check : Copy" />
             </button>
             <form class="dial-form" @submit.prevent="preflight(ring)">
               <label class="field"
                 ><Icon :icon="Phone" /><input
-                  aria-label="Their word"
-                  placeholder="Their word"
+                  type="tel"
+                  aria-label="Their six-digit code"
+                  placeholder="Their six-digit code"
                   v-model="destination"
                   autocomplete="off"
                   autocapitalize="none"
-                  inputmode="text"
+                  inputmode="numeric"
                   enterkeyhint="go"
-                  maxlength="10"
+                  maxlength="12"
                   spellcheck="false"
               /></label>
-              <div class="word-actions">
+              <div class="dial-actions">
                 <button
                   type="submit"
                   class="pill primary"
-                  :disabled="!supportedCall || line !== 'ready' || !destination.trim()"
+                  :disabled="!supportedCall || line !== 'ready' || !normalizeNumber(destination)"
                 >
                   <Icon :icon="Phone" /><span>Dial</span>
                 </button>
@@ -1026,11 +1049,12 @@ onUnmounted(() => {
         </div>
       </Transition>
     </main>
-    <Transition name="phone">
+    <Transition name="phone" @before-leave="lockLeaving">
       <PhoneScreen
         v-if="phoneMode"
         :stage="phoneState"
-        :peer="phoneName || peer"
+        :peer="phoneName === 'Rejoining' ? '' : formatNumber(phoneName || peer)"
+        :label="identity"
         :audio="enabled('audio')"
         :video="enabled('video')"
         :lens="cameraLabel"
@@ -1065,7 +1089,27 @@ onUnmounted(() => {
       </div>
       <Transition name="swap" @before-leave="lockLeaving">
         <div v-if="pane" :key="pane" class="sheet">
-          <template v-if="pane === 'Call options'">
+          <template v-if="pane === 'Your name'">
+            <form class="stack" @submit.prevent="saveName">
+              <input
+                aria-label="Display name"
+                maxlength="32"
+                v-model="nameDraft"
+                placeholder="Optional display name"
+                autocomplete="off"
+                dir="auto"
+              />
+              <p>
+                Other people see this name when you call. Leave it empty to use your Ripple code. It
+                resets when you refresh.
+              </p>
+              <button type="submit" class="pill primary">Save</button>
+            </form>
+          </template>
+          <template v-else-if="pane === 'Call options'">
+            <button type="button" class="row" @click="editName">
+              Display name <Icon :icon="ChevronRight" />
+            </button>
             <button type="button" class="row" @click="audioMenu">
               Audio devices <Icon :icon="Volume2" />
             </button>
@@ -1168,7 +1212,7 @@ onUnmounted(() => {
               :value="shareLink"
               @focus="($event.target as HTMLTextAreaElement).select()"
             ></textarea>
-            <div class="word-actions">
+            <div class="dial-actions">
               <button type="button" class="pill secondary" @click="copy">
                 <Icon :icon="copied ? Check : Copy" /><span>{{ copied ? 'Copied' : 'Copy link' }}</span>
               </button>
@@ -1314,14 +1358,9 @@ onUnmounted(() => {
             />
           </template>
           <template v-else-if="pane === 'Settings'">
-            <label v-if="settings.signal && !active" class="stack"
-              >Display name<input
-                v-model="name"
-                maxlength="32"
-                aria-label="Your name"
-                :placeholder="word || 'Optional'"
-                autocomplete="off"
-            /></label>
+            <button type="button" class="row" @click="editName">
+              Display name <Icon :icon="ChevronRight" />
+            </button>
             <button type="button" class="row" @click="audioMenu">
               Audio devices <Icon :icon="Volume2" />
             </button>

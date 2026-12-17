@@ -1,6 +1,6 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
-import { MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
+import { Pencil, MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
 import Icon from './Icon.vue'
@@ -24,10 +24,12 @@ const props = defineProps<{
   fill?: boolean
   swapping?: boolean
   lens?: string
+  displayName?: string
   sink?: string
   liquid?: boolean
 }>()
 const emit = defineEmits<{
+  rename: []
   remove: []
   pin: []
   mute: []
@@ -382,9 +384,15 @@ function resume() {
         <Icon :icon="pinned ? PinOff : Pin" />
       </button>
     </Transition>
-    <div v-if="local" class="tag">
-      <span>{{ lens || 'You' }}</span>
-    </div>
+    <button
+      v-if="local"
+      class="tag self-label"
+      type="button"
+      aria-label="Edit display name"
+      @click="emit('rename')"
+    >
+      <span>{{ lens || displayName || 'You' }}</span><Icon :icon="Pencil" />
+    </button>
     <button
       v-else
       type="button"

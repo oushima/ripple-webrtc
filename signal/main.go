@@ -32,7 +32,8 @@ type client struct {
 }
 
 type event struct {
-	Word   string          `json:"word,omitempty"`
+	Number string          `json:"number,omitempty"`
+	Name   string          `json:"name,omitempty"`
 	Room   string          `json:"room,omitempty"`
 	Type   string          `json:"type"`
 	ID     string          `json:"id,omitempty"`

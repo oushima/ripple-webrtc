@@ -16,10 +16,10 @@ func newLine(t *testing.T, d *directory) *line {
 	c := &client{send: make(chan []byte, 16), cancel: func() { t.Error("unexpected overflow") }}
 	l := d.register(c)
 	if l == nil {
-		t.Fatal("no word")
+		t.Fatal("no number")
 	}
-	if e := take(t, l); e.Type != "ready" || e.Word != l.id || len(e.Word) > 10 {
-		t.Fatal("word assignment")
+	if e := take(t, l); e.Type != "ready" || e.Number != l.id || len(e.Number) != 6 {
+		t.Fatal("number assignment")
 	}
 	t.Cleanup(func() { d.unregister(l) })
 	return l
@@ -38,17 +38,17 @@ func take(t *testing.T, l *line) event {
 		return event{}
 	}
 }
-func TestWordHandshake(t *testing.T) {
+func TestNumberHandshake(t *testing.T) {
 	var d directory
 	a, b, c := newLine(t, &d), newLine(t, &d), newLine(t, &d)
 	if a.id == b.id || a.id == c.id || b.id == c.id {
 		t.Fatal("duplicate live address")
 	}
-	req := event{Type: "dial", ID: randomID(), Word: b.id}
+	req := event{Type: "dial", ID: randomID(), Number: b.id, Name: "  River  "}
 	ring := func() string {
 		d.handle(a, req)
 		sending, receiving := take(t, a), take(t, b)
-		if sending.Type != "ringing" || receiving.Type != "incoming" || receiving.Word != a.id || receiving.Room != "" || sending.Room != "" || !valid.MatchString(receiving.ID) {
+		if sending.Type != "ringing" || receiving.Type != "incoming" || receiving.Number != a.id || receiving.Name != "River" || receiving.Room != "" || sending.Room != "" || !valid.MatchString(receiving.ID) {
 			t.Fatal("premature room or forged caller")
 		}
 		return receiving.ID
@@ -86,7 +86,7 @@ func TestDeclineFloodAndCleanup(t *testing.T) {
 	b := newLine(t, &d)
 	for i := 0; i < 5; i++ {
 		a := newLine(t, &d)
-		d.handle(a, event{Type: "dial", ID: randomID(), Word: b.id})
+		d.handle(a, event{Type: "dial", ID: randomID(), Number: b.id})
 		e := take(t, a)
 		if i == 4 {
 			if e.Type != "unavailable" || len(b.send) > 0 {
@@ -105,7 +105,7 @@ func TestDeclineFloodAndCleanup(t *testing.T) {
 		}
 	}
 }
-func TestWordWebSocket(t *testing.T) {
+func TestNumberWebSocket(t *testing.T) {
 	s := httptest.NewServer(routes("", "https://sample.example"))
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -120,7 +120,23 @@ func TestWordWebSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	var response event
-	if wsjson.Read(ctx, ws, &response) != nil || response.Type != "ready" || response.Word == "" {
-		t.Fatal("no word on landing")
+	if wsjson.Read(ctx, ws, &response) != nil || response.Type != "ready" || response.Number == "" {
+		t.Fatal("no number on landing")
+	}
+}
+
+func TestSixDigitCodes(t *testing.T) {
+	var d directory
+	for i := 0; i < 1000; i++ {
+		l := d.register(&client{send: make(chan []byte, 4), cancel: func() {}})
+		if l == nil || len(l.id) != 6 || strings.Trim(l.id, "0123456789") != "" {
+			t.Fatal("invalid code")
+		}
+		if take(t, l).Number != l.id {
+			t.Fatal("wrong code assigned")
+		}
+	}
+	if len(d.entries) != 1000 {
+		t.Fatal("live code reused")
 	}
 }
