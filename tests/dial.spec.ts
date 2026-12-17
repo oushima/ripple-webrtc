@@ -207,9 +207,18 @@ test('the same code and invitation survive entering and leaving a room', async (
             a.offsetLeft + a.offsetWidth < b.offsetLeft &&
             Math.abs(a.offsetWidth - b.offsetWidth) <= 1,
           copy: rect(link).right <= rect(copy).left + 1 && rect(copy).top < rect(link).bottom,
+          unclipped:
+            getComputedStyle(link).borderRadius === '0px' &&
+            link.scrollHeight <= link.clientHeight + 1 &&
+            link.scrollWidth <= link.clientWidth + 1,
         }
       })
-      expect(geometry, String(width)).toEqual({ centered: true, pair: true, copy: true })
+      expect(geometry, String(width)).toEqual({
+        centered: true,
+        pair: true,
+        copy: true,
+        unclipped: true,
+      })
     }
     await button(page, 'Share').click()
     await expect(page.locator('body')).toHaveAttribute('data-shared', url)

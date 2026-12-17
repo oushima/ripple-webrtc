@@ -1821,7 +1821,10 @@ button.tag {
   height: 60px;
   field-sizing: content;
   background: transparent;
-  word-break: break-all;
+  /* KEEP: only round the wrapper. The inner 16px radius clipped 112 bright
+     pixels at the start of the URL in mobile WebKit (dial.spec.ts). */
+  border-radius: 0;
+  word-break: normal;
   padding: 0;
   user-select: text;
 }
