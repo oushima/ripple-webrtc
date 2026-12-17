@@ -1,4 +1,14 @@
-import { computed, reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
+import {
+  computed,
+  reactive,
+  shallowReactive,
+  ref,
+  shallowRef,
+  onMounted,
+  onUnmounted,
+  nextTick,
+} from 'vue'
+import { useAudioDevices } from './audioDevices'
 import { cameraBudget, defaultQuality, type CameraMode } from './quality'
 import { appleMobile, processVideo, type Effect } from './effects'
 import type { DeviceState, MediaKind } from './call'
@@ -13,9 +23,8 @@ export function useDevices(
   const switching = ref(false)
   const cameraLabel = ref('Camera'),
     flipLabel = ref('Switch')
-  const sources = shallowRef<MediaDeviceInfo[]>([]),
-    micId = ref(''),
-    speakerId = ref('')
+  const routes = useAudioDevices()
+  const { micId, speakerId } = routes
   const state = reactive<Record<MediaKind, DeviceState>>({ audio: 'off', video: 'off' })
   const grants = reactive<Record<MediaKind, string>>({ audio: 'Unknown', video: 'Unknown' })
   const preview = shallowRef<MediaStream>()
@@ -38,7 +47,8 @@ export function useDevices(
     canFlip = ref(false)
   let outgoing: MediaStreamTrack | undefined
   let adjusting: MediaStreamTrack | undefined
-  const raw: Partial<Record<MediaKind, MediaStreamTrack>> = {}
+  // Track replacement must also refresh the recorder while state stays on.
+  const raw = shallowReactive<Partial<Record<MediaKind, MediaStreamTrack>>>({})
   const mode = computed<CameraMode>(() =>
     effect.value === 'Blur' ? 'blur' : effect.value !== 'Original' || touched() ? 'effect' : 'raw',
   )
@@ -171,7 +181,9 @@ export function useDevices(
       if (preview.value?.getVideoTracks()[0] !== input)
         preview.value = input ? new MediaStream([input]) : undefined
     }
-    if (raw[kind]) state[kind] = raw[kind].muted ? 'paused' : media ? 'on' : 'starting'
+    const capture = raw[kind]
+    if (capture)
+      state[kind] = !capture.enabled ? 'off' : capture.muted ? 'paused' : media ? 'on' : 'starting'
     changed(kind)
   }
   function clearFilter() {
@@ -196,6 +208,7 @@ export function useDevices(
         cameraLabel.value = 'Camera'
       }
     }
+    if (kind === 'audio') routes.actual.value = undefined
     const t = raw[kind]
     delete raw[kind]
     t?.stop()
@@ -281,6 +294,15 @@ export function useDevices(
     if (next === 'Aura') pipeline.setShade(shade)
     void pipeline.set(next, photo)
   }
+  // KEEP: muting used to end the source and prompt for another one.
+  // Change to silence synchronously on the negotiated track (audio-routes.spec.ts).
+  function toggleMuted() {
+    const t = raw.audio
+    if (!t || t.readyState !== 'live') return false
+    t.enabled = !t.enabled
+    state.audio = t.enabled ? (t.muted ? 'paused' : 'on') : 'off'
+    return true
+  }
   async function toggle(
     kind: MediaKind,
     deviceId?: string,
@@ -308,7 +330,7 @@ export function useDevices(
     const requested = budget
     const micRequest = audioVersion
     const video: MediaTrackConstraints = constraints()
-    if (deviceId) {
+    if (deviceId && kind === 'video') {
       video.deviceId = { exact: deviceId }
       delete video.facingMode
     }
@@ -317,22 +339,36 @@ export function useDevices(
       video.facingMode = { exact: opposite }
     }
     const audio: MediaTrackConstraints = audioSettings()
-    if (micId.value) audio.deviceId = { exact: micId.value }
+    const input = kind === 'audio' && swap ? deviceId : micId.value
+    if (input) audio.deviceId = { exact: input }
     try {
       let stream: MediaStream
       try {
         stream = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio } : { video })
       } catch (e) {
         if (
-          !opposite ||
-          !deviceId ||
-          id !== version.video ||
-          !['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
-        )
-          throw e
-        delete video.facingMode
-        video.deviceId = { exact: deviceId }
-        stream = await navigator.mediaDevices.getUserMedia({ video })
+          kind === 'audio' &&
+          audio.deviceId &&
+          id === version.audio &&
+          !swap &&
+          ['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
+        ) {
+          delete audio.deviceId
+          micId.value = ''
+          stream = await navigator.mediaDevices.getUserMedia({ audio })
+          routes.error.value = 'Saved microphone unavailable. Using the system default.'
+        } else {
+          if (
+            !opposite ||
+            !deviceId ||
+            id !== version.video ||
+            !['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
+          )
+            throw e
+          delete video.facingMode
+          video.deviceId = { exact: deviceId }
+          stream = await navigator.mediaDevices.getUserMedia({ video })
+        }
       }
       if (id !== version[kind]) {
         stream.getTracks().forEach((t) => t.stop())
@@ -373,7 +409,12 @@ export function useDevices(
         void listCameras()
         applyEffect(effect.value)
       } else {
+        const previous = raw.audio
+        if (previous) t.enabled = previous.enabled
         raw.audio = t
+        if (swap) routes.selectMic(input ?? '')
+        routes.actual.value = t.getSettings()
+        previous?.stop()
         t.onmute = t.onunmute = () => {
           if (raw.audio === t) publish('audio')
         }
@@ -383,6 +424,10 @@ export function useDevices(
       }
     } catch (error) {
       if (id !== version[kind]) return
+      if (kind === 'audio' && swap && raw.audio?.readyState === 'live') {
+        routes.error.value = 'Could not switch microphone. The previous microphone is still selected.'
+        return
+      }
       const blocked =
         error instanceof DOMException && ['SecurityError', 'NotAllowedError'].includes(error.name)
       if (blocked) grants[kind] = 'Blocked'
@@ -396,13 +441,14 @@ export function useDevices(
       )
     }
   }
-  async function listCameras() {
+  async function listCameras(change?: Event) {
     const source = raw.video,
       serial = ++listing
     try {
       const list = await navigator.mediaDevices.enumerateDevices()
       if (serial !== listing || disposed) return
-      sources.value = list.filter((d) => d.kind !== 'videoinput' && d.deviceId)
+      routes.update(list, change?.type === 'devicechange')
+      if (raw.audio) routes.actual.value = raw.audio.getSettings()
       if (!source || source !== raw.video) return
       cameras = Array.from(
         new Map(
@@ -436,8 +482,23 @@ export function useDevices(
     await toggle('video', id, true, opposite)
   }
   function selectMic(device: string) {
-    micId.value = device
-    if (raw.audio || state.audio === 'starting') {
+    const previous = raw.audio
+    if (previous?.enabled) {
+      // KEEP: save the new mic only after successful capture. An early
+      // save made a failed selection impossible to retry (audio-routes.spec.ts).
+      if (device === previous.getSettings().deviceId || (!device && !micId.value)) {
+        version.audio++
+        routes.selectMic(device)
+        return
+      }
+      void toggle('audio', device, true)
+      return
+    }
+    routes.selectMic(device)
+    if (previous) {
+      // Choosing a new input while muted must never open it.
+      stop('audio')
+    } else if (state.audio === 'starting') {
       stop('audio')
       void toggle('audio')
     }
@@ -478,11 +539,9 @@ export function useDevices(
     effect.value = 'Original'
     touch.Polish = touch.Lighting = touch.Warmth = 0
     resizeCall(0)
-    micId.value = speakerId.value = ''
     facing.value = 'user'
     direction = nextCamera = undefined
     cameras = []
-    sources.value = []
     photo = undefined
   }
   let checks = Promise.resolve()
@@ -503,6 +562,7 @@ export function useDevices(
           resolve()
         })
       })
+      if (speakerId.value || micId.value) void listCameras()
       navigator.mediaDevices.addEventListener?.('devicechange', listCameras)
     }
   })
@@ -520,7 +580,9 @@ export function useDevices(
     finishSwitch,
     listAudio: listCameras,
     selectMic,
-    sources,
+    routes,
+    release: stop,
+    toggleMuted,
     micId,
     speakerId,
     permissionsReady: () => checks,

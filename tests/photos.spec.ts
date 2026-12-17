@@ -56,7 +56,10 @@ test('photo editing, pan, reset, rotate, flip and cancellation work without a ca
         await button(page, orientation).click()
         const dialog = page.getByRole('dialog', { name: 'Edit photo' })
         await expect
-          .poll(() => dialog.evaluate((el) => el.scrollHeight - el.clientHeight), { timeout: 1700 })
+          .poll(
+            () => dialog.locator('.sheet-scroll').evaluate((el) => el.scrollHeight - el.clientHeight),
+            { timeout: 1700 },
+          )
           .toBeLessThanOrEqual(1)
       }
     }

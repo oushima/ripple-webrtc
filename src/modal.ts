@@ -3,7 +3,10 @@ import { onBeforeUnmount, type Ref } from 'vue'
 // KEEP: a 600px backdrop gesture used to move the page by 600px (mobile.spec.ts).
 // Closing stays modal until the actual animation ends. On iOS locking only
 // the dialog's scroller still lets a drag on the backdrop move the page.
-export function useModal(element: Ref<HTMLDialogElement | undefined>) {
+export function useModal(
+  element: Ref<HTMLDialogElement | undefined>,
+  scroller: Ref<HTMLElement | undefined>,
+) {
   let locked = false,
     x = 0,
     y = 0,
@@ -42,7 +45,7 @@ export function useModal(element: Ref<HTMLDialogElement | undefined>) {
     }
     if (!dialog.open) dialog.showModal()
     dialog.focus({ preventScroll: true })
-    dialog.scrollTop = 0
+    if (scroller.value) scroller.value.scrollTop = 0
   }
   function close(immediate: boolean, after: () => void) {
     const dialog = element.value
@@ -60,7 +63,7 @@ export function useModal(element: Ref<HTMLDialogElement | undefined>) {
       return
     }
     const done = (e: AnimationEvent) => {
-      if (e.target === dialog && e.animationName === 'sheet-dismiss') finish()
+      if (e.target === dialog && ['sheet-dismiss', 'route-dismiss'].includes(e.animationName)) finish()
     }
     dialog.addEventListener('animationend', done)
     const fallback = window.setTimeout(finish, 550)

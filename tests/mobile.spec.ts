@@ -1,4 +1,121 @@
 import { test, expect, button, setup } from './fixtures'
+
+test('the native scrollbar ends inside both lower curves and leaves the title fixed', async ({
+  page,
+}) => {
+  await setup(page)
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari' }),
+  )
+  await page.goto('/')
+  await button(page, 'Settings').click()
+  await button(page, 'Camera and microphone').click()
+  const dialog = page.getByRole('dialog', { name: 'Device access' })
+  await expect(dialog).toBeVisible()
+  await page.waitForTimeout(540)
+  for (const [width, height] of [
+    [320, 568],
+    [402, 714],
+    [568, 320],
+    [820, 680],
+    [1440, 640],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(520)
+    const result = await dialog.evaluate(async (node) => {
+      const el = node as HTMLElement
+      const area = el.querySelector<HTMLElement>('.sheet-scroll')!
+      const title = el.querySelector('.sheet-head')!
+      const initial = title.getBoundingClientRect().top
+      area.scrollTop = area.scrollHeight
+      await new Promise(requestAnimationFrame)
+      const r = el.getBoundingClientRect(),
+        s = area.getBoundingClientRect()
+      const radius = parseFloat(getComputedStyle(el).borderBottomRightRadius)
+      const inside = (gap: number) =>
+        Math.hypot(radius - gap, radius - (r.bottom - s.bottom)) <= radius + 0.1
+      const last = area.querySelector('.sheet:not([inert])')!.lastElementChild!.getBoundingClientRect()
+      return {
+        fixed: Math.abs(initial - title.getBoundingClientRect().top) < 1,
+        inside: inside(s.left - r.left) && inside(r.right - s.right),
+        outside: el.scrollTop,
+        scrolled: area.scrollTop > 0,
+        reachable: last.bottom <= s.bottom + 1,
+        noOverflow: area.scrollWidth <= area.clientWidth + 1,
+      }
+    })
+    expect(result, String(width)).toEqual({
+      fixed: true,
+      inside: true,
+      outside: 0,
+      scrolled: true,
+      reachable: true,
+      noOverflow: true,
+    })
+  }
+})
+test('installation uses scope-relative URLs and valid pinned icons and never includes an invitation', async ({
+  page,
+}) => {
+  await setup(page)
+  await page.goto('/')
+  const data = await page.evaluate(async () => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]')!
+    const url = new URL(link.href)
+    const m = await (await fetch(url)).json()
+    const sample = new URL('https://example.invalid/demo/manifest.webmanifest')
+    const icons = []
+    for (const entry of m.icons) {
+      const image = new Image()
+      image.src = new URL(entry.src, url).href
+      await image.decode()
+      icons.push([image.width, image.height])
+    }
+    return {
+      start: new URL(m.start_url, sample).href,
+      id: m.id,
+      scope: m.scope,
+      display: m.display,
+      icons,
+      touch: !!document.querySelector('link[rel=apple-touch-icon]'),
+    }
+  })
+  expect(data).toEqual({
+    start: 'https://example.invalid/demo/',
+    id: './',
+    scope: './',
+    display: 'standalone',
+    icons: [
+      [192, 192],
+      [512, 512],
+    ],
+    touch: true,
+  })
+})
+test('page gestures preserve scale without disabling normal scrolling', async ({ page }) => {
+  await setup(page)
+  await page.addInitScript(() => {
+    if (!('ongesturestart' in window)) Object.defineProperty(window, 'ongesturestart', { value: null })
+  })
+  await page.goto('/')
+  await button(page, 'Settings').click()
+  const result = await page.evaluate(() => {
+    const el = document.querySelector('.sheet-scroll')!
+    const dispatch = (name: string) => {
+      const event = new Event(name, { cancelable: true, bubbles: true })
+      if (name === 'touchmove') Object.defineProperty(event, 'touches', { value: [{ identifier: 1 }] })
+      return !el.dispatchEvent(event)
+    }
+    return [
+      dispatch('gesturestart'),
+      dispatch('gesturechange'),
+      dispatch('touchmove'),
+      getComputedStyle(el).touchAction,
+      visualViewport?.scale,
+    ]
+  })
+  expect(result).toEqual([true, true, false, 'pan-x pan-y', 1])
+})
 test('allowed but unavailable mic does not block connection', async ({ page }) => {
   await setup(page)
   await page.addInitScript(() =>
@@ -53,8 +170,8 @@ test('settings captures scroll, keeps focus and visibly animates dismissal', asy
   expect(
     await page.evaluate(() => document.querySelector('header')!.getBoundingClientRect().top),
   ).toBeCloseTo(old, 0)
-  await page.locator('dialog').evaluate((el) => (el.scrollTop = 500))
-  expect(await page.locator('dialog').evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await page.locator('.sheet-scroll').evaluate((el) => (el.scrollTop = 500))
+  expect(await page.locator('.sheet-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   const samples = await page.evaluate(async () => {
     const dialog = document.querySelector('dialog')!
     const values: number[] = []

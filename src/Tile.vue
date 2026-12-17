@@ -106,22 +106,44 @@ watchEffect(
   },
   { flush: 'post' },
 )
-watchEffect(() => {
-  if (sound.value) sound.value.muted = !!props.silenced
-})
+// KEEP: never play into the default speaker while a saved headset is
+// still being selected (audio-routes.spec.ts).
+const routingPending = ref(false)
+watchEffect(
+  () => {
+    if (sound.value)
+      sound.value.muted = routingPending.value || !!props.silenced || props.user.audio !== 'on'
+  },
+  { flush: 'sync' },
+)
 let routing = Promise.resolve()
-watch([sound, () => props.sink], () => {
-  routing = routing.then(async () => {
-    const el = sound.value
-    const id = props.sink || ''
-    if (!el?.setSinkId || el.sinkId === id) return
-    try {
-      await el.setSinkId(id)
-    } catch {
-      if (sound.value === el && (props.sink || '') === id) emit('routeError')
+watch(
+  [sound, () => props.sink],
+  ([el, next], _, cleanup) => {
+    if (!el) return
+    const id = next || ''
+    let stale = false
+    cleanup(() => {
+      stale = true
+    })
+    if (!el.setSinkId) {
+      routingPending.value = false
+      return
     }
-  })
-})
+    if (!routingPending.value && el.sinkId === id) return
+    routingPending.value = true
+    routing = routing.then(async () => {
+      if (stale) return
+      try {
+        if (el.sinkId !== id) await el.setSinkId(id)
+        if (!stale) routingPending.value = false
+      } catch {
+        if (!stale) emit('routeError')
+      }
+    })
+  },
+  { flush: 'sync' },
+)
 const still = ref<HTMLCanvasElement>()
 const held = ref(false)
 let resetStill = 0,
@@ -207,9 +229,11 @@ const blockedVideo = ref(false)
 watch(blockedVideo, (value) => {
   if (props.local) emit('playbackBlocked', value)
 })
-const tap = computed(() => blockedVideo.value || blockedAudio.value)
+const tap = computed(() => blockedVideo.value || (blockedAudio.value && props.user.audio === 'on'))
 const playing = ref(false)
-const videoOn = computed(() => held.value || (props.user.video === 'on' && playing.value))
+const videoOn = computed(
+  () => held.value || ((props.user.video === 'on' || props.user.video === 'paused') && playing.value),
+)
 const label = computed(() => (props.local ? 'You' : props.user.name || 'Guest'))
 const initials = computed(() =>
   (props.local ? props.displayName || '' : props.user.name)
@@ -270,10 +294,15 @@ function bind(kind: 'audio' | 'video') {
   }
   // KEEP: watch the media identity, not the entire presence object. Updating
   // a name or microphone used to pause the live camera on every change.
-  const enabled = computed(
-    () =>
-      props.user[kind] === 'on' || !!(kind === 'video' && props.local && props.user.video === 'paused'),
-  )
+  // KEEP: transient capture pauses and a sender's muted audio must not
+  // detach and recreate the remote player (audio-routes.spec.ts).
+  let heard: MediaStream | undefined
+  const enabled = computed(() => {
+    const state = props.user[kind]
+    return (
+      state === 'on' || state === 'paused' || (kind === 'audio' && !!heard && heard === props.stream)
+    )
+  })
   watch(
     [output, () => props.stream, enabled],
     ([el, stream, on], _, cleanup) => {
@@ -300,6 +329,7 @@ function bind(kind: 'audio' | 'video') {
         if (el.srcObject instanceof MediaStream && el.srcObject.getTracks()[0] === tracks[0]) return
         // KEEP: iOS can deliver a muted track before playback. Attach it
         // immediately and accept a decoded frame without waiting on playing.
+        if (kind === 'audio') heard = stream
         el.srcObject = kind === 'video' && props.local ? stream : new MediaStream(tracks)
         if (kind === 'video') {
           const video = el as HTMLVideoElement
@@ -315,12 +345,34 @@ function bind(kind: 'audio' | 'video') {
         }
         void play()
       }
+      function resumeInterrupted() {
+        if (
+          !document.hidden &&
+          el?.paused &&
+          el.srcObject &&
+          !blocked.value &&
+          props.user[kind] === 'on'
+        )
+          void play()
+      }
+      const stopWatching = watch(
+        () => props.user[kind],
+        (state, old) => {
+          if (state === 'on' && old !== 'on') resumeInterrupted()
+        },
+      )
       attach()
+      el.addEventListener('pause', resumeInterrupted)
+      document.addEventListener('visibilitychange', resumeInterrupted)
       stream.addEventListener('addtrack', attach)
       cleanup(() => {
         clearTimeout(timer)
         if (frame) (el as HTMLVideoElement).cancelVideoFrameCallback(frame)
         stream.removeEventListener('addtrack', attach)
+        stopWatching()
+        el.removeEventListener('pause', resumeInterrupted)
+        document.removeEventListener('visibilitychange', resumeInterrupted)
+        heard = undefined
         el.pause()
         el.srcObject = null
       })

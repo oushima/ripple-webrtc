@@ -96,6 +96,16 @@
   box-sizing: border-box;
 }
 html,
+body,
+.sheet-scroll,
+.board,
+.conversation,
+.sticker-tray,
+.phone-screen,
+textarea {
+  touch-action: pan-x pan-y;
+}
+html,
 body {
   overflow-x: clip;
   margin: 0;
@@ -763,8 +773,7 @@ dialog {
   color: var(--ink);
   padding: 0;
   width: min(440px, calc(100% - 32px));
-  overflow: hidden auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   border-radius: 30px;
   border: 0;
   box-shadow: var(--shadow);
@@ -775,7 +784,22 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog[open] {
+  display: flex;
+  flex-direction: column;
   animation: arrive var(--move);
+}
+/* KEEP: the native indicator used to extend through the corner on iOS.
+   Inset the scrollport inside the radius, including the bottom (mobile.spec.ts). */
+.sheet-scroll {
+  position: relative;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  margin: 0 10px 10px;
+  scrollbar-width: thin;
+}
+.sheet-scroll > .swap-leave-active {
+  top: 0;
 }
 dialog::backdrop {
   background: var(--veil);
@@ -830,8 +854,8 @@ dialog::backdrop {
 
 .sheet-head {
   padding: 20px 24px 12px;
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   background: var(--surface);
   z-index: 2;
 }
@@ -858,7 +882,7 @@ dialog::backdrop {
   gap: 16px;
 }
 .sheet {
-  padding: 8px 24px 26px;
+  padding: 8px 14px 16px;
 }
 .sheet p {
   font-size: 15px;
@@ -1171,6 +1195,121 @@ figcaption {
 .rows small {
   margin-left: 5px;
 }
+
+/* The phone menu starts at the Audio control. The same choices appear as a
+   regular page when reached through Settings. */
+dialog.audio-popover {
+  inset: var(--menu-y, 12px) auto auto var(--menu-x, 12px);
+  margin: 0;
+  width: min(340px, 100% - 24px);
+  border-radius: 28px;
+  max-height: min(86dvh, 100svh - 28px);
+  animation: route-arrive 450ms var(--spring);
+}
+dialog.audio-popover::backdrop {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  background: rgb(0 20 12 / 0.18);
+}
+dialog.audio-popover.closing {
+  animation: route-dismiss 275ms cubic-bezier(0.36, 0.03, 0.69, 0.36) both;
+}
+@keyframes route-arrive {
+  from {
+    transform: translate(var(--button-x), var(--button-y))
+      scale(var(--button-width), var(--button-height));
+    opacity: 0.3;
+    border-radius: 50%;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    border-radius: 28px;
+  }
+}
+@keyframes route-dismiss {
+  to {
+    transform: translate(var(--button-x), var(--button-y))
+      scale(var(--button-width), var(--button-height));
+    opacity: 0;
+    border-radius: 50%;
+  }
+}
+.audio-popover .sheet-head {
+  padding: 10px 18px 0;
+}
+.audio-popover h2 {
+  font-size: 19px;
+}
+.audio-popover .sheet {
+  padding: 0 6px 6px;
+  gap: 8px;
+}
+.audio-popover .route-done {
+  font-size: 16px;
+  min-width: 50px;
+}
+.audio-popover .sheet > * {
+  animation: fade 210ms var(--out) 80ms backwards;
+}
+.route-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 5px;
+}
+.route-heading h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+.route-heading .text {
+  font-size: 14px;
+  min-height: 40px;
+}
+.route-list button[aria-pressed] {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 20px;
+  align-items: center;
+  justify-items: start;
+  gap: 12px;
+  min-height: 49px;
+  padding: 10px 14px;
+  transition: background-color var(--short);
+}
+.route-list button[aria-pressed] > .icon {
+  width: 20px;
+  height: 20px;
+}
+.route-list .route-check {
+  color: var(--action);
+  grid-column: 3;
+}
+.route-list button[aria-pressed='true'] > .icon {
+  color: var(--action);
+}
+.route-list button[aria-pressed='true'] > span:not(.icon) {
+  font-weight: 620;
+}
+.route-group p {
+  margin: 8px 5px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mic-action {
+  justify-content: center;
+  gap: 8px;
+  color: var(--action);
+}
+.audio-popover .mic-action {
+  margin-top: 5px;
+  min-height: 46px;
+  padding: 8px;
+}
+
 [role='switch'] i {
   display: flex;
   align-items: center;
@@ -1499,7 +1638,7 @@ input[type='range'] {
     max-height: min(86dvh, 100svh - 36px);
   }
   .sheet {
-    padding: 6px 20px 24px;
+    padding: 6px 10px 14px;
   }
   .sheet-head {
     padding: 16px 20px 12px;
@@ -2234,7 +2373,7 @@ button.tag {
 /* KEEP: the old editor overflowed by 126px at 320 x 568. Reserve space
    for both actions in either crop orientation (photos.spec.ts). */
 .sheet:has(> .photo-editor) {
-  padding-block: 4px 12px;
+  padding-block: 4px 2px;
   gap: 8px;
 }
 .photo-editor {
@@ -3036,6 +3175,60 @@ header .round.recording {
 .answer-slider > span {
   padding-left: 42px;
   transition: opacity var(--short);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .answer-slider > span {
+    color: transparent;
+    /* KEEP: positions outside 0–100% made half the label disappear in Safari.
+       Only the highlight should move (audio-routes.spec.ts). */
+    background: linear-gradient(108deg, #fffb 37%, #fff 48%, #fff 52%, #fffb 63%) 100% 0 / 300% 100%
+      no-repeat;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: answer-shimmer 2.45s ease-in-out infinite;
+  }
+  .answer-slider.dragging > span {
+    animation-play-state: paused;
+  }
+}
+@keyframes answer-shimmer {
+  0%,
+  12% {
+    background-position: 100% 0;
+  }
+  74%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+@media (forced-colors: active) {
+  .answer-slider > span {
+    color: ButtonText;
+    background: none;
+    animation: none;
+  }
+}
+.mic-icon {
+  overflow: visible;
+}
+.mic-body {
+  transform-origin: center;
+  transition: transform var(--move);
+}
+.mic-icon.muted .mic-body {
+  transform: scale(0.91) rotate(-8deg);
+}
+.mic-slash {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 330ms var(--spring),
+    opacity 140ms var(--out);
+}
+.mic-icon.muted .mic-slash {
+  stroke-dashoffset: 0;
+  opacity: 1;
 }
 .answer-slider.dragging > :is(i, span) {
   transition: none;

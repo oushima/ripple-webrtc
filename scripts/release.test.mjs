@@ -107,6 +107,16 @@ test('the ringtone pin rejects replaced audio or an extra file', (t) => {
   git('add', 'public/other.mp3')
   assert.match(gate('staged', 'fail'), /Unapproved path/)
 })
+test('home screen icons are pinned and only the reviewed manifest path is allowed', (t) => {
+  const { path, gate, write, git } = project(t)
+  mkdirSync(path('public'))
+  for (const name of ['icon-192.png', 'icon-512.png', 'extra.webmanifest']) {
+    write('public/' + name, 'changed')
+    git('add', 'public/' + name)
+    assert.match(gate('staged', 'fail'), name.endsWith('png') ? /Unreviewed binary/ : /Unapproved path/)
+    git('read-tree', 'HEAD')
+  }
+})
 test('modified bytes and self-approved manifests fail before any upload', (t) => {
   const { git, gate, write } = project(t)
   write('README.md', 'Unreviewed change')

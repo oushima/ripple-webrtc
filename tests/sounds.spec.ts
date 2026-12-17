@@ -13,6 +13,8 @@ declare global {
       edge: number
     }[]
     toneContext?: AudioContext
+    toneOutput?: HTMLAudioElement
+    toneTrack?: MediaStreamTrack
   }
 }
 
@@ -489,6 +491,55 @@ test('an interrupted iPhone audio session can recover while the page stays visib
   await loops(p, 0)
 })
 
+test('a media-only output API routes the tune to the selected device and releases it', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(AudioContext.prototype, 'setSinkId', { configurable: true, value: undefined })
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true,
+      value: async function (id: string) {
+        Object.defineProperty(this, 'sinkId', { configurable: true, value: id })
+      },
+    })
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLAudioElement && this.sinkId === 'headset') {
+        document.body.dataset.sink = this.sinkId
+        const media = this.srcObject as MediaStream
+        window.toneOutput = this
+        window.toneTrack = media.getAudioTracks()[0]
+        return Promise.resolve()
+      }
+      return play.call(this)
+    }
+  })
+  await start(p)
+  await p.evaluate(
+    () =>
+      Object.defineProperty(navigator.mediaDevices, 'selectAudioOutput', {
+        configurable: true,
+        value: async () => ({
+          deviceId: 'headset',
+          kind: 'audiooutput',
+          label: 'Headset',
+          groupId: 'one',
+        }),
+      }) && true,
+  )
+  await button(p, 'Settings').click()
+  await button(p, 'Audio devices').click()
+  await button(p, 'Choose audio output').click()
+  await button(p, 'Back').click()
+  await button(p, 'Sounds').click()
+  await button(p, 'Preview Ripple').click()
+  await expect(p.locator('body')).toHaveAttribute('data-sink', 'headset')
+  await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(1)
+  await button(p, 'Done').click()
+  await expect
+    .poll(() => p.evaluate(() => [window.toneOutput?.srcObject === null, window.toneTrack?.readyState]))
+    .toEqual([true, 'ended'])
+})
 test('switching from an unavailable speaker retries the still incoming call', async ({ page: p }) => {
   await p.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
@@ -518,7 +569,10 @@ test('switching from an unavailable speaker retries the still incoming call', as
   await dial(p, code)
   await expect(button(p, 'Enable sound')).toBeVisible()
   await button(p, 'Audio devices').click()
-  await button(p, 'System default').last().click()
+  await p
+    .getByRole('group', { name: 'Speaker', exact: true })
+    .getByRole('button', { name: 'System default', exact: true })
+    .click()
   await button(p, 'Done').click()
   await loops(p, 1)
   await button(p, 'Decline').click()

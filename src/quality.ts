@@ -171,7 +171,7 @@ export function monitor(
     })
   }
   const hasMedia = () =>
-    pc.getSenders().some((s) => s.track?.readyState === 'live') ||
+    pc.getSenders().some((s) => s.track?.readyState === 'live' && s.track.enabled !== false) ||
     !!pc.getReceivers?.().some((r) => r.track?.readyState === 'live' && !r.track.muted)
   function idle() {
     epoch++

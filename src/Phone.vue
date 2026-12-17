@@ -8,14 +8,13 @@ import {
   Volume2,
   Video,
   VideoOff,
-  Mic,
-  MicOff,
   Ellipsis,
   Link2,
   SwitchCamera,
   MessageCircle,
 } from 'lucide'
 import Icon from './Icon.vue'
+import MicIcon from './MicIcon.vue'
 import Aura from './Aura.vue'
 const props = defineProps<{
   stage: 'incoming' | 'answering' | 'ringing' | 'connected' | 'connecting'
@@ -38,7 +37,7 @@ const emit = defineEmits<{
   video: []
   audio: []
   options: []
-  route: []
+  route: [button: HTMLElement]
   flip: []
   retry: []
   invite: []
@@ -162,7 +161,12 @@ function click(e: MouseEvent) {
           <Icon :icon="SwitchCamera" />{{ flip }}
         </button>
         <div class="phone-actions">
-          <button type="button" aria-label="Audio devices" @click="emit('route')">
+          <button
+            type="button"
+            aria-label="Audio devices"
+            aria-haspopup="dialog"
+            @click="emit('route', $event.currentTarget as HTMLElement)"
+          >
             <i><Icon :icon="Volume2" /></i>Audio
           </button>
           <button
@@ -179,7 +183,8 @@ function click(e: MouseEvent) {
             :aria-pressed="!audio"
             @click="emit('audio')"
           >
-            <i><Icon :icon="audio ? Mic : MicOff" /></i>{{ audio ? 'Mute' : 'Unmute' }}
+            <i><MicIcon :muted="!audio" /></i
+            ><span class="changed" :key="String(audio)">{{ audio ? 'Mute' : 'Unmute' }}</span>
           </button>
           <template v-if="live">
             <button type="button" aria-label="Call options" @click="emit('options')">

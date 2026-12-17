@@ -9,6 +9,8 @@ import {
   Square,
   Download,
   Volume2,
+  Headphones,
+  Smartphone,
   VolumeX,
   LayoutGrid,
   UsersRound,
@@ -16,7 +18,6 @@ import {
   Video,
   VideoOff,
   Mic,
-  MicOff,
   Sparkles,
   UserRound,
   Link2,
@@ -39,6 +40,7 @@ import {
   Share2,
 } from 'lucide'
 import Icon from './Icon.vue'
+import MicIcon from './MicIcon.vue'
 import Tile from './Tile.vue'
 import Help from './Help.vue'
 import ChatPanel from './ChatPanel.vue'
@@ -48,7 +50,7 @@ import { defaultQuality, type Quality } from './quality'
 import { useMotion } from './motion'
 import { useLayout } from './layout'
 import { useDevices } from './devices'
-import { supported } from './effects'
+import { supported, appleMobile } from './effects'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
 import { useDial, cleanNumber, normalizeNumber } from './dial'
@@ -84,29 +86,37 @@ const {
   switching,
   cameraLabel,
   canFlipLabel: flipLabel,
-  sources,
+  routes,
   micId,
   speakerId,
 } = devices
-const audioInputs = computed(() => sources.value.filter((d) => d.kind === 'audioinput'))
-const audioOutputs = computed(() => sources.value.filter((d) => d.kind === 'audiooutput'))
+const { inputs: audioInputs, outputs: audioOutputs, error: routeError } = routes
 const supportsOutput = typeof HTMLMediaElement.prototype.setSinkId === 'function'
 const audioDevices = navigator.mediaDevices as
   (MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> }) | undefined
+// KEEP: a delayed system picker must not overwrite a newer route or a
+// selection on the next call (audio-routes.spec.ts).
+let pickerRevision = 0
+function chooseSpeaker(id: string) {
+  pickerRevision++
+  routes.speaker(id)
+}
 async function selectOutput() {
+  const request = ++pickerRevision
   try {
     const result = await audioDevices?.selectAudioOutput?.()
-    if (result) {
-      speakerId.value = result.deviceId
+    if (result && request === pickerRevision) {
+      routes.speaker(result.deviceId, result)
       void devices.listAudio()
     }
   } catch (e) {
-    if ((e as Error).name !== 'NotAllowedError') error.value = 'Could not select that audio output.'
+    if (request === pickerRevision && (e as Error).name !== 'NotAllowedError')
+      error.value = 'Could not select that audio output.'
   }
 }
 function wrongOutput() {
-  speakerId.value = ''
-  warning.value = 'Audio output unavailable. Using the device default.'
+  routes.rejectSpeaker()
+  warning.value = routeError.value
 }
 const me = computed(() => ({
   name: name.value.trim(),
@@ -284,10 +294,50 @@ function answerPhone() {
     void call.testCall()
   } else if (validConnection()) dial.accept()
 }
-function audioMenu() {
+const audioAnchor = ref<HTMLElement>()
+function deviceIcon(label: string, mic: boolean) {
+  if (/airpods|headphone|buds|headset|bluetooth/i.test(label)) return Headphones
+  if (/iphone|ipad|phone speaker/i.test(label)) return Smartphone
+  return mic ? Mic : Volume2
+}
+function audioMenu(button: HTMLElement) {
+  audioAnchor.value = button.querySelector('i') ?? button
   void devices.listAudio()
   show('Audio devices')
 }
+function positionAudio() {
+  const target = audioAnchor.value,
+    el = dialog.value
+  if (!target || !el?.open || !target.isConnected) return
+  const r = target.getBoundingClientRect()
+  const x = r.left + r.width / 2,
+    y = r.top + r.height / 2
+  const w = el.offsetWidth,
+    h = el.offsetHeight
+  const left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2))
+  const top = Math.max(12, Math.min(innerHeight - h - 12, y - h + Math.min(50, r.height / 2)))
+  el.style.setProperty('--menu-x', left + 'px')
+  el.style.setProperty('--menu-y', top + 'px')
+  el.style.setProperty('--button-x', x - left - w / 2 + 'px')
+  el.style.setProperty('--button-y', y - top - h / 2 + 'px')
+  el.style.setProperty('--button-width', String(r.width / w))
+  el.style.setProperty('--button-height', String(r.height / h))
+}
+watch(
+  audioAnchor,
+  (anchor, _, cleanup) => {
+    if (!anchor || !dialog.value) return
+    const observer = new ResizeObserver(positionAudio)
+    positionAudio()
+    observer.observe(dialog.value)
+    window.addEventListener('resize', positionAudio)
+    cleanup(() => {
+      observer.disconnect()
+      window.removeEventListener('resize', positionAudio)
+    })
+  },
+  { flush: 'post' },
+)
 function optionsMenu() {
   show(phase.value === 'idle' ? 'Call options' : 'Recording')
 }
@@ -347,7 +397,8 @@ function toggleMute(id: string) {
 const dialog = ref<HTMLDialogElement>(),
   closing = ref(false),
   copied = ref(false)
-const modal = useModal(dialog)
+const scroller = ref<HTMLElement>()
+const modal = useModal(dialog, scroller)
 const pane = ref<
   | 'Your name'
   | 'Edit photo'
@@ -441,7 +492,7 @@ function openChild(event: MouseEvent, value: Pane) {
   const rows = Array.from(panel.querySelectorAll('.sheet:not([inert]) .row'))
   trail.value.push({
     pane: pane.value,
-    top: panel.scrollTop,
+    top: scroller.value?.scrollTop ?? 0,
     index: rows.indexOf(event.currentTarget as Element),
   })
   if (value === 'Your name') {
@@ -458,12 +509,14 @@ function goBack() {
   show(entry.pane, 'back')
   void nextTick(() => {
     if (!dialog.value || pane.value !== entry.pane) return
-    dialog.value.scrollTop = entry.top
+    if (scroller.value) scroller.value.scrollTop = entry.top
     const rows = dialog.value.querySelectorAll<HTMLElement>('.sheet:not([inert]) .row')
     rows[entry.index]?.focus({ preventScroll: true })
   })
 }
 function show(value: Pane, direction?: 'forward' | 'back') {
+  pickerRevision++
+  if (value !== 'Audio devices' || direction) audioAnchor.value = undefined
   if (pane.value === 'Sounds') sound.stopPreview()
   if (!direction) trail.value = []
   returning.value = direction === 'back'
@@ -477,6 +530,7 @@ function show(value: Pane, direction?: 'forward' | 'back') {
   modal.open()
 }
 function hide(immediate = false) {
+  pickerRevision++
   if (pane.value === 'Sounds') sound.stopPreview()
   pendingCheck++
   if (pane.value === 'Recording' && phase.value === 'incoming') recording.stop()
@@ -486,6 +540,7 @@ function hide(immediate = false) {
   clearTimeout(copyTimer)
   closing.value = true
   modal.close(immediate, () => {
+    audioAnchor.value = undefined
     rejoin.value = undefined
     shareRoom.value = ''
     pane.value = ''
@@ -531,6 +586,10 @@ function save() {
 }
 function toggle(k: MediaKind) {
   warning.value = ''
+  if (k === 'audio' && (active.value || ringing.value) && devices.toggleMuted()) {
+    call.update()
+    return
+  }
   void devices.toggle(k)
 }
 function retry(k: MediaKind) {
@@ -741,7 +800,7 @@ function editPhoto(image: File) {
     ? video.videoHeight > video.videoWidth
     : matchMedia('(orientation:portrait)').matches
   croppedPhoto.value = image
-  trail.value.push({ pane: pane.value, top: dialog.value?.scrollTop ?? 0, index: -1 })
+  trail.value.push({ pane: pane.value, top: scroller.value?.scrollTop ?? 0, index: -1 })
   show('Edit photo', 'forward')
 }
 function choose(event: Event) {
@@ -843,7 +902,8 @@ watch(ringing, (value) => {
   } else if (!active.value && previewBeforeRing) {
     if (pane.value === 'Audio devices') hide()
     for (const kind of ['audio', 'video'] as const) {
-      if (!previewBeforeRing[kind] && enabled(kind)) void devices.toggle(kind)
+      if ((!previewBeforeRing[kind] || !enabled(kind)) && (enabled(kind) || devices.track(kind)))
+        devices.release(kind)
     }
     previewBeforeRing = undefined
   }
@@ -1073,7 +1133,8 @@ onUnmounted(() => {
             :title="action(k)"
             @click="toggle(k)"
           >
-            <Icon :icon="k === 'audio' ? (enabled(k) ? Mic : MicOff) : enabled(k) ? Video : VideoOff" />
+            <MicIcon v-if="k === 'audio'" :muted="!enabled(k)" />
+            <Icon v-else :icon="enabled(k) ? Video : VideoOff" />
             <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
           </button>
           <Transition name="pop" @before-leave="freezeControl"
@@ -1300,7 +1361,7 @@ onUnmounted(() => {
     <dialog
       aria-modal="true"
       ref="dialog"
-      :class="{ closing, returning }"
+      :class="{ closing, returning, 'audio-popover': !!audioAnchor }"
       :aria-labelledby="pane ? 'sheet-title' : undefined"
       @cancel.prevent="goBack"
       @click="dismissOutside"
@@ -1317,665 +1378,733 @@ onUnmounted(() => {
           <Icon :icon="ChevronLeft" />
         </button>
         <h2 id="sheet-title" :key="pane">{{ pane }}</h2>
-        <button type="button" class="round" aria-label="Close" @click="hide()">
+        <button v-if="audioAnchor" type="button" class="text route-done" @click="hide()">Done</button>
+        <button v-else type="button" class="round" aria-label="Close" @click="hide()">
           <Icon :icon="X" />
         </button>
       </div>
-      <Transition name="swap" @before-leave="lockLeaving">
-        <div v-if="pane" :key="pane" class="sheet">
-          <template v-if="pane === 'Edit photo'">
-            <PhotoEditor
-              v-if="croppedPhoto"
-              :file="croppedPhoto"
-              :initial="croppedPhoto === backgroundFile ? savedCrop : undefined"
-              :profile="trail.at(-1)?.pane === 'Your name'"
-              :portrait="editingPortrait"
-              @apply="applyPhoto"
-              @cancel="goBack"
-            />
-          </template>
-          <template v-else-if="pane === 'Your name'">
-            <form class="stack" @submit.prevent="saveName">
-              <div class="profile-picker">
-                <button type="button" class="text" @click="file?.click()">
-                  <img v-if="profileDraft" :src="profileDraft" alt="Profile preview" /><Icon
-                    v-else
-                    :icon="ImagePlus"
-                  />{{ profileDraft ? 'Change photo' : 'Add photo' }}
-                </button>
-                <button type="button" class="text" v-if="profileDraft" @click="profileDraft = ''">
-                  Remove photo
-                </button>
-                <input
-                  type="file"
-                  ref="file"
-                  hidden
-                  accept="image/*"
-                  aria-label="Profile photo"
-                  @change="choose"
-                />
-              </div>
-              <input
-                aria-label="Display name"
-                maxlength="32"
-                v-model="nameDraft"
-                placeholder="Optional display name"
-                autocomplete="off"
-                dir="auto"
+      <div class="sheet-scroll" ref="scroller">
+        <Transition name="swap" @before-leave="lockLeaving">
+          <div v-if="pane" :key="pane" class="sheet">
+            <template v-if="pane === 'Edit photo'">
+              <PhotoEditor
+                v-if="croppedPhoto"
+                :file="croppedPhoto"
+                :initial="croppedPhoto === backgroundFile ? savedCrop : undefined"
+                :profile="trail.at(-1)?.pane === 'Your name'"
+                :portrait="editingPortrait"
+                @apply="applyPhoto"
+                @cancel="goBack"
               />
-              <p>
-                Your name appears when you call. Leave it blank to join as a guest. Only connected
-                participants see your profile photo. Both reset on refresh.
-              </p>
-              <button type="submit" class="pill primary">Save</button>
-            </form>
-          </template>
-          <template v-else-if="pane === 'Call options'">
-            <button type="button" class="row" @click="openChild($event, 'Your name')">
-              Display name <Icon :icon="ChevronRight" />
-            </button>
-            <button type="button" class="row" @click="openChild($event, 'Audio devices')">
-              Audio devices <Icon :icon="Volume2" />
-            </button>
-            <button
-              v-if="sound.supported"
-              type="button"
-              class="row sound-row"
-              aria-label="Sounds"
-              @click="openChild($event, 'Sounds')"
-            >
-              Sounds
-              <span :key="sound.settings.tone + sound.settings.ring">{{
-                sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
-              }}</span>
-              <Icon :icon="ChevronRight" />
-            </button>
-            <button type="button" class="row" @click="openChild($event, 'Call quality')">
-              Call quality <Icon :icon="ChevronRight" />
-            </button>
-            <button
-              v-if="recording.supported && !testing"
-              type="button"
-              class="row"
-              @click="openChild($event, 'Recording')"
-            >
-              Record call <Icon :icon="CircleDot" />
-            </button>
-            <template v-if="people.length && !testing"
-              ><h3>Sound on this device</h3>
-              <div class="rows">
-                <button
-                  type="button"
-                  v-for="person in people"
-                  :key="person.id"
-                  :aria-pressed="muted.has(person.id)"
-                  @click="toggleMute(person.id)"
-                >
-                  <span>{{ person.name }}</span><Icon :icon="muted.has(person.id) ? VolumeX : Volume2" />
-                </button>
-              </div>
-              <p>
-                Mute someone here or tap their name in the call. Only they can turn on their microphone.
-              </p>
             </template>
-            <button type="button" class="pill primary" @click="hide()">Done</button>
-          </template>
-          <template v-else-if="pane === 'Recording'">
-            <Transition name="pop" mode="out-in">
-              <div :key="phase" class="stack recording-pane">
-                <template v-if="phase === 'ready'">
-                  <p>Your recording is ready. Save a copy before closing this page.</p>
-                  <a :href="recordURL" :download="recordName" class="pill primary"
-                    ><Icon :icon="Download" />Save recording</a
-                  >
-                  <button type="button" class="text" @click="recording.discard()">
-                    Discard recording
-                  </button>
-                </template>
-                <template v-else-if="phase === 'incoming'">
-                  <h3>{{ owner }} wants to record this call</h3>
-                  <p>
-                    This includes video and audio. They can save the file on their device. Anyone can
-                    stop recording.
-                  </p>
-                  <button type="button" class="pill primary" @click="recording.allow">
-                    Allow recording
-                  </button>
-                  <button type="button" class="pill decline" @click="recording.stop()">Decline</button>
-                </template>
-                <template v-else-if="phase === 'idle'">
-                  <p>
-                    Everyone must agree before recording begins. Audio and video stay on your device.
-                    Chat is excluded. Recording stops when anyone leaves, joins or withdraws consent.
-                  </p>
-                  <p>
-                    Up to ten minutes or approximately 64 MB. Save the file before closing this page.
-                  </p>
-                  <button
-                    v-if="active"
-                    type="button"
-                    class="pill primary"
-                    :disabled="!people.length || people.some((p) => !p.connected)"
-                    @click="recording.request"
-                  >
-                    Ask everyone to record
-                  </button>
-                </template>
-                <template v-else-if="phase === 'finishing'"><p>Preparing your recording</p></template>
-                <template v-else>
-                  <p v-if="recordingLive">
-                    {{ phase === 'recording' ? 'You are' : owner + ' is' }} recording. Anyone can stop
-                    the recording.
-                  </p>
-                  <p v-else>
-                    {{
-                      phase === 'asking'
-                        ? 'Waiting for approval from ' + remaining
-                        : 'Waiting for everyone to agree'
-                    }}
-                  </p>
-                  <button type="button" class="pill decline" @click="recording.stop()">
-                    <Icon :icon="Square" />{{ recordingLive ? 'Stop recording' : 'Cancel recording' }}
-                  </button>
-                </template>
-              </div>
-            </Transition>
-            <Transition name="pop"
-              ><p v-if="recordInfo" :key="recordInfo" role="status">{{ recordInfo }}</p></Transition
-            >
-          </template>
-          <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
-          <template v-else-if="pane === 'Share link'">
-            <div class="link-note" :class="{ copied }">
-              <p :aria-hidden="copied">
-                {{
-                  sharingCurrentCall
-                    ? 'Anyone with this link can join the current call.'
-                    : 'Anyone with this link can join. Enter when you’re ready.'
-                }}
-              </p>
-              <p role="status" :aria-hidden="!copied">Link copied. Paste it in a message.</p>
-            </div>
-            <div class="link-field">
-              <textarea
-                aria-label="Share code"
-                readonly
-                rows="3"
-                v-text="shareLink"
-                @focus="($event.target as HTMLTextAreaElement).select()"
-              ></textarea>
-              <button type="button" class="round" aria-label="Copy link" title="Copy link" @click="copy">
-                <Icon :icon="copied ? Check : Clipboard" />
-              </button>
-            </div>
-            <div class="dial-actions share-actions">
-              <button type="button" class="pill secondary" @click="share">
-                <Icon :icon="Share" /><span>Share</span>
-              </button>
-              <button v-if="!sharingCurrentCall" type="button" class="pill primary" @click="enterLink">
-                <Icon :icon="Video" /><span>Enter</span>
-              </button>
-              <button v-else type="button" class="pill primary" @click="hide()">Done</button>
-            </div>
-            <button
-              v-if="sharingCurrentCall && address"
-              type="button"
-              class="call-code"
-              aria-label="Copy your code"
-              @click="copyNumber"
-            >
-              <span>Your code</span><strong>{{ address }}</strong
-              ><Icon :icon="numberCopied ? Check : Copy" />
-            </button>
-            <p v-if="sharingCurrentCall && address">
-              People can dial this code again after you leave the call.
-            </p>
-          </template>
-          <template v-else-if="pane === 'Rejoin call?' || pane === 'Call interrupted'">
-            <p v-if="rejoin?.room">
-              You refreshed during a call. Rejoin the same room with your camera and microphone off.
-            </p>
-            <p v-else>
-              A direct connection ends on refresh. Ask someone in the call for a fresh invitation.
-            </p>
-            <p v-if="rejoin?.ice">
-              Your network credentials were cleared. If needed, set them again before rejoining.
-            </p>
-            <button v-if="rejoin?.ice" type="button" class="row" @click="openChild($event, 'Settings')">
-              Connection settings <Icon :icon="ChevronRight" />
-            </button>
-            <div class="dial-actions">
-              <button type="button" class="pill secondary" @click="hide()">Cancel</button>
-              <button v-if="rejoin?.room" type="button" class="pill primary" @click="resumeCall">
-                Rejoin
-              </button>
-              <button v-else type="button" class="pill primary" @click="show('Join a call')">
-                Use new invite
-              </button>
-            </div>
-          </template>
-          <template v-else-if="pane === 'Audio devices'">
-            <h3>Microphone</h3>
-            <div class="rows">
-              <button type="button" :aria-pressed="!micId" @click="devices.selectMic('')">
-                System default
-              </button>
-              <button
-                type="button"
-                v-for="(device, index) in audioInputs"
-                :key="device.deviceId"
-                :aria-pressed="micId === device.deviceId"
-                @click="devices.selectMic(device.deviceId)"
-              >
-                {{ device.label || 'Microphone ' + (index + 1) }}
-              </button>
-            </div>
-            <p v-if="!enabled('audio')">
-              Your microphone is muted. Unmute to allow access and show available inputs.
-            </p>
-            <button type="button" class="row" @click="toggle('audio')">
-              {{ enabled('audio') ? 'Mute microphone' : 'Unmute microphone'
-              }}<Icon :icon="enabled('audio') ? Mic : MicOff" />
-            </button>
-            <h3>Speaker</h3>
-            <div
-              v-if="supportsOutput && (audioOutputs.length || audioDevices?.selectAudioOutput)"
-              class="rows"
-            >
-              <button type="button" :aria-pressed="!speakerId" @click="speakerId = ''">
-                System default
-              </button>
-              <button
-                type="button"
-                v-for="(device, index) in audioOutputs"
-                :key="device.deviceId"
-                :aria-pressed="speakerId === device.deviceId"
-                @click="speakerId = device.deviceId"
-              >
-                {{ device.label || 'Speaker ' + (index + 1) }}
-              </button>
-              <button v-if="audioDevices?.selectAudioOutput" type="button" @click="selectOutput">
-                Choose audio output
-              </button>
-            </div>
-            <p v-else>Use your device’s audio controls to switch between the speaker and headphones.</p>
-            <button type="button" class="pill primary" @click="hide()">Done</button>
-          </template>
-          <template v-else-if="pane === 'Call layout' || pane === 'Call size'">
-            <template v-if="pane === 'Call layout'">
-              <div class="layout-choices">
-                <button
-                  type="button"
-                  v-for="view in ['Grid', 'Speaker'] as const"
-                  :key="view"
-                  :aria-pressed="!pins.length && mode === view"
-                  @click="chooseLayout(view)"
-                >
-                  <Icon :icon="view === 'Grid' ? LayoutGrid : GalleryVerticalEnd" />{{ view }}
-                </button>
-              </div>
-              <p>
-                Grid keeps everyone the same size. Speaker enlarges the person talking when the browser
-                reports their audio level.
-              </p>
-              <div class="rows">
-                <button type="button" role="switch" :aria-checked="fill" @click="fill = !fill">
-                  Fill video tiles<i></i>
-                </button>
-              </div>
-              <p>
-                Turn off Fill to see the entire frame as cameras rotate. Tap a name to mute or unmute
-                someone on this device.
-              </p>
-              <p>Pin up to two people to keep them in view. Choosing a layout clears your pins.</p>
-              <h3>{{ count === 1 ? '1 person' : count + ' people' }} connected</h3>
-              <p v-if="count > 1">
-                A full call with {{ count }} people uses {{ (count * (count - 1)) / 2 }}
-                {{ count === 2 ? 'connection' : 'connections' }}. Your device connects to {{ count - 1 }}
-                {{ count === 2 ? 'person' : 'people' }}.
-              </p>
-            </template>
-            <p>
-              Ripple has no fixed participant limit. Each device sends a separate stream to every other
-              person. Upload speed, device performance and browser resources determine how many can join
-              smoothly.
-            </p>
-            <p v-if="count <= 1">
-              For example, eight people need seven connections each and 28 across the call.
-            </p>
-            <p>For larger groups, turn off video or effects to reduce the load.</p>
-            <button type="button" class="pill primary" @click="hide()">Done</button>
-          </template>
-          <template v-else-if="pane === 'Before you connect'">
-            <p>
-              Check device access before connecting. You can still join with unavailable devices off.
-            </p>
-            <button type="button" class="pill primary" @click="continueCall">Continue anyway</button>
-            <Help :grants="devices.grants" :secure="secure" @retry="retry" />
-          </template>
-          <template v-else-if="pane === 'Device access'">
-            <Help :grants="devices.grants" :secure="secure" @retry="retry" />
-          </template>
-          <template v-else-if="pane === 'Sounds'">
-            <SoundPanel :sound="sound" />
-            <button type="button" class="pill primary" @click="hide()">Done</button>
-          </template>
-          <template v-else-if="pane === 'Call quality'">
-            <QualityPanel
-              :preferences="preferences"
-              :mode="devices.mode.value"
-              :camera-rate="devices.cameraRate.value"
-              :count="people.length"
-              :active="active"
-              :connections="call.connections"
-              @change="setQuality"
-              @done="hide()"
-            />
-          </template>
-          <template v-else-if="pane === 'Settings'">
-            <button type="button" class="row" @click="openChild($event, 'Your name')">
-              Display name <Icon :icon="ChevronRight" />
-            </button>
-            <button type="button" class="row" @click="openChild($event, 'Audio devices')">
-              Audio devices <Icon :icon="Volume2" />
-            </button>
-            <button
-              v-if="sound.supported"
-              type="button"
-              class="row sound-row"
-              aria-label="Sounds"
-              @click="openChild($event, 'Sounds')"
-            >
-              Sounds
-              <span :key="sound.settings.tone + sound.settings.ring">{{
-                sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
-              }}</span>
-              <Icon :icon="ChevronRight" />
-            </button>
-            <button type="button" class="row" @click="openChild($event, 'Call quality')">
-              Call quality <Icon :icon="ChevronRight" />
-            </button>
-            <button type="button" class="row" @click="openChild($event, 'Device access')">
-              Camera and microphone <Icon :icon="ChevronRight" />
-            </button>
-            <h3>Connection</h3>
-            <p v-if="active">Leave the call to change connection settings.</p>
-            <p v-else-if="localMode">
-              Direct calls use an invite and a reply. They work best on the same network. Some networks
-              need STUN or TURN.
-            </p>
-            <div class="rows">
-              <button
-                type="button"
-                role="switch"
-                :disabled="active"
-                :aria-checked="inUseSignal"
-                @click="settings.signal = !settings.signal"
-              >
-                Self-hosted signaling <i></i>
-              </button>
-              <button
-                type="button"
-                role="switch"
-                :disabled="active"
-                :aria-checked="settings.ice"
-                @click="settings.ice = !settings.ice"
-              >
-                STUN or TURN <i></i>
-              </button>
-            </div>
-            <Transition name="pop"
-              ><p v-if="inUseSignal">
-                Connects to {{ signalingHost }} for shared links and reconnection. Audio and video stay
-                between participants unless a TURN relay is configured.
-              </p></Transition
-            >
-            <Transition name="pop">
-              <div v-if="settings.ice" class="stack">
-                <p>
-                  Use a trusted provider. TURN can relay media and may incur charges. Settings stay in
-                  memory.
-                </p>
-                <textarea
-                  v-model="settings.urls"
-                  aria-label="Server addresses"
-                  placeholder="One server address per line"
-                  :disabled="active"
-                  spellcheck="false"
-                ></textarea>
-                <input
-                  v-model="settings.user"
-                  aria-label="TURN username"
-                  placeholder="TURN username"
-                  :disabled="active"
-                  autocomplete="off"
-                />
-                <input
-                  v-model="settings.secret"
-                  aria-label="TURN password"
-                  placeholder="TURN password"
-                  :disabled="active"
-                  type="password"
-                  autocomplete="off"
-                />
-              </div>
-            </Transition>
-            <button type="button" class="pill primary" @click="save">Done</button>
-          </template>
-          <template v-else-if="pane === 'Background'">
-            <div class="rows">
-              <button
-                type="button"
-                role="switch"
-                :aria-checked="mirrored"
-                @click="mirrorPreference = !mirrored"
-              >
-                Mirror my preview <i></i>
-              </button>
-              <button
-                type="button"
-                role="switch"
-                :aria-checked="mirrorForOthers"
-                @click="mirrorForOthers = !mirrorForOthers"
-              >
-                Mirror for others <i></i>
-              </button>
-            </div>
-            <Transition name="pop" mode="out-in">
-              <figure v-if="preview" class="outgoing-preview">
-                <canvas
-                  ref="viewer"
-                  role="img"
-                  aria-label="What others see"
-                  :class="{ mirror: mirrorForOthers }"
-                ></canvas>
-                <figcaption :key="String(mirrorForOthers)" class="changed">
-                  What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
-                </figcaption>
-                <Transition name="pop"
-                  ><button
-                    v-if="previewBlocked"
-                    type="button"
-                    class="pill secondary"
-                    @click="devices.retryCamera"
-                  >
-                    Retry preview
-                  </button></Transition
-                >
-              </figure>
-              <p v-else>Turn on the camera to check what others see.</p>
-            </Transition>
-            <h3>Camera off</h3>
-            <div class="layout-choices">
-              <button type="button" :aria-pressed="!darkTile" @click="darkTile = false">
-                <i class="swatch aura-swatch"></i>Animated
-              </button>
-              <button type="button" :aria-pressed="darkTile" @click="darkTile = true">
-                <i class="swatch"></i>Black
-              </button>
-            </div>
-            <template v-if="supported"
-              ><h3>Camera on</h3>
-              <p>
-                {{
-                  processing
-                    ? 'Preparing your background'
-                    : enabled('video')
-                      ? 'Effects are applied on this device.'
-                      : 'Choose an effect, then turn on the camera to see it.'
-                }}
-              </p>
-              <div class="choices">
-                <button
-                  type="button"
-                  v-for="option in ['Original', 'Blur', 'Aura'] as const"
-                  :key="option"
-                  :aria-pressed="effect === option"
-                  @click="devices.applyEffect(option)"
-                >
-                  <span :class="option"><Icon v-if="option === 'Original'" :icon="Video" /></span
-                  >{{ option }}
-                </button>
-                <button
-                  type="button"
-                  :aria-pressed="effect === 'Photo'"
-                  @click="
-                    backgroundResult ? devices.applyEffect('Photo', backgroundResult) : file?.click()
-                  "
-                >
-                  <span
-                    ><img v-if="backdrop" :src="backdrop" alt="" class="photo-thumb" /><Icon
+            <template v-else-if="pane === 'Your name'">
+              <form class="stack" @submit.prevent="saveName">
+                <div class="profile-picker">
+                  <button type="button" class="text" @click="file?.click()">
+                    <img v-if="profileDraft" :src="profileDraft" alt="Profile preview" /><Icon
                       v-else
-                      :icon="ImagePlus" /></span
-                  >Photo
-                </button>
-              </div>
-              <input
-                ref="file"
-                hidden
-                type="file"
-                accept="image/*"
-                aria-label="Choose a photo"
-                @change="choose"
-              />
-              <div class="dial-actions" v-if="backgroundFile">
-                <button type="button" class="pill secondary" @click="editPhoto(backgroundFile)">
-                  Edit photo
-                </button>
-                <button type="button" class="pill secondary" @click="file?.click()">Change photo</button>
-              </div>
-              <button type="button" class="text" v-if="backgroundFile" @click="removePhoto">
-                Remove photo
-              </button>
-              <Transition name="pop"
-                ><label v-if="effect === 'Blur'"
-                  >Blur strength<input v-model.number="blur" type="range" min="4" max="28" /></label
-              ></Transition>
-              <div class="filter-head">
-                <h3>Appearance</h3>
-                <button type="button" class="text" @click="devices.reset">Reset</button>
-              </div>
-              <label
-                class="filter-slider"
-                v-for="key in ['Polish', 'Lighting', 'Warmth'] as const"
-                :key="key"
-                >{{ key }} <span>{{ touch[key] }}%</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  :aria-label="key"
-                  :value="touch[key]"
-                  @input="devices.adjust(key, Number(($event.target as HTMLInputElement).value))"
-                />
-              </label>
-              <p>
-                Polish softens fine detail. Everyone sees these adjustments. Effects use up to 640 pixels
-                on the long edge.
-              </p>
-            </template>
-            <button type="button" class="pill primary" @click="hide()">Done</button>
-          </template>
-          <template v-else-if="pane === 'Join a call'">
-            <p>
-              Paste a Ripple invitation. Only join people you trust. A direct connection can reveal your
-              network address.
-            </p>
-            <textarea
-              v-model="input"
-              placeholder="Paste an invite link"
-              aria-label="Invite link"
-              spellcheck="false"
-            ></textarea>
-            <button
-              type="button"
-              class="pill primary trailing-icon"
-              :disabled="!input.trim() || busy"
-              @click="submitJoin"
-            >
-              <span>Join call</span><Icon :icon="ArrowUpRight" />
-            </button>
-          </template>
-          <template v-else-if="pane === 'Invite someone' || pane === 'Send your reply'">
-            <p v-if="answering">
-              Send this reply back to your caller to finish connecting. Keep this page open.
-            </p>
-            <p v-else>
-              Send this one-time link privately. Paste their reply below. Direct calls work best on the
-              same network.
-            </p>
-            <Transition name="pop" mode="out-in" @before-leave="lockLeaving"
-              ><div v-if="busy" class="loading" role="status"><i></i>Preparing connection</div>
-              <div v-else-if="output" class="stack invite-ready">
-                <textarea
-                  readonly
-                  aria-label="Share code"
-                  v-model="output"
-                  @focus="($event.target as HTMLTextAreaElement).select()"
-                ></textarea>
-                <div class="tools">
-                  <button type="button" class="pill primary" @click="copy">
-                    <Icon :icon="copied ? Check : Copy" /><span
-                      class="changed"
-                      :key="copied ? 'copied' : 'copy'"
-                      >{{ copied ? 'Copied' : answering ? 'Copy reply' : 'Copy invite link' }}</span
-                    >
+                      :icon="ImagePlus"
+                    />{{ profileDraft ? 'Change photo' : 'Add photo' }}
                   </button>
-                  <button type="button" v-if="canShare" class="round" aria-label="Share" @click="share">
-                    <Icon :icon="Share" />
+                  <button type="button" class="text" v-if="profileDraft" @click="profileDraft = ''">
+                    Remove photo
+                  </button>
+                  <input
+                    type="file"
+                    ref="file"
+                    hidden
+                    accept="image/*"
+                    aria-label="Profile photo"
+                    @change="choose"
+                  />
+                </div>
+                <input
+                  aria-label="Display name"
+                  maxlength="32"
+                  v-model="nameDraft"
+                  placeholder="Optional display name"
+                  autocomplete="off"
+                  dir="auto"
+                />
+                <p>
+                  Your name appears when you call. Leave it blank to join as a guest. Only connected
+                  participants see your profile photo. Both reset on refresh.
+                </p>
+                <button type="submit" class="pill primary">Save</button>
+              </form>
+            </template>
+            <template v-else-if="pane === 'Call options'">
+              <button type="button" class="row" @click="openChild($event, 'Your name')">
+                Display name <Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="row" @click="openChild($event, 'Audio devices')">
+                Audio devices <Icon :icon="Volume2" />
+              </button>
+              <button
+                v-if="sound.supported"
+                type="button"
+                class="row sound-row"
+                aria-label="Sounds"
+                @click="openChild($event, 'Sounds')"
+              >
+                Sounds
+                <span :key="sound.settings.tone + sound.settings.ring">{{
+                  sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
+                }}</span>
+                <Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="row" @click="openChild($event, 'Call quality')">
+                Call quality <Icon :icon="ChevronRight" />
+              </button>
+              <button
+                v-if="recording.supported && !testing"
+                type="button"
+                class="row"
+                @click="openChild($event, 'Recording')"
+              >
+                Record call <Icon :icon="CircleDot" />
+              </button>
+              <template v-if="people.length && !testing"
+                ><h3>Sound on this device</h3>
+                <div class="rows">
+                  <button
+                    type="button"
+                    v-for="person in people"
+                    :key="person.id"
+                    :aria-pressed="muted.has(person.id)"
+                    @click="toggleMute(person.id)"
+                  >
+                    <span>{{ person.name }}</span><Icon
+                      :icon="muted.has(person.id) ? VolumeX : Volume2"
+                    />
                   </button>
                 </div>
-                <template v-if="!answering">
-                  <textarea
-                    v-model="response"
-                    placeholder="Paste their reply"
-                    aria-label="Their reply"
-                    spellcheck="false"
-                  ></textarea>
+                <p>
+                  Mute someone here or tap their name in the call. Only they can turn on their
+                  microphone.
+                </p>
+              </template>
+              <button type="button" class="pill primary" @click="hide()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Recording'">
+              <Transition name="pop" mode="out-in">
+                <div :key="phase" class="stack recording-pane">
+                  <template v-if="phase === 'ready'">
+                    <p>Your recording is ready. Save a copy before closing this page.</p>
+                    <a :href="recordURL" :download="recordName" class="pill primary"
+                      ><Icon :icon="Download" />Save recording</a
+                    >
+                    <button type="button" class="text" @click="recording.discard()">
+                      Discard recording
+                    </button>
+                  </template>
+                  <template v-else-if="phase === 'incoming'">
+                    <h3>{{ owner }} wants to record this call</h3>
+                    <p>
+                      This includes video and audio. They can save the file on their device. Anyone can
+                      stop recording.
+                    </p>
+                    <button type="button" class="pill primary" @click="recording.allow">
+                      Allow recording
+                    </button>
+                    <button type="button" class="pill decline" @click="recording.stop()">Decline</button>
+                  </template>
+                  <template v-else-if="phase === 'idle'">
+                    <p>
+                      Everyone must agree before recording begins. Audio and video stay on your device.
+                      Chat is excluded. Recording stops when anyone leaves, joins or withdraws consent.
+                    </p>
+                    <p>
+                      Up to ten minutes or approximately 64 MB. Save the file before closing this page.
+                    </p>
+                    <button
+                      v-if="active"
+                      type="button"
+                      class="pill primary"
+                      :disabled="!people.length || people.some((p) => !p.connected)"
+                      @click="recording.request"
+                    >
+                      Ask everyone to record
+                    </button>
+                  </template>
+                  <template v-else-if="phase === 'finishing'"><p>Preparing your recording</p></template>
+                  <template v-else>
+                    <p v-if="recordingLive">
+                      {{ phase === 'recording' ? 'You are' : owner + ' is' }} recording. Anyone can stop
+                      the recording.
+                    </p>
+                    <p v-else>
+                      {{
+                        phase === 'asking'
+                          ? 'Waiting for approval from ' + remaining
+                          : 'Waiting for everyone to agree'
+                      }}
+                    </p>
+                    <button type="button" class="pill decline" @click="recording.stop()">
+                      <Icon :icon="Square" />{{ recordingLive ? 'Stop recording' : 'Cancel recording' }}
+                    </button>
+                  </template>
+                </div>
+              </Transition>
+              <Transition name="pop"
+                ><p v-if="recordInfo" :key="recordInfo" role="status">{{ recordInfo }}</p></Transition
+              >
+            </template>
+            <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
+            <template v-else-if="pane === 'Share link'">
+              <div class="link-note" :class="{ copied }">
+                <p :aria-hidden="copied">
+                  {{
+                    sharingCurrentCall
+                      ? 'Anyone with this link can join the current call.'
+                      : 'Anyone with this link can join. Enter when you’re ready.'
+                  }}
+                </p>
+                <p role="status" :aria-hidden="!copied">Link copied. Paste it in a message.</p>
+              </div>
+              <div class="link-field">
+                <textarea
+                  aria-label="Share code"
+                  readonly
+                  rows="3"
+                  v-text="shareLink"
+                  @focus="($event.target as HTMLTextAreaElement).select()"
+                ></textarea>
+                <button
+                  type="button"
+                  class="round"
+                  aria-label="Copy link"
+                  title="Copy link"
+                  @click="copy"
+                >
+                  <Icon :icon="copied ? Check : Clipboard" />
+                </button>
+              </div>
+              <div class="dial-actions share-actions">
+                <button type="button" class="pill secondary" @click="share">
+                  <Icon :icon="Share" /><span>Share</span>
+                </button>
+                <button v-if="!sharingCurrentCall" type="button" class="pill primary" @click="enterLink">
+                  <Icon :icon="Video" /><span>Enter</span>
+                </button>
+                <button v-else type="button" class="pill primary" @click="hide()">Done</button>
+              </div>
+              <button
+                v-if="sharingCurrentCall && address"
+                type="button"
+                class="call-code"
+                aria-label="Copy your code"
+                @click="copyNumber"
+              >
+                <span>Your code</span><strong>{{ address }}</strong
+                ><Icon :icon="numberCopied ? Check : Copy" />
+              </button>
+              <p v-if="sharingCurrentCall && address">
+                People can dial this code again after you leave the call.
+              </p>
+            </template>
+            <template v-else-if="pane === 'Rejoin call?' || pane === 'Call interrupted'">
+              <p v-if="rejoin?.room">
+                You refreshed during a call. Rejoin the same room with your camera and microphone off.
+              </p>
+              <p v-else>
+                A direct connection ends on refresh. Ask someone in the call for a fresh invitation.
+              </p>
+              <p v-if="rejoin?.ice">
+                Your network credentials were cleared. If needed, set them again before rejoining.
+              </p>
+              <button
+                v-if="rejoin?.ice"
+                type="button"
+                class="row"
+                @click="openChild($event, 'Settings')"
+              >
+                Connection settings <Icon :icon="ChevronRight" />
+              </button>
+              <div class="dial-actions">
+                <button type="button" class="pill secondary" @click="hide()">Cancel</button>
+                <button v-if="rejoin?.room" type="button" class="pill primary" @click="resumeCall">
+                  Rejoin
+                </button>
+                <button v-else type="button" class="pill primary" @click="show('Join a call')">
+                  Use new invite
+                </button>
+              </div>
+            </template>
+            <template v-else-if="pane === 'Audio devices'">
+              <section class="route-group" role="group" aria-labelledby="speakers">
+                <div class="route-heading">
+                  <h3 id="speakers">Speaker</h3>
+                  <button
+                    v-if="speakerId && !audioOutputs.some((o) => !o.id)"
+                    type="button"
+                    class="text"
+                    @click="chooseSpeaker('')"
+                  >
+                    System default
+                  </button>
+                </div>
+                <div class="rows route-list">
+                  <button
+                    v-for="device in audioOutputs"
+                    :key="device.id"
+                    type="button"
+                    :aria-pressed="device.selected"
+                    @click="chooseSpeaker(device.id)"
+                  >
+                    <Icon :icon="deviceIcon(device.label, false)" /><span>{{ device.label }}</span>
+                    <Transition name="pop"
+                      ><Icon v-if="device.selected" class="route-check" :icon="Check"
+                    /></Transition>
+                  </button>
                   <button
                     type="button"
-                    class="pill secondary"
-                    :disabled="!response.trim()"
-                    @click="submitReply"
+                    v-if="supportsOutput && audioDevices?.selectAudioOutput"
+                    @click="selectOutput"
                   >
-                    Connect
+                    Choose audio output<Icon :icon="ChevronRight" />
                   </button>
-                  <button type="button" class="text" @click="replaceInvite">
-                    <Icon :icon="RefreshCw" />Replace invite
+                </div>
+                <p v-if="!audioOutputs.some((o) => o.id) && !audioDevices?.selectAudioOutput">
+                  {{
+                    appleMobile
+                      ? 'Switch headphones or speaker in Control Center.'
+                      : 'Use your device’s audio controls to switch speakers.'
+                  }}
+                </p>
+              </section>
+              <section class="route-group" role="group" aria-labelledby="microphones">
+                <div class="route-heading">
+                  <h3 id="microphones">Microphone</h3>
+                  <button
+                    v-if="micId && !audioInputs.some((o) => !o.id)"
+                    type="button"
+                    class="text"
+                    @click="devices.selectMic('')"
+                  >
+                    System default
                   </button>
-                </template>
+                </div>
+                <div class="rows route-list">
+                  <button
+                    v-for="device in audioInputs"
+                    :key="device.id"
+                    type="button"
+                    :aria-pressed="device.selected"
+                    @click="devices.selectMic(device.id)"
+                  >
+                    <Icon :icon="deviceIcon(device.label, true)" /><span>{{ device.label }}</span>
+                    <Transition name="pop"
+                      ><Icon v-if="device.selected" class="route-check" :icon="Check"
+                    /></Transition>
+                  </button>
+                </div>
+                <p v-if="!enabled('audio') && !audioInputs.some((o) => o.id)">
+                  Unmute to allow access and see available microphones.
+                </p>
+              </section>
+              <Transition name="pop"
+                ><p v-if="routeError" class="error" role="status">{{ routeError }}</p></Transition
+              >
+              <button type="button" class="row mic-action" @click="toggle('audio')">
+                <MicIcon :muted="!enabled('audio')" /><span
+                  class="changed"
+                  :key="String(enabled('audio'))"
+                  >{{ enabled('audio') ? 'Mute microphone' : 'Unmute microphone' }}</span
+                >
+              </button>
+              <button v-if="!audioAnchor" type="button" class="pill primary" @click="hide()">
+                Done
+              </button>
+            </template>
+            <template v-else-if="pane === 'Call layout' || pane === 'Call size'">
+              <template v-if="pane === 'Call layout'">
+                <div class="layout-choices">
+                  <button
+                    type="button"
+                    v-for="view in ['Grid', 'Speaker'] as const"
+                    :key="view"
+                    :aria-pressed="!pins.length && mode === view"
+                    @click="chooseLayout(view)"
+                  >
+                    <Icon :icon="view === 'Grid' ? LayoutGrid : GalleryVerticalEnd" />{{ view }}
+                  </button>
+                </div>
+                <p>
+                  Grid keeps everyone the same size. Speaker enlarges the person talking when the browser
+                  reports their audio level.
+                </p>
+                <div class="rows">
+                  <button type="button" role="switch" :aria-checked="fill" @click="fill = !fill">
+                    Fill video tiles<i></i>
+                  </button>
+                </div>
+                <p>
+                  Turn off Fill to see the entire frame as cameras rotate. Tap a name to mute or unmute
+                  someone on this device.
+                </p>
+                <p>Pin up to two people to keep them in view. Choosing a layout clears your pins.</p>
+                <h3>{{ count === 1 ? '1 person' : count + ' people' }} connected</h3>
+                <p v-if="count > 1">
+                  A full call with {{ count }} people uses {{ (count * (count - 1)) / 2 }}
+                  {{ count === 2 ? 'connection' : 'connections' }}. Your device connects to
+                  {{ count - 1 }} {{ count === 2 ? 'person' : 'people' }}.
+                </p>
+              </template>
+              <p>
+                Ripple has no fixed participant limit. Each device sends a separate stream to every other
+                person. Upload speed, device performance and browser resources determine how many can
+                join smoothly.
+              </p>
+              <p v-if="count <= 1">
+                For example, eight people need seven connections each and 28 across the call.
+              </p>
+              <p>For larger groups, turn off video or effects to reduce the load.</p>
+              <button type="button" class="pill primary" @click="hide()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Before you connect'">
+              <p>
+                Check device access before connecting. You can still join with unavailable devices off.
+              </p>
+              <button type="button" class="pill primary" @click="continueCall">Continue anyway</button>
+              <Help :grants="devices.grants" :secure="secure" @retry="retry" />
+            </template>
+            <template v-else-if="pane === 'Device access'">
+              <Help :grants="devices.grants" :secure="secure" @retry="retry" />
+            </template>
+            <template v-else-if="pane === 'Sounds'">
+              <SoundPanel :sound="sound" />
+              <button type="button" class="pill primary" @click="hide()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Call quality'">
+              <QualityPanel
+                :preferences="preferences"
+                :mode="devices.mode.value"
+                :camera-rate="devices.cameraRate.value"
+                :count="people.length"
+                :active="active"
+                :connections="call.connections"
+                @change="setQuality"
+                @done="hide()"
+              />
+            </template>
+            <template v-else-if="pane === 'Settings'">
+              <button type="button" class="row" @click="openChild($event, 'Your name')">
+                Display name <Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="row" @click="openChild($event, 'Audio devices')">
+                Audio devices <Icon :icon="Volume2" />
+              </button>
+              <button
+                v-if="sound.supported"
+                type="button"
+                class="row sound-row"
+                aria-label="Sounds"
+                @click="openChild($event, 'Sounds')"
+              >
+                Sounds
+                <span :key="sound.settings.tone + sound.settings.ring">{{
+                  sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
+                }}</span>
+                <Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="row" @click="openChild($event, 'Call quality')">
+                Call quality <Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="row" @click="openChild($event, 'Device access')">
+                Camera and microphone <Icon :icon="ChevronRight" />
+              </button>
+              <h3>Connection</h3>
+              <p v-if="active">Leave the call to change connection settings.</p>
+              <p v-else-if="localMode">
+                Direct calls use an invite and a reply. They work best on the same network. Some networks
+                need STUN or TURN.
+              </p>
+              <div class="rows">
+                <button
+                  type="button"
+                  role="switch"
+                  :disabled="active"
+                  :aria-checked="inUseSignal"
+                  @click="settings.signal = !settings.signal"
+                >
+                  Self-hosted signaling <i></i>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  :disabled="active"
+                  :aria-checked="settings.ice"
+                  @click="settings.ice = !settings.ice"
+                >
+                  STUN or TURN <i></i>
+                </button>
               </div>
-              <button type="button" v-else class="pill secondary" @click="openInvite">Try again</button>
-            </Transition>
+              <Transition name="pop"
+                ><p v-if="inUseSignal">
+                  Connects to {{ signalingHost }} for shared links and reconnection. Audio and video stay
+                  between participants unless a TURN relay is configured.
+                </p></Transition
+              >
+              <Transition name="pop">
+                <div v-if="settings.ice" class="stack">
+                  <p>
+                    Use a trusted provider. TURN can relay media and may incur charges. Settings stay in
+                    memory.
+                  </p>
+                  <textarea
+                    v-model="settings.urls"
+                    aria-label="Server addresses"
+                    placeholder="One server address per line"
+                    :disabled="active"
+                    spellcheck="false"
+                  ></textarea>
+                  <input
+                    v-model="settings.user"
+                    aria-label="TURN username"
+                    placeholder="TURN username"
+                    :disabled="active"
+                    autocomplete="off"
+                  />
+                  <input
+                    v-model="settings.secret"
+                    aria-label="TURN password"
+                    placeholder="TURN password"
+                    :disabled="active"
+                    type="password"
+                    autocomplete="off"
+                  />
+                </div>
+              </Transition>
+              <button type="button" class="pill primary" @click="save">Done</button>
+            </template>
+            <template v-else-if="pane === 'Background'">
+              <div class="rows">
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="mirrored"
+                  @click="mirrorPreference = !mirrored"
+                >
+                  Mirror my preview <i></i>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="mirrorForOthers"
+                  @click="mirrorForOthers = !mirrorForOthers"
+                >
+                  Mirror for others <i></i>
+                </button>
+              </div>
+              <Transition name="pop" mode="out-in">
+                <figure v-if="preview" class="outgoing-preview">
+                  <canvas
+                    ref="viewer"
+                    role="img"
+                    aria-label="What others see"
+                    :class="{ mirror: mirrorForOthers }"
+                  ></canvas>
+                  <figcaption :key="String(mirrorForOthers)" class="changed">
+                    What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
+                  </figcaption>
+                  <Transition name="pop"
+                    ><button
+                      v-if="previewBlocked"
+                      type="button"
+                      class="pill secondary"
+                      @click="devices.retryCamera"
+                    >
+                      Retry preview
+                    </button></Transition
+                  >
+                </figure>
+                <p v-else>Turn on the camera to check what others see.</p>
+              </Transition>
+              <h3>Camera off</h3>
+              <div class="layout-choices">
+                <button type="button" :aria-pressed="!darkTile" @click="darkTile = false">
+                  <i class="swatch aura-swatch"></i>Animated
+                </button>
+                <button type="button" :aria-pressed="darkTile" @click="darkTile = true">
+                  <i class="swatch"></i>Black
+                </button>
+              </div>
+              <template v-if="supported"
+                ><h3>Camera on</h3>
+                <p>
+                  {{
+                    processing
+                      ? 'Preparing your background'
+                      : enabled('video')
+                        ? 'Effects are applied on this device.'
+                        : 'Choose an effect, then turn on the camera to see it.'
+                  }}
+                </p>
+                <div class="choices">
+                  <button
+                    type="button"
+                    v-for="option in ['Original', 'Blur', 'Aura'] as const"
+                    :key="option"
+                    :aria-pressed="effect === option"
+                    @click="devices.applyEffect(option)"
+                  >
+                    <span :class="option"><Icon v-if="option === 'Original'" :icon="Video" /></span
+                    >{{ option }}
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="effect === 'Photo'"
+                    @click="
+                      backgroundResult ? devices.applyEffect('Photo', backgroundResult) : file?.click()
+                    "
+                  >
+                    <span
+                      ><img v-if="backdrop" :src="backdrop" alt="" class="photo-thumb" /><Icon
+                        v-else
+                        :icon="ImagePlus" /></span
+                    >Photo
+                  </button>
+                </div>
+                <input
+                  ref="file"
+                  hidden
+                  type="file"
+                  accept="image/*"
+                  aria-label="Choose a photo"
+                  @change="choose"
+                />
+                <div class="dial-actions" v-if="backgroundFile">
+                  <button type="button" class="pill secondary" @click="editPhoto(backgroundFile)">
+                    Edit photo
+                  </button>
+                  <button type="button" class="pill secondary" @click="file?.click()">
+                    Change photo
+                  </button>
+                </div>
+                <button type="button" class="text" v-if="backgroundFile" @click="removePhoto">
+                  Remove photo
+                </button>
+                <Transition name="pop"
+                  ><label v-if="effect === 'Blur'"
+                    >Blur strength<input v-model.number="blur" type="range" min="4" max="28" /></label
+                ></Transition>
+                <div class="filter-head">
+                  <h3>Appearance</h3>
+                  <button type="button" class="text" @click="devices.reset">Reset</button>
+                </div>
+                <label
+                  class="filter-slider"
+                  v-for="key in ['Polish', 'Lighting', 'Warmth'] as const"
+                  :key="key"
+                  >{{ key }} <span>{{ touch[key] }}%</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    :aria-label="key"
+                    :value="touch[key]"
+                    @input="devices.adjust(key, Number(($event.target as HTMLInputElement).value))"
+                  />
+                </label>
+                <p>
+                  Polish softens fine detail. Everyone sees these adjustments. Effects use up to 640
+                  pixels on the long edge.
+                </p>
+              </template>
+              <button type="button" class="pill primary" @click="hide()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Join a call'">
+              <p>
+                Paste a Ripple invitation. Only join people you trust. A direct connection can reveal
+                your network address.
+              </p>
+              <textarea
+                v-model="input"
+                placeholder="Paste an invite link"
+                aria-label="Invite link"
+                spellcheck="false"
+              ></textarea>
+              <button
+                type="button"
+                class="pill primary trailing-icon"
+                :disabled="!input.trim() || busy"
+                @click="submitJoin"
+              >
+                <span>Join call</span><Icon :icon="ArrowUpRight" />
+              </button>
+            </template>
+            <template v-else-if="pane === 'Invite someone' || pane === 'Send your reply'">
+              <p v-if="answering">
+                Send this reply back to your caller to finish connecting. Keep this page open.
+              </p>
+              <p v-else>
+                Send this one-time link privately. Paste their reply below. Direct calls work best on the
+                same network.
+              </p>
+              <Transition name="pop" mode="out-in" @before-leave="lockLeaving"
+                ><div v-if="busy" class="loading" role="status"><i></i>Preparing connection</div>
+                <div v-else-if="output" class="stack invite-ready">
+                  <textarea
+                    readonly
+                    aria-label="Share code"
+                    v-model="output"
+                    @focus="($event.target as HTMLTextAreaElement).select()"
+                  ></textarea>
+                  <div class="tools">
+                    <button type="button" class="pill primary" @click="copy">
+                      <Icon :icon="copied ? Check : Copy" /><span
+                        class="changed"
+                        :key="copied ? 'copied' : 'copy'"
+                        >{{ copied ? 'Copied' : answering ? 'Copy reply' : 'Copy invite link' }}</span
+                      >
+                    </button>
+                    <button
+                      type="button"
+                      v-if="canShare"
+                      class="round"
+                      aria-label="Share"
+                      @click="share"
+                    >
+                      <Icon :icon="Share" />
+                    </button>
+                  </div>
+                  <template v-if="!answering">
+                    <textarea
+                      v-model="response"
+                      placeholder="Paste their reply"
+                      aria-label="Their reply"
+                      spellcheck="false"
+                    ></textarea>
+                    <button
+                      type="button"
+                      class="pill secondary"
+                      :disabled="!response.trim()"
+                      @click="submitReply"
+                    >
+                      Connect
+                    </button>
+                    <button type="button" class="text" @click="replaceInvite">
+                      <Icon :icon="RefreshCw" />Replace invite
+                    </button>
+                  </template>
+                </div>
+                <button type="button" v-else class="pill secondary" @click="openInvite">
+                  Try again
+                </button>
+              </Transition>
+              <Transition name="pop"
+                ><p v-if="notice" :key="notice" role="status">{{ notice }}</p></Transition
+              >
+            </template>
             <Transition name="pop"
-              ><p v-if="notice" :key="notice" role="status">{{ notice }}</p></Transition
+              ><p v-if="error || problem" class="error" role="alert">
+                {{ error || problem }}
+              </p></Transition
             >
-          </template>
-          <Transition name="pop"
-            ><p v-if="error || problem" class="error" role="alert">{{ error || problem }}</p></Transition
-          >
-        </div>
-      </Transition>
+          </div>
+        </Transition>
+      </div>
     </dialog>
   </div>
 </template>

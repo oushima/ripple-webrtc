@@ -19,6 +19,8 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['public/icon-192.png', '165e00735a701bf0d5408b6ca1b78ffaedcb531fdc1d01bd31773509b44ab082'],
+  ['public/icon-512.png', 'a360e21e4afaf7d54dc3198830dc11a1c42281df4cfdc2c571ef987260ef357b'],
   ['public/ripple-b5b62f90.mp3', 'b5b62f900e10fe3cc1ad48bd625102245fd920c73db8ceb045a0ac441dd80d58'],
   ['public/soda-pop-fe692672.mp3', 'fe692672008139b95a2a8e1f4b57489dfa6dfa5785a63484f06074c9926c90cf'],
   ['public/sunroom-9f622e6d.mp3', '9f622e6dbf1eee7db46ca03aeef968fe834ab3e0f765ee9f83022bc1eacc5c48'],
@@ -49,7 +51,7 @@ const reject = (message) => {
   throw Error(message)
 }
 const allowed =
-  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
+  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
 const sensitive =
   /(?:\/(?:Users|home|var\/folders)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/]|-----BEGIN [\w ]*PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^/\s]*:[^/\s]*@)/i
 function inspect(name, bytes) {

@@ -19,7 +19,13 @@ function preferences() {
   return defaults
 }
 type Purpose = 'incoming' | 'ringback' | 'preview' | 'check' | 'cue'
-type Playback = { purpose: Purpose; source?: AudioBufferSourceNode; gain?: GainNode; weight: number }
+type Playback = {
+  purpose: Purpose
+  source?: AudioBufferSourceNode
+  gain?: GainNode
+  weight: number
+  releaseOutput?: () => void
+}
 
 export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () => boolean) {
   // KEEP: iOS can render Web Audio into a silent ambient session despite
@@ -246,7 +252,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     const id = speaker.value
     if (!context) return
     if (!context.setSinkId) {
-      routed = Promise.resolve(!id)
+      routed = Promise.resolve(!id || typeof HTMLMediaElement.prototype.setSinkId === 'function')
       return
     }
     routed = routed.then(async () => {
@@ -258,6 +264,30 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
         return false
       }
     })
+  }
+  // Safari can route media elements without exposing AudioContext.setSinkId.
+  // Never send the ringtone to a different device while routing is pending.
+  async function destination(audio: AudioContext, item: Playback): Promise<AudioNode | null> {
+    const id = speaker.value
+    if (!(await routed) || current !== item) return null
+    if (!id || ('setSinkId' in audio && typeof audio.setSinkId === 'function')) return audio.destination
+    const out = document.createElement('audio')
+    const mix = audio.createMediaStreamDestination()
+    item.releaseOutput = () => {
+      out.pause()
+      out.srcObject = null
+      mix.stream.getTracks().forEach((t) => t.stop())
+    }
+    try {
+      await out.setSinkId(id)
+      if (current !== item) return null
+      out.srcObject = mix.stream
+      await out.play()
+      return mix
+    } catch {
+      item.releaseOutput()
+      return null
+    }
   }
   watch(
     speaker,
@@ -326,6 +356,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
   function stop() {
     restoreSession()
     const old = current
+    old?.releaseOutput?.()
     if (old?.purpose === 'preview') releaseMusic()
     current = undefined
     previewing.value = ''
@@ -362,7 +393,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     let timeout = 0
     try {
       const [data, outputReady] = await Promise.race([
-        Promise.all([buffer(tone, item), routed, resume(audio, gesture)]),
+        Promise.all([buffer(tone, item), destination(audio, item), resume(audio, gesture)]),
         new Promise<never>((_, reject) => {
           timeout = window.setTimeout(reject, purpose === 'preview' ? 9500 : 1800)
         }),
@@ -387,10 +418,11 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       source.buffer = data
       source.loop = purpose === 'incoming' || purpose === 'ringback'
       gain.gain.value = level(item)
-      source.connect(gain).connect(audio.destination)
+      source.connect(gain).connect(outputReady)
       source.onended = () => {
         source.disconnect()
         gain.disconnect()
+        item.releaseOutput?.()
         if (current !== item) return
         restoreSession()
         current = undefined
@@ -408,6 +440,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       }
     } catch {
       if (current !== item) return
+      item.releaseOutput?.()
       restoreSession()
       activation = undefined
       armed.value = false

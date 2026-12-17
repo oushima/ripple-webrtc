@@ -13,6 +13,10 @@ npm run dev
 
 Open the local address in the terminal. Use `npm run dev:lan` for layout checks on the local network. Browsers require a secure context for the camera and microphone. Use localhost on one device or a trusted HTTPS origin across devices. The production build is the contents of `dist` after `npm run build`. Serve that directory with a static host supporting JavaScript modules and WebAssembly.
 
+## Install Ripple
+
+On iPhone, open Ripple in Safari, tap Share, choose Add to Home Screen and turn on Open as Web App if offered. The icon starts the standalone dialer. An invitation stays out of the installation URL. Calls still need network connectivity. The app limits accidental page zoom on touchscreens and keeps the photo editor’s pinch gesture independent. Browsers and operating systems control accessibility zoom.
+
 ## Make a call
 
 The hosted page registers a temporary six-digit code when it opens. The server reserves each code for one connected page at a time. Tap your code to copy it. Use the pencil on your preview or Display name in Settings to choose a label. The caller’s chosen name and temporary code appear on the incoming screen. The **Their Ripple Code** field fills in as soon as the call arrives. After a missed, declined or completed call, tap **Dial** to call back. These digits stay editable in the open page and are discarded on reload. Names are held in memory and excluded from links. No device is opened when you arrive. Permissions and capture status are checked separately, so a busy microphone does not produce a request to change permissions.
@@ -24,6 +28,14 @@ The hosted page registers a temporary six-digit code when it opens. The server r
 - **Direct exchange**. On a standalone build, or with Self-hosted signaling off, choose Create invite and send the code privately. The other person can open it or choose Use invite. They send a reply back to the caller. Paste it into Their reply and select Connect. Tabs in the same browser storage partition can exchange the reply automatically.
 
 These six digits route calls inside Ripple worldwide. They are public addresses and provide no proof of identity. Keep the tab open to keep the same code across calls. While you are in a call, your line is busy. Tap **Share link** above the video or on the voice call screen to invite someone into the current room. Use the clipboard beside the link to copy it. After hanging up, either person can dial the other again with the same six digits. The tab can recover a lost line using a private, in-memory key while its reservation remains active or among the last 64 releases. Reloading, switching signaling off, a server restart or losing the reservation can change your code. Answer only expected calls. The service keeps code reservations, recent releases and pending rings in memory. An open page counts as an active connection for hosting.
+
+### Choose audio devices
+
+Tap **Audio** on the phone screen or open **Settings → Audio devices**. Speaker and microphone are separate choices. A checkmark follows each selected route. Duplicate default entries are merged when the browser identifies the same device. **System default** lets the device decide. If the browser hides device names, allowing microphone access can make more devices available. On iPhone, use Control Center for outputs Safari does not expose.
+
+Explicit choices are stored in this browser using device IDs. The app does not save hardware names or send the selection to the broker or other participants. If the browser changes the IDs, disallows storage or revokes permission, a device may need to be selected again. Choosing a microphone while muted never turns it on.
+
+**Mute** during a call disables the microphone track and sends silence. The track remains attached so **Unmute** can resume without reopening the microphone. The browser may still show the microphone in use. **Stop video** releases the camera. Hangup releases both devices.
 
 ### Sounds
 
@@ -144,7 +156,7 @@ Serve the static build at the iframe source. Allow camera and microphone access 
 <iframe
   title="Ripple video call"
   src="./ripple/"
-  allow="camera; microphone"
+  allow="camera; microphone; speaker-selection"
   style="width: 100%; height: 85dvh; border: 0"
 ></iframe>
 ```

@@ -37,8 +37,8 @@ test('quality stays aligned and Back returns to the same settings row', async ({
     await button(page, 'Settings').click()
     const trigger = button(page, 'Call quality')
     await trigger.hover()
-    await page.locator('dialog').evaluate((el) => (el.scrollTop = 36))
-    const top = await page.locator('dialog').evaluate((el) => el.scrollTop)
+    await page.locator('.sheet-scroll').evaluate((el) => (el.scrollTop = 36))
+    const top = await page.locator('.sheet-scroll').evaluate((el) => el.scrollTop)
     await trigger.focus()
     await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog', { name: 'Call quality' })
@@ -89,7 +89,9 @@ test('quality stays aligned and Back returns to the same settings row', async ({
     await button(page, 'Back').click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
     await expect(trigger).toBeFocused()
-    await expect.poll(() => page.locator('dialog').evaluate((el) => el.scrollTop)).toBeCloseTo(top, 0)
+    await expect
+      .poll(() => page.locator('.sheet-scroll').evaluate((el) => el.scrollTop))
+      .toBeCloseTo(top, 0)
     await trigger.click()
     await expect(
       page.getByRole('group', { name: 'Send FPS' }).getByRole('button', { name: '60 fps' }),
