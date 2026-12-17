@@ -13,6 +13,7 @@ export interface Presence {
   hidden: boolean
 }
 export interface Person extends Presence {
+  photo?: string
   shade: number
   id: string
   stream: MediaStream
@@ -42,6 +43,7 @@ interface Link {
   response?: Description
   offering?: boolean
   presenceDirty?: boolean
+  sentPhoto?: string
   rosterDirty?: boolean
   deliveries?: Map<string, Signal>
   requestedVia?: string
@@ -69,7 +71,7 @@ function isSignal(value: Signal) {
 // KEEP: collect the final local description. The direct invitation is a single
 // message, so a snapshot taken before ICE completes drops late candidates.
 // Covered by the cross-context call without signaling in calls.spec.ts.
-async function describe(link: Link, desc: RTCSessionDescriptionInit) {
+async function describe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescriptionInit) {
   const {
     pc,
     abort: { signal },
@@ -113,6 +115,26 @@ async function describe(link: Link, desc: RTCSessionDescriptionInit) {
   return pc.localDescription.sdp
 }
 
+// Only a small, inline JPEG is a profile image. Never resolve a peer-supplied URL.
+function validPhoto(value: unknown): value is string {
+  if (value === '') return true
+  if (
+    typeof value !== 'string' ||
+    value.length > 15400 ||
+    !/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(value)
+  )
+    return false
+  const jpeg = atob(value.slice(23))
+  const word = (i: number) => jpeg.charCodeAt(i) * 256 + jpeg.charCodeAt(i + 1)
+  for (let i = 2; i + 9 < jpeg.length && jpeg.charCodeAt(i) === 255;) {
+    const type = jpeg.charCodeAt(i + 1)
+    if (type === 192 || type === 194) return word(i + 5) === 128 && word(i + 7) === 128
+    const n = word(i + 2)
+    if (n < 2 || type === 218) return false
+    i += n + 2
+  }
+  return false
+}
 export function useCall(
   local: () => Presence,
   track: (kind: MediaKind) => MediaStreamTrack | null,
@@ -120,6 +142,15 @@ export function useCall(
 ) {
   const people = shallowRef<Person[]>([])
   const messages = useMessages(() => people.value)
+  const photo = ref('')
+  function sharePhoto(link: Link) {
+    if ((link.sentPhoto ?? '') === photo.value) return
+    if (send(link, { kind: 'photo', photo: photo.value })) link.sentPhoto = photo.value
+  }
+  function setPhoto(value: string) {
+    photo.value = value
+    for (const link of links.values()) sharePhoto(link)
+  }
   const shade = ref(0)
   let assigned = false
   function nextShade() {
@@ -150,6 +181,7 @@ export function useCall(
       }, 30000),
     )
   }
+  const testing = ref(false)
   const active = ref(false),
     assisted = ref(false),
     online = ref(false)
@@ -203,6 +235,7 @@ export function useCall(
     if (notice.value.startsWith('If the network') || notice.value.startsWith('No direct route'))
       notice.value = ''
     if (!replace) publish()
+    if (testing.value && !replace) hangup?.()
   }
   function send(link: Link, data: { kind: string; [key: string]: unknown }) {
     const dc = link.channel
@@ -540,6 +573,7 @@ export function useCall(
     dc.onbufferedamountlow = () => {
       if (!current(link)) return
       if (link.presenceDirty) send(link, { kind: 'state', ...stateFor(link) })
+      sharePhoto(link)
       if (link.rosterDirty) {
         link.rosterDirty = false
         const ids = Array.from(links.values())
@@ -567,6 +601,7 @@ export function useCall(
         publish()
       }
       send(link, { kind: 'state', ...stateFor(link) })
+      sharePhoto(link)
       if (!assisted.value) {
         // Each endpoint tells its new neighbor which peers it can introduce.
         // Overlapping invitations then converge even if different people sent them.
@@ -589,6 +624,10 @@ export function useCall(
       if (!current(link) || typeof data !== 'string' || data.length > 65536) return
       try {
         const msg = JSON.parse(data)
+        if (msg?.kind === 'photo') {
+          if (validPhoto(msg.photo)) link.person.photo = msg.photo
+          return
+        }
         if (
           msg?.kind === 'record' &&
           validId(msg.id) &&
@@ -833,6 +872,7 @@ export function useCall(
   function leave(reload = false) {
     generation++
     active.value = false
+    testing.value = false
     online.value = false
     assisted.value = false
     output.value = ''
@@ -885,6 +925,51 @@ export function useCall(
       localBus.onmessage = ({ data }) => {
         if (data?.type === 'answer' && data.from === pending) void accept(data)
       }
+    }
+  }
+  // KEEP: own-code calls never transmit a dial, SDP, or a microphone return
+  // feed. The local receiver decodes the real sender in dial.spec.ts.
+  async function testCall() {
+    begin([], false)
+    testing.value = true
+    const epoch = generation
+    try {
+      const link = create(token())
+      link.person.name = 'Test call'
+      const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
+      link.abort.signal.addEventListener('abort', () => pc.close(), { once: true })
+      link.requested = settings.receive
+      link.receiverFps = settings.receiveFps
+      pc.ontrack = ({ track, receiver }) => {
+        if (track.kind === 'video') link.person.stream.addTrack(track)
+        else link.person.receiver = receiver
+      }
+      pc.ondatachannel = ({ channel }) => {
+        if (channel.label !== 'ripple') return
+        channel.onmessage = ({ data }) => {
+          if (!current(link) || channel.readyState !== 'open') return
+          const message = JSON.parse(data)
+          if (message.kind === 'photo') channel.send(data)
+          if (message.kind === 'state')
+            channel.send(
+              JSON.stringify({
+                ...message,
+                shade: 1,
+                name: 'Test call',
+                video: message.receive === -1 ? 'off' : local().video,
+              }),
+            )
+        }
+      }
+      const sdp = await offer(link)
+      await pc.setRemoteDescription({ type: 'offer', sdp })
+      const reply = await describe({ pc, abort: link.abort }, await pc.createAnswer())
+      await link.pc.setRemoteDescription({ type: 'answer', sdp: reply })
+      if (current(link)) deadline(link)
+    } catch {
+      if (generation !== epoch) return
+      hangup?.()
+      notice.value = 'Test call unavailable on this device.'
     }
   }
   async function invite() {
@@ -984,6 +1069,10 @@ export function useCall(
     output,
     answering,
     begin,
+    testing,
+    testCall,
+    photo,
+    setPhoto,
     rejoinRoom: () => (assisted.value ? room : ''),
     invite,
     accept,

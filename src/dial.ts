@@ -2,11 +2,11 @@ import { ref } from 'vue'
 import { token, validId } from './invites'
 
 const numberPattern = /^\d{6}$/
-export function formatNumber(value: string) {
-  return value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
+export function cleanNumber(value: string) {
+  return value.normalize('NFKC').replace(/[\s-]/g, '')
 }
 export function normalizeNumber(input: string) {
-  const digits = input.normalize('NFKC').replace(/[\s-]/g, '')
+  const digits = cleanNumber(input)
   return numberPattern.test(digits) ? digits : ''
 }
 export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
@@ -61,6 +61,7 @@ export function useDial(join: (room: string, peer: string, number: string, label
     }
   }
   function cancel() {
+    if (state.value === 'incoming' && !request) return clear('ready')
     if (!request) return
     if (send(state.value === 'incoming' ? 'decline' : 'cancel')) clear('ready')
   }
@@ -164,7 +165,11 @@ export function useDial(join: (room: string, peer: string, number: string, label
       return
     }
     if (target === number.value) {
-      message.value = 'That’s your code. Enter someone else’s.'
+      peer.value = target
+      callerName.value = 'Test call'
+      state.value = 'incoming'
+      message.value = ''
+      timeout()
       return
     }
     request = token()

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { cameraBudget } from '../src/quality'
-import { field, width, height, hue } from '../src/aura'
+import { field, fillGrain, width, height, hue } from '../src/aura'
 
 test('lava flows continuously in different directions without a 24-second replay', () => {
   const palette = new Set<number>()
@@ -35,6 +35,39 @@ test('lava flows continuously in different directions without a 24-second replay
   }
   expect(palette.size).toBe(32)
   expect(shapes.size).toBe(32)
+})
+
+test('camera backdrop keeps faint grain over uniform gray', () => {
+  const pixels = new Uint8ClampedArray(128 * 128 * 4)
+  fillGrain(pixels)
+  const gray = (i: number) => 128 + ((pixels[i] - 128) * pixels[i + 3]) / 255
+  let variance = 0
+  for (let i = 4; i < pixels.length; i += 4) variance += (gray(i) - gray(i - 4)) ** 2
+  expect(Math.sqrt(variance / (128 * 128 - 1))).toBeCloseTo(7, 1)
+})
+
+test('mint backgrounds keep a faint, visible grain', async ({ page }) => {
+  await page.goto('/')
+  const texture = await page
+    .locator('.tile .grain')
+    .first()
+    .evaluate(async (layer) => {
+      const image = new Image()
+      image.src = getComputedStyle(layer).backgroundImage.split('"')[1]
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 128
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#808080'
+      ctx.fillRect(0, 0, 128, 128)
+      ctx.drawImage(image, 0, 0, 128, 128)
+      const data = ctx.getImageData(0, 0, 128, 128).data
+      let variance = 0
+      for (let i = 4; i < data.length; i += 4) variance += (data[i] - data[i - 4]) ** 2
+      return Math.sqrt(variance / (128 * 128 - 1))
+    })
+  expect(texture).toBeGreaterThan(3)
+  expect(texture).toBeLessThan(12)
 })
 
 test('group capture budget bounds resolution before the encoder fan-out', () => {

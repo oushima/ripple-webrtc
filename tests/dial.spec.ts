@@ -6,10 +6,147 @@ async function openDial(p: Page) {
   await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(p, 'Done').click()
   await expect(p.locator('dialog')).not.toBeVisible()
-  await expect(p.locator('.your-number span:not(.icon)')).toHaveText(/^\d{3} \d{3}$/)
+  await expect(p.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
   await expect(p.getByText('Start call', { exact: true })).toHaveCount(0)
   await expect(p.getByText('Join with a link', { exact: true })).toHaveCount(0)
 }
+test('dialer layout centers the code between the status dot and copy icon', async ({ browser }) => {
+  const page = await user(browser, 'River')
+  try {
+    await openDial(page)
+    await expect(page.getByLabel('Their six-digit code')).toHaveAttribute('inputmode', 'numeric')
+    await expect(page.locator('.dial-form .field svg circle')).toHaveCount(9)
+    const field = page.getByLabel('Their six-digit code')
+    await field.fill('001 234')
+    await expect(field).toHaveValue('001234')
+    for (const [width, height] of [
+      [320, 568],
+      [402, 760],
+      [844, 390],
+      [820, 1180],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const typography = (el: Element) => {
+        const s = getComputedStyle(el)
+        return [s.fontSize, s.fontWeight, s.letterSpacing, s.fontVariantNumeric]
+      }
+      const digits = await page.locator('.your-number span:not(.icon)').evaluate(typography)
+      expect(await field.evaluate(typography)).toEqual(digits)
+      expect(parseFloat(digits[2])).toBeGreaterThan(0)
+      const offsets = await page.locator('.your-number').evaluate((button) => {
+        const rect = (selector: string) => button.querySelector(selector)!.getBoundingClientRect()
+        const digits = rect('span:not(.icon)'),
+          dot = rect('i.ready'),
+          copy = rect('.icon')
+        const mid = (box: DOMRect) => (box.top + box.bottom) / 2
+        const base = button.getBoundingClientRect()
+        const style = getComputedStyle(button)
+        const paint = document.createElement('canvas').getContext('2d')!
+        paint.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
+        const capHeight = paint.measureText('H').actualBoundingBoxAscent
+        return [
+          Math.abs(digits.left + digits.right - base.left - base.right) / 2,
+          Math.abs(mid(dot) - mid(digits)),
+          Math.abs(mid(copy) - mid(digits)),
+          Math.abs(digits.height - capHeight),
+        ]
+      })
+      expect(Math.max(...offsets.slice(0, 3)), String(width)).toBeLessThan(1)
+      expect(offsets[3], String(width)).toBeLessThan(2)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
+test('dialing my own code rings locally and decodes video without audio feedback', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'River')
+  try {
+    await openDial(page)
+    const address = await page.locator('.your-number span:not(.icon)').innerText()
+    const own = page.getByLabel('Their six-digit code')
+    await own.fill(address)
+    await button(page, 'Dial').click()
+    await expect(page.locator('.phone-screen h1')).toHaveText('Test call', { timeout: 3000 })
+    await button(page, 'Decline').click()
+    await expect(page.locator('.your-number span:not(.icon)')).toHaveText(address)
+    await own.fill(address)
+    await own.press('Enter')
+    await button(page, 'Answer').click()
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.pcs.filter((p) => p.connectionState === 'connected').length),
+      )
+      .toBe(2)
+    await expect(page.locator('.tile:not(.local)')).toHaveCount(1)
+    await expect(page.locator('.status')).toHaveCount(0)
+    expect(await page.evaluate(() => [window.sources.length, window.sockets.length])).toEqual([0, 0])
+    await expect(button(page, 'Invite someone')).toHaveCount(0)
+    await button(page, 'Camera').click()
+    await button(page, 'Microphone').click()
+    await expect(page.locator('.tile:not(.local).live')).toBeVisible()
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          let video = false,
+            audio = false
+          for (const pc of window.pcs)
+            (await pc.getStats()).forEach((row) => {
+              if (row.type !== 'inbound-rtp') return
+              if (row.framesDecoded > 0) video = true
+              if ((row.kind ?? row.mediaType) === 'audio' && row.packetsReceived > 0) audio = true
+            })
+          return video && audio
+        }),
+      )
+      .toBe(true)
+    expect(
+      await page.evaluate(() =>
+        Array.from(document.querySelectorAll('audio')).every(
+          (a) => a.muted || !(a.srcObject as MediaStream | null)?.getAudioTracks().length,
+        ),
+      ),
+    ).toBe(true)
+    await button(page, 'End call').click()
+    await expect(page.locator('.your-number i.ready')).toBeVisible()
+    expect(
+      await page.evaluate(
+        () =>
+          window.pcs.every((p) => p.connectionState === 'closed') &&
+          window.sources.every((s) => s.readyState === 'ended'),
+      ),
+    ).toBe(true)
+    await page.reload()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+
+test('an interrupted test call releases the camera and mic', async ({ browser }) => {
+  const page = await user(browser, 'River')
+  try {
+    await openDial(page)
+    await page
+      .getByLabel('Their six-digit code')
+      .fill(await page.locator('.your-number span:not(.icon)').innerText())
+    await button(page, 'Dial').click()
+    await button(page, 'Answer').click()
+    await expect.poll(() => page.evaluate(() => window.channels[0]?.readyState)).toBe('open')
+    await button(page, 'Camera').click()
+    await button(page, 'Microphone').click()
+    await expect.poll(() => page.evaluate(() => window.sources.length)).toBe(2)
+    await page.evaluate(() => window.channels[0].close())
+    await expect(page.locator('.your-number i.ready')).toBeVisible()
+    expect(await page.evaluate(() => window.sources.every((s) => s.readyState === 'ended'))).toBe(true)
+  } finally {
+    await page.close()
+  }
+})
+
 test('a short invite preserves all 128 bits and both participants can enter with no typing', async ({
   browser,
 }) => {

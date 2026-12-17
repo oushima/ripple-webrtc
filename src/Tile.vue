@@ -20,6 +20,8 @@ const props = defineProps<{
   pinnable?: boolean
   speaking?: boolean
   member?: string
+  testCall?: boolean
+  photo?: string
   silenced?: boolean
   fill?: boolean
   swapping?: boolean
@@ -362,10 +364,11 @@ function resume() {
       aria-hidden="true"
     ></canvas>
     <canvas v-if="local" ref="still" class="held" :class="{ show: held }" aria-hidden="true"></canvas>
-    <audio v-if="!local" ref="sound"></audio>
+    <audio v-if="!local && !testCall" ref="sound"></audio>
     <div class="avatar" aria-hidden="true">
       <Transition name="pop" mode="out-in">
-        <strong v-if="initials" :key="initials">{{ initials }}</strong>
+        <img v-if="photo" :key="photo" :src="photo" alt="" decoding="async" />
+        <strong v-else-if="initials" :key="initials">{{ initials }}</strong>
         <svg v-else viewBox="0 0 100 100" fill="currentColor">
           <circle cx="50" cy="36" r="17" />
           <path d="M17 86C17 51 83 51 83 86A49 49 0 0 1 17 86Z" />
@@ -393,6 +396,10 @@ function resume() {
     >
       <span>{{ lens || displayName || 'You' }}</span><Icon :icon="Pencil" />
     </button>
+    <div v-else-if="testCall" class="tag">
+      <span>Test call</span
+      ><i v-if="speaking" class="voice" aria-label="Speaking"><b></b><b></b><b></b></i>
+    </div>
     <button
       v-else
       type="button"

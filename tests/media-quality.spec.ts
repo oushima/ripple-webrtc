@@ -30,6 +30,106 @@ async function counters(page: Page) {
   })
 }
 
+test('quality stays aligned and Back returns to the same settings row', async ({ browser }) => {
+  const page = await user(browser, 'River')
+  try {
+    await page.setViewportSize({ width: 402, height: 632 })
+    await button(page, 'Settings').click()
+    const trigger = button(page, 'Call quality')
+    await trigger.hover()
+    await page.locator('dialog').evaluate((el) => (el.scrollTop = 36))
+    const top = await page.locator('dialog').evaluate((el) => el.scrollTop)
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Call quality' })
+    await expect(dialog).toBeVisible()
+    await dialog.evaluate((el) =>
+      Promise.all(
+        el
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.getTiming().iterations === 1)
+          .map((a) => a.finished.catch(() => {})),
+      ),
+    )
+    for (const [width, height] of [
+      [320, 568],
+      [402, 632],
+      [844, 390],
+      [820, 1180],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const ok = await dialog.evaluate((el) => {
+        const groups = Array.from(el.querySelectorAll('.quality-choices,.quality-tabs'))
+        return (
+          el.scrollWidth <= el.clientWidth + 1 &&
+          groups.length === 6 &&
+          groups.every((group) => {
+            const cells = Array.from(group.querySelectorAll('button'))
+            const rows = new Map<number, number>()
+            for (const cell of cells) rows.set(cell.offsetTop, (rows.get(cell.offsetTop) ?? 0) + 1)
+            return (
+              new Set(rows.values()).size === 1 &&
+              cells.every(
+                (cell) =>
+                  cell.offsetHeight >= 44 &&
+                  Math.abs(cell.offsetWidth - cells[0].offsetWidth) <= 1 &&
+                  cell.scrollWidth <= cell.clientWidth + 1,
+              )
+            )
+          })
+        )
+      })
+      expect(ok, String(width)).toBe(true)
+    }
+    await page.setViewportSize({ width: 402, height: 632 })
+    await choose(page, 'Send FPS', '60 fps')
+    await choose(page, 'Receive FPS', '60 fps')
+    await expect(page.getByText(/960 × 540 at 60 fps/)).toBeVisible()
+    await button(page, 'Back').click()
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    await expect(trigger).toBeFocused()
+    await expect.poll(() => page.locator('dialog').evaluate((el) => el.scrollTop)).toBeCloseTo(top, 0)
+    await trigger.click()
+    await expect(
+      page.getByRole('group', { name: 'Send FPS' }).getByRole('button', { name: '60 fps' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await button(page, 'Close').click()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+
+test('black mode covers the entire tile and settings rows stay still while pressed', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'River')
+  try {
+    await page.setViewportSize({ width: 402, height: 688 })
+    await button(page, 'Background').click()
+    await button(page, 'Black').click()
+    await button(page, 'Done').click()
+    const tile = page.locator('.tile.local')
+    await expect(tile).toHaveCSS('background-color', 'rgb(0, 0, 0)', { timeout: 1700 })
+    await expect(tile.locator('.aura')).toHaveCSS('opacity', '0')
+    await expect(tile.locator('.grain')).toHaveCSS('opacity', '0')
+    await button(page, 'Settings').click()
+    const row = button(page, 'Call quality')
+    await row.hover()
+    await page.mouse.down()
+    await expect(row).toHaveCSS('transform', 'none')
+    await page.mouse.up()
+    await button(page, 'Back').click()
+    await expect(row).toBeFocused()
+    await button(page, 'Camera and microphone').click()
+    await button(page, 'Back').click()
+    await expect(button(page, 'Camera and microphone')).toBeFocused()
+  } finally {
+    await page.close()
+  }
+})
+
 test('quality controls are usable on a phone and never start a device', async ({ browser }) => {
   const page = await user(browser, 'Host')
   try {

@@ -1,3 +1,4 @@
+import { effectFps } from './quality'
 export type Effect = 'Original' | 'Blur' | 'Aura' | 'Photo'
 export const supported =
   typeof OffscreenCanvas !== 'undefined' &&
@@ -106,7 +107,7 @@ export function processVideo(
         return
       }
       if (!stream) {
-        stream = canvas.captureStream(24)
+        stream = canvas.captureStream(effectFps)
         const output = stream.getVideoTracks()[0]
         if (!output || output.readyState !== 'live') throw Error('No output track')
         output.onended = () => {
@@ -140,8 +141,7 @@ export function processVideo(
       const id = ++revision
       try {
         let background: ImageBitmap | undefined
-        if (effect === 'Photo' && file)
-          background = await createImageBitmap(file, { resizeWidth: 1280, resizeQuality: 'medium' })
+        if (effect === 'Photo' && file) background = await createImageBitmap(file)
         if (stopped || revision !== id) {
           background?.close()
           return

@@ -423,17 +423,16 @@ test('camera-off styles use vector light or black and the name field has no lowe
   await expect(field).toHaveCSS('box-shadow', 'none')
   await expect(field).toHaveCSS('border-bottom-width', '0px')
   await expect(page.locator('.local canvas.aura')).toBeVisible()
-  expect(await page.locator('.local').evaluate((el) => getComputedStyle(el, '::before').opacity)).toBe(
-    '0',
-  )
+  await expect(page.locator('.local canvas.aura')).toHaveCSS('opacity', '1')
+  await expect(page.locator('.local .grain')).toHaveCSS('opacity', '1')
   await expect(page.locator('.controls .desktop-label').first()).toBeVisible()
   expect(requests.some((r) => r.includes('fuji'))).toBe(false)
   await button(page, 'Background').click()
   await button(page, 'Black').click()
   await button(page, 'Done').click()
-  await expect
-    .poll(() => page.locator('.local').evaluate((el) => getComputedStyle(el, '::before').opacity))
-    .toBe('1')
+  await expect(page.locator('.local')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(page.locator('.local canvas.aura')).toHaveCSS('opacity', '0')
+  await expect(page.locator('.local .grain')).toHaveCSS('opacity', '0')
   await button(page, 'Call size').click()
   await expect(page.getByText(/no fixed/i)).toBeVisible()
 })

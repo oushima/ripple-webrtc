@@ -29,8 +29,10 @@ import {
   SwitchCamera,
   ImagePlus,
   ChevronRight,
+  ChevronLeft,
   RefreshCw,
   Share,
+  Grip,
   Phone,
   ArrowUpRight,
   Share2,
@@ -40,6 +42,7 @@ import Tile from './Tile.vue'
 import Help from './Help.vue'
 import ChatPanel from './ChatPanel.vue'
 import QualityPanel from './QualityPanel.vue'
+import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
 import { useMotion } from './motion'
 import { useLayout } from './layout'
@@ -47,7 +50,7 @@ import { useDevices } from './devices'
 import { supported } from './effects'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
-import { useDial, formatNumber, normalizeNumber } from './dial'
+import { useDial, cleanNumber, normalizeNumber } from './dial'
 import PhoneScreen from './Phone.vue'
 import { useModal } from './modal'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
@@ -103,7 +106,7 @@ function wrongOutput() {
 }
 const myNumber = ref('')
 const me = computed(() => ({
-  name: name.value.trim() || formatNumber(myNumber.value),
+  name: name.value.trim() || myNumber.value,
   audio: state.audio,
   video: state.video,
   hidden: hidden.value,
@@ -120,7 +123,7 @@ function setQuality(next: Partial<Quality>) {
     devices.retuneAudio()
   call.retune()
 }
-const { people, active, assisted, online, busy, notice, problem, output, answering } = call
+const { people, active, assisted, online, busy, notice, problem, output, answering, testing } = call
 const { shade } = call
 const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
@@ -133,6 +136,42 @@ const { mode, pins, featured, talking, aspect, grid, count, pin, select, freezeE
   board,
 )
 const darkTile = ref(false)
+const mirrorPreference = ref<boolean>()
+const mirrored = computed(
+  () =>
+    mirrorPreference.value ??
+    (facing.value === 'user' && (effect.value === 'Original' || effect.value === 'Blur')),
+)
+const croppedPhoto = ref<File>()
+const profileDraft = ref('')
+const backdrop = ref('')
+const backgroundFile = ref<File>()
+const savedCrop = ref<Crop>()
+const backgroundResult = ref<File>()
+const editingPortrait = ref(false)
+const viewer = ref<HTMLVideoElement>()
+const previewBlocked = ref(false)
+async function playViewer() {
+  const node = viewer.value
+  const stream = preview.value
+  previewBlocked.value = false
+  if (!node || !stream) return
+  try {
+    await node.play()
+  } catch {
+    if (node === viewer.value && stream === preview.value) previewBlocked.value = true
+  }
+}
+watch(
+  [viewer, preview],
+  ([el, stream]) => {
+    if (!el) return
+    el.muted = true
+    el.srcObject = stream ?? null
+    void playViewer()
+  },
+  { flush: 'post' },
+)
 const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
   ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
   : location.host
@@ -192,8 +231,18 @@ function refreshLine() {
     dial.listen()
   else dial.stop()
 }
+function enterDigits(e: Event) {
+  const input = e.target as HTMLInputElement
+  const digits = cleanNumber(input.value)
+  if (digits !== input.value) input.value = digits
+  destination.value = digits
+}
 function ring() {
-  if (line.value === 'ready' && validConnection()) dial.start(destination.value, name.value)
+  if (
+    line.value === 'ready' &&
+    (normalizeNumber(destination.value) === address.value || validConnection())
+  )
+    dial.start(destination.value, name.value)
 }
 function stopRing() {
   if (active.value) {
@@ -214,7 +263,11 @@ function validConnection() {
   }
 }
 function answerPhone() {
-  if (validConnection()) dial.accept()
+  if (line.value === 'incoming' && address.value && peer.value === address.value) {
+    dial.stop()
+    destination.value = ''
+    void call.testCall()
+  } else if (validConnection()) dial.accept()
 }
 function audioMenu() {
   void devices.listAudio()
@@ -272,6 +325,7 @@ const dialog = ref<HTMLDialogElement>(),
 const modal = useModal(dialog)
 const pane = ref<
   | 'Your name'
+  | 'Edit photo'
   | 'Call options'
   | 'Recording'
   | 'Chat'
@@ -353,7 +407,39 @@ function lockLeaving(el: Element) {
   if (el.classList.contains('invite-ready'))
     el.querySelector('textarea[readonly]')?.removeAttribute('aria-label')
 }
-function show(value: typeof pane.value) {
+type Pane = typeof pane.value
+const trail = ref<{ pane: Pane; top: number; index: number }[]>([])
+const returning = ref(false)
+function openChild(event: MouseEvent, value: Pane) {
+  const panel = dialog.value!
+  const rows = Array.from(panel.querySelectorAll('.sheet:not([inert]) .row'))
+  trail.value.push({
+    pane: pane.value,
+    top: panel.scrollTop,
+    index: rows.indexOf(event.currentTarget as Element),
+  })
+  if (value === 'Your name') {
+    nameDraft.value = name.value
+    profileDraft.value = call.photo.value
+  }
+  if (value === 'Audio devices') void devices.listAudio()
+  show(value, 'forward')
+}
+function goBack() {
+  const entry = trail.value.pop()
+  croppedPhoto.value = undefined
+  if (!entry) return hide()
+  show(entry.pane, 'back')
+  void nextTick(() => {
+    if (!dialog.value || pane.value !== entry.pane) return
+    dialog.value.scrollTop = entry.top
+    const rows = dialog.value.querySelectorAll<HTMLElement>('.sheet:not([inert]) .row')
+    rows[entry.index]?.focus({ preventScroll: true })
+  })
+}
+function show(value: Pane, direction?: 'forward' | 'back') {
+  if (!direction) trail.value = []
+  returning.value = direction === 'back'
   shareRequest++
   error.value = ''
   problem.value = ''
@@ -375,6 +461,9 @@ function hide(immediate = false) {
     rejoin.value = undefined
     shareRoom.value = ''
     pane.value = ''
+    trail.value = []
+    croppedPhoto.value = undefined
+    profileDraft.value = ''
     closing.value = false
     const target =
       previous?.isConnected && previous !== document.body && !previous.closest('[inert]')
@@ -394,10 +483,12 @@ function config() {
 }
 function editName() {
   nameDraft.value = name.value
+  profileDraft.value = call.photo.value
   show('Your name')
 }
 function saveName() {
   name.value = nameDraft.value.trim()
+  call.setPhoto(profileDraft.value)
   if (active.value) call.update()
   hide()
 }
@@ -595,16 +686,53 @@ async function share() {
       error.value = 'Use Copy instead.'
   }
 }
-function choose() {
-  const image = file.value?.files?.[0]
+function removePhoto() {
+  // KEEP: removing a live replacement must not expose the room. The
+  // photo replacement test verifies the switch to Aura before disposal.
+  if (effect.value === 'Photo') devices.applyEffect(enabled('video') ? 'Aura' : 'Original')
+  devices.discardPhoto()
+  backgroundFile.value = undefined
+  backgroundResult.value = undefined
+  savedCrop.value = undefined
+  URL.revokeObjectURL(backdrop.value)
+  backdrop.value = ''
+}
+function editPhoto(image: File) {
+  const video = document.querySelector<HTMLVideoElement>('.tile.local video')
+  editingPortrait.value = video?.videoWidth
+    ? video.videoHeight > video.videoWidth
+    : matchMedia('(orientation:portrait)').matches
+  croppedPhoto.value = image
+  trail.value.push({ pane: pane.value, top: dialog.value?.scrollTop ?? 0, index: -1 })
+  show('Edit photo', 'forward')
+}
+function choose(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  const image = input.files?.[0]
+  input.value = ''
   if (!image) return
-  file.value!.value = ''
-  if (!['image/jpeg', 'image/webp', 'image/png'].includes(image.type) || image.size > 12000000) {
-    error.value = 'Choose a JPEG, PNG or WebP under 12 MB.'
+  if (!/^(image\/(jpeg|webp|png|heic|heif|avif))?$/.test(image.type) || image.size > 12000000) {
+    error.value = 'Choose a supported photo under 12 MB. Try JPEG or PNG.'
     return
   }
-  error.value = ''
-  devices.applyEffect('Photo', image)
+  editPhoto(image)
+}
+async function applyPhoto(image: File, crop: Crop) {
+  const source = croppedPhoto.value
+  if (!source || closing.value) return
+  if (trail.value.at(-1)?.pane === 'Your name') {
+    const bytes = new Uint8Array(await image.arrayBuffer())
+    if (source !== croppedPhoto.value || closing.value || pane.value !== 'Edit photo') return
+    profileDraft.value = 'data:image/jpeg;base64,' + btoa(String.fromCharCode(...bytes))
+  } else {
+    if (backdrop.value) URL.revokeObjectURL(backdrop.value)
+    backdrop.value = URL.createObjectURL(image)
+    savedCrop.value = crop
+    backgroundResult.value = image
+    backgroundFile.value = source
+    devices.applyEffect('Photo', image)
+  }
+  goBack()
 }
 function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   pendingCheck++
@@ -612,7 +740,7 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   previewBeforeRing = undefined
   hide(true)
   const reload = leaveEvent?.type === 'pagehide' && !('persisted' in leaveEvent && leaveEvent.persisted)
-  if (reload && active.value && hadPeers)
+  if (reload && active.value && hadPeers && !testing.value)
     rememberCall({ room: call.rejoinRoom(), phone: phoneSession, ice: settings.ice })
   else rememberCall(null)
   phoneSession = false
@@ -692,7 +820,7 @@ watch(
   },
 )
 call.onHangup(() => {
-  if (phoneSession && people.value.length === 0) end()
+  if (testing.value || (phoneSession && people.value.length === 0)) end()
 })
 watch(count, (number, last) => {
   if (number > last && assisted.value && pane.value === 'Invite someone') hide()
@@ -731,6 +859,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
 })
 onUnmounted(() => {
+  if (backdrop.value) URL.revokeObjectURL(backdrop.value)
   window.removeEventListener('hashchange', loadInvite)
   window.removeEventListener('pagehide', leavePage)
   window.removeEventListener('pageshow', returned)
@@ -763,7 +892,7 @@ onUnmounted(() => {
         </Transition>
         <Transition name="pop" @before-leave="freezeControl"
           ><button
-            v-if="active"
+            v-if="active && !testing"
             type="button"
             class="round chat-open"
             aria-label="Chat"
@@ -826,6 +955,7 @@ onUnmounted(() => {
             local
             @retry="devices.retryCamera"
             :display-name="name"
+            :photo="call.photo.value"
             @rename="editName"
             :swapping="switching"
             @swapped="devices.finishSwitch"
@@ -842,7 +972,7 @@ onUnmounted(() => {
             :shade="shade"
             :black="darkTile"
             :stream="preview"
-            :mirror="facing === 'user' && (effect === 'Original' || effect === 'Blur')"
+            :mirror="mirrored"
           />
           <TransitionGroup name="pop" @before-leave="freezeExit">
             <Tile
@@ -850,6 +980,8 @@ onUnmounted(() => {
               :key="person.id"
               :user="person"
               :member="person.id"
+              :test-call="testing"
+              :photo="person.photo"
               :sink="speakerId"
               @route-error="wrongOutput"
               :shade="person.shade"
@@ -916,7 +1048,7 @@ onUnmounted(() => {
           <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
-              v-if="active"
+              v-if="active && !testing"
               class="round invite-control"
               :aria-label="answering ? 'Show reply' : 'Invite someone'"
               :title="answering ? 'Show reply' : 'Invite someone'"
@@ -953,16 +1085,17 @@ onUnmounted(() => {
               @click="copyNumber"
             >
               <i :class="{ ready: !!address }"></i>
-              <span :key="address">{{ formatNumber(address) || 'Connecting' }}</span>
+              <span :key="address">{{ address || 'Connecting' }}</span>
               <Icon :icon="numberCopied ? Check : Copy" />
             </button>
             <form class="dial-form" @submit.prevent="preflight(ring)">
               <label class="field"
-                ><Icon :icon="Phone" /><input
-                  type="tel"
+                ><Icon :icon="Grip" /><input
+                  type="text"
                   aria-label="Their six-digit code"
                   placeholder="Their six-digit code"
-                  v-model="destination"
+                  :value="destination"
+                  @input="enterDigits"
                   autocomplete="off"
                   autocapitalize="none"
                   inputmode="numeric"
@@ -1053,7 +1186,7 @@ onUnmounted(() => {
       <PhoneScreen
         v-if="phoneMode"
         :stage="phoneState"
-        :peer="phoneName === 'Rejoining' ? '' : formatNumber(phoneName || peer)"
+        :peer="phoneName === 'Rejoining' ? '' : phoneName || peer"
         :label="identity"
         :audio="enabled('audio')"
         :video="enabled('video')"
@@ -1076,12 +1209,22 @@ onUnmounted(() => {
     <dialog
       aria-modal="true"
       ref="dialog"
-      :class="{ closing }"
+      :class="{ closing, returning }"
       :aria-labelledby="pane ? 'sheet-title' : undefined"
-      @cancel.prevent="hide()"
+      @cancel.prevent="goBack"
       @click="dismissOutside"
     >
-      <div v-if="pane" class="sheet-head">
+      <div v-if="pane" class="sheet-head" :class="{ nested: trail.length }">
+        <button
+          v-if="trail.length"
+          type="button"
+          class="round back"
+          aria-label="Back"
+          :title="'Back to ' + trail[trail.length - 1]?.pane"
+          @click="goBack"
+        >
+          <Icon :icon="ChevronLeft" />
+        </button>
         <h2 id="sheet-title" :key="pane">{{ pane }}</h2>
         <button type="button" class="round" aria-label="Close" @click="hide()">
           <Icon :icon="X" />
@@ -1089,8 +1232,38 @@ onUnmounted(() => {
       </div>
       <Transition name="swap" @before-leave="lockLeaving">
         <div v-if="pane" :key="pane" class="sheet">
-          <template v-if="pane === 'Your name'">
+          <template v-if="pane === 'Edit photo'">
+            <PhotoEditor
+              v-if="croppedPhoto"
+              :file="croppedPhoto"
+              :initial="croppedPhoto === backgroundFile ? savedCrop : undefined"
+              :profile="trail.at(-1)?.pane === 'Your name'"
+              :portrait="editingPortrait"
+              @apply="applyPhoto"
+              @cancel="goBack"
+            />
+          </template>
+          <template v-else-if="pane === 'Your name'">
             <form class="stack" @submit.prevent="saveName">
+              <div class="profile-picker">
+                <button type="button" class="text" @click="file?.click()">
+                  <img v-if="profileDraft" :src="profileDraft" alt="Profile preview" /><Icon
+                    v-else
+                    :icon="ImagePlus"
+                  />{{ profileDraft ? 'Change photo' : 'Add photo' }}
+                </button>
+                <button type="button" class="text" v-if="profileDraft" @click="profileDraft = ''">
+                  Remove photo
+                </button>
+                <input
+                  type="file"
+                  ref="file"
+                  hidden
+                  accept="image/*"
+                  aria-label="Profile photo"
+                  @change="choose"
+                />
+              </div>
               <input
                 aria-label="Display name"
                 maxlength="32"
@@ -1100,26 +1273,31 @@ onUnmounted(() => {
                 dir="auto"
               />
               <p>
-                Other people see this name when you call. Leave it empty to use your Ripple code. It
-                resets when you refresh.
+                Your name appears when you call. Leave it blank to use your code. Only connected
+                participants see your profile photo. Both reset on refresh.
               </p>
               <button type="submit" class="pill primary">Save</button>
             </form>
           </template>
           <template v-else-if="pane === 'Call options'">
-            <button type="button" class="row" @click="editName">
+            <button type="button" class="row" @click="openChild($event, 'Your name')">
               Display name <Icon :icon="ChevronRight" />
             </button>
-            <button type="button" class="row" @click="audioMenu">
+            <button type="button" class="row" @click="openChild($event, 'Audio devices')">
               Audio devices <Icon :icon="Volume2" />
             </button>
-            <button type="button" class="row" @click="show('Call quality')">
+            <button type="button" class="row" @click="openChild($event, 'Call quality')">
               Call quality <Icon :icon="ChevronRight" />
             </button>
-            <button v-if="recording.supported" type="button" class="row" @click="show('Recording')">
+            <button
+              v-if="recording.supported && !testing"
+              type="button"
+              class="row"
+              @click="openChild($event, 'Recording')"
+            >
               Record call <Icon :icon="CircleDot" />
             </button>
-            <template v-if="people.length"
+            <template v-if="people.length && !testing"
               ><h3>Sound on this device</h3>
               <div class="rows">
                 <button
@@ -1234,16 +1412,18 @@ onUnmounted(() => {
             <p v-if="rejoin?.ice">
               Your network credentials were cleared. If needed, set them again before rejoining.
             </p>
-            <button v-if="rejoin?.room" type="button" class="pill primary" @click="resumeCall">
-              Rejoin
-            </button>
-            <button v-else type="button" class="pill primary" @click="show('Join a call')">
-              Use new invite
-            </button>
-            <button v-if="rejoin?.ice" type="button" class="row" @click="show('Settings')">
+            <button v-if="rejoin?.ice" type="button" class="row" @click="openChild($event, 'Settings')">
               Connection settings <Icon :icon="ChevronRight" />
             </button>
-            <button type="button" class="pill secondary" @click="hide()">Cancel</button>
+            <div class="dial-actions">
+              <button type="button" class="pill secondary" @click="hide()">Cancel</button>
+              <button v-if="rejoin?.room" type="button" class="pill primary" @click="resumeCall">
+                Rejoin
+              </button>
+              <button v-else type="button" class="pill primary" @click="show('Join a call')">
+                Use new invite
+              </button>
+            </div>
           </template>
           <template v-else-if="pane === 'Audio devices'">
             <h3>Microphone</h3>
@@ -1350,6 +1530,8 @@ onUnmounted(() => {
           <template v-else-if="pane === 'Call quality'">
             <QualityPanel
               :preferences="preferences"
+              :effects="devices.effects.value"
+              :camera-rate="devices.cameraRate.value"
               :count="people.length"
               :active="active"
               :connections="call.connections"
@@ -1358,16 +1540,16 @@ onUnmounted(() => {
             />
           </template>
           <template v-else-if="pane === 'Settings'">
-            <button type="button" class="row" @click="editName">
+            <button type="button" class="row" @click="openChild($event, 'Your name')">
               Display name <Icon :icon="ChevronRight" />
             </button>
-            <button type="button" class="row" @click="audioMenu">
+            <button type="button" class="row" @click="openChild($event, 'Audio devices')">
               Audio devices <Icon :icon="Volume2" />
             </button>
-            <button type="button" class="row" @click="show('Call quality')">
+            <button type="button" class="row" @click="openChild($event, 'Call quality')">
               Call quality <Icon :icon="ChevronRight" />
             </button>
-            <button type="button" class="row" @click="show('Device access')">
+            <button type="button" class="row" @click="openChild($event, 'Device access')">
               Camera and microphone <Icon :icon="ChevronRight" />
             </button>
             <h3>Connection</h3>
@@ -1435,6 +1617,35 @@ onUnmounted(() => {
             <button type="button" class="pill primary" @click="save">Done</button>
           </template>
           <template v-else-if="pane === 'Background'">
+            <div class="rows">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="mirrored"
+                @click="mirrorPreference = !mirrored"
+              >
+                Mirror my preview <i></i>
+              </button>
+            </div>
+            <Transition name="pop" mode="out-in">
+              <figure v-if="preview" class="outgoing-preview">
+                <video ref="viewer" muted autoplay playsinline aria-label="What others see"></video>
+                <figcaption>What others see · Unmirrored</figcaption>
+                <Transition name="pop"
+                  ><button
+                    v-if="previewBlocked"
+                    type="button"
+                    class="pill secondary"
+                    @click="playViewer"
+                  >
+                    Retry preview
+                  </button></Transition
+                >
+              </figure>
+              <p v-else>
+                Mirroring only changes your view. Turn on the camera to check what others see.
+              </p>
+            </Transition>
             <h3>Camera off</h3>
             <div class="layout-choices">
               <button type="button" :aria-pressed="!darkTile" @click="darkTile = false">
@@ -1466,18 +1677,37 @@ onUnmounted(() => {
                   <span :class="option"><Icon v-if="option === 'Original'" :icon="Video" /></span
                   >{{ option }}
                 </button>
-                <button type="button" :aria-pressed="effect === 'Photo'" @click="file?.click()">
-                  <span><Icon :icon="ImagePlus" /></span>Photo
+                <button
+                  type="button"
+                  :aria-pressed="effect === 'Photo'"
+                  @click="
+                    backgroundResult ? devices.applyEffect('Photo', backgroundResult) : file?.click()
+                  "
+                >
+                  <span
+                    ><img v-if="backdrop" :src="backdrop" alt="" class="photo-thumb" /><Icon
+                      v-else
+                      :icon="ImagePlus" /></span
+                  >Photo
                 </button>
               </div>
               <input
                 ref="file"
                 hidden
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept="image/*"
                 aria-label="Choose a photo"
                 @change="choose"
               />
+              <div class="dial-actions" v-if="backgroundFile">
+                <button type="button" class="pill secondary" @click="editPhoto(backgroundFile)">
+                  Edit photo
+                </button>
+                <button type="button" class="pill secondary" @click="file?.click()">Change photo</button>
+              </div>
+              <button type="button" class="text" v-if="backgroundFile" @click="removePhoto">
+                Remove photo
+              </button>
               <Transition name="pop"
                 ><label v-if="effect === 'Blur'"
                   >Blur strength<input

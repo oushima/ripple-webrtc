@@ -86,9 +86,14 @@ async function selectPhoto(page: Page, transparent = false) {
     }
     return c.toDataURL('image/png').split(',')[1]
   }, transparent)
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: Buffer.from(file, 'base64') })
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, (await button(page, 'Change photo').count()) ? 'Change photo' : 'Photo').click()
+  await (
+    await chooser
+  ).setFiles({ name: 'image.png', mimeType: 'image/png', buffer: Buffer.from(file, 'base64') })
+  await expect(page.getByAltText('Photo crop')).toBeVisible()
+  await button(page, 'Use photo').click()
+  await expect(button(page, 'Edit photo')).toBeVisible()
 }
 function corner(p: Page) {
   return p.evaluate(() => {
@@ -146,6 +151,8 @@ test('photo waits for decoding and transparent replacements clear old pixels', a
     })
     .toBe(true)
   await button(p, 'Background').click()
+  await button(p, 'Remove photo').click()
+  await expect(button(p, 'Aura')).toHaveAttribute('aria-pressed', 'true', { timeout: 1500 })
   await button(p, 'Original').click()
   await button(p, 'Done').click()
   await expect.poll(() => p.workers().some((w) => w.url().includes('portrait.worker'))).toBe(false)
@@ -163,6 +170,18 @@ test('invalid file recovery and a failed background do not fall back to raw vide
   await selectPhoto(p)
   await expect(p.getByRole('alert')).toHaveCount(0)
   await file.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('invalid') })
+  await expect(p.getByRole('alert')).toContainText('could not open')
+  await button(p, 'Cancel').click()
+  await expect(button(p, 'Photo')).toHaveAttribute('aria-pressed', 'true')
+  await p.evaluate(() => {
+    const bitmap = window.createImageBitmap
+    window.createImageBitmap = new Proxy(bitmap, {
+      apply(fn, ctx, args) {
+        if (args[0] instanceof File) return Promise.reject(Error('Decode failed'))
+        return Reflect.apply(fn, ctx, args)
+      },
+    })
+  })
   await button(p, 'Done').click()
   await button(p, 'Camera').click()
   await expect(p.locator('.banner')).toContainText('Background unavailable')

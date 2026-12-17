@@ -5,6 +5,8 @@ import { sampleConnection, type Reading } from './statistics'
 import type { Person } from './call'
 const props = defineProps<{
   preferences: Quality
+  effects: boolean
+  cameraRate: number
   count: number
   active: boolean
   connections: () => { pc: RTCPeerConnection; person: Person }[]
@@ -14,13 +16,14 @@ const tab = ref('Video')
 const tabs = ['Video', 'Audio', 'Live stats']
 const fields = [
   { name: 'Send resolution', key: 'send', choices: resolutions, unit: 'p' },
-  { name: 'Receive resolution', key: 'receive', choices: [...resolutions, -1], unit: 'p' },
-  { name: 'Send FPS', key: 'fps', choices: frameRates, unit: ' fps' },
-  { name: 'Receive FPS', key: 'receiveFps', choices: frameRates, unit: ' fps' },
+  { name: 'Receive resolution', key: 'receive', choices: resolutions, unit: 'p', extra: -1 },
+  { name: 'Send FPS', key: 'fps', choices: frameRates.slice(1), unit: ' fps', extra: 0 },
+  { name: 'Receive FPS', key: 'receiveFps', choices: frameRates.slice(1), unit: ' fps', extra: 0 },
   {
     name: 'Total video upload',
     key: 'upload',
-    choices: [0, 500000, 1000000, 2000000, 4000000],
+    extra: 0,
+    choices: [500000, 1000000, 2000000, 4000000],
     unit: ' Mbps',
   },
 ] as const
@@ -36,7 +39,19 @@ const switches = [
 ] as const
 const supported = navigator.mediaDevices?.getSupportedConstraints?.()
 const available = switches.filter((item) => supported?.[item.key])
-const target = computed(() => cameraBudget(props.count, props.preferences))
+const target = computed(() => cameraBudget(props.count, props.preferences, props.effects))
+const limit = computed(() => {
+  const group = cameraBudget(props.count, props.preferences)
+  if (props.effects && group.fps > target.value.fps)
+    return 'Effects limit video to ' + target.value.fps + ' fps.'
+  if (props.preferences.fps > group.fps)
+    return 'Sending to ' + props.count + ' people limits video to ' + group.fps + ' fps.'
+  if (props.cameraRate && props.cameraRate + 0.5 < target.value.fps)
+    return 'Camera reports ' + Math.round(props.cameraRate) + ' fps at this resolution.'
+  if (props.preferences.fps === 60 || props.preferences.receiveFps === 60)
+    return '60 fps is a one-to-one target. Check Live stats for the actual rate.'
+  return ''
+})
 const reports = shallowRef<Reading[]>([])
 watchEffect((cleanup) => {
   if (tab.value !== 'Live stats' || !props.active) return
@@ -75,10 +90,31 @@ watchEffect((cleanup) => {
   <Transition name="pop" mode="out-in">
     <div class="stack quality" :key="tab">
       <template v-if="tab === 'Video'">
-        <p>Camera target · {{ target.width }} × {{ target.height }} at {{ target.fps }} fps</p>
-        <div v-for="field in fields" :key="field.key">
-          <h3>{{ field.name }}</h3>
-          <div class="quality-choices" role="group" :aria-label="field.name">
+        <div class="quality-target" aria-live="polite">
+          <p :key="target.width + '-' + target.fps">
+            Camera target · <span>{{ target.width }} × {{ target.height }} at {{ target.fps }} fps</span>
+          </p>
+          <Transition name="pop"
+            ><p v-if="limit" :key="limit">{{ limit }}</p></Transition
+          >
+        </div>
+        <div v-for="field in fields" :key="field.key" role="group" :aria-label="field.name">
+          <div class="quality-head">
+            <h3>{{ field.name }}</h3>
+            <button
+              type="button"
+              v-if="'extra' in field"
+              :aria-pressed="preferences[field.key] === field.extra"
+              @click="
+                emit('change', {
+                  [field.key]: field.extra === -1 && preferences.receive === -1 ? 0 : field.extra,
+                })
+              "
+            >
+              {{ field.extra === -1 ? 'Audio only' : 'Auto' }}
+            </button>
+          </div>
+          <div class="quality-choices" :class="{ pairs: field.key === 'upload' }">
             <button
               v-for="value in field.choices"
               type="button"
@@ -97,8 +133,9 @@ watchEffect((cleanup) => {
           </div>
         </div>
         <p>
-          These are upper targets. Ripple adapts to each connection and the group size. The camera,
-          browser and effects can lower the result. Audio only asks others to stop sending you video.
+          Send sets your limits. Receive asks each person to limit what they send you. Audio only turns
+          off incoming video. Camera support, effects, group size and bandwidth can lower the actual
+          rate.
         </p>
       </template>
       <template v-else-if="tab === 'Audio'">

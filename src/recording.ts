@@ -297,6 +297,9 @@ export function useRecording(
     }
     if (key !== id || !ids.has(person.id)) return
     if (action === 'stop') {
+      // KEEP: the departing peer already stopped. Echoing to its closing
+      // channel raised a WebKit send error (recording.spec.ts).
+      ids.delete(person.id)
       stop(phase.value === 'asking' ? 'Recording was declined.' : 'Recording stopped.')
       return
     }

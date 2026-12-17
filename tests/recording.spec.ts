@@ -14,6 +14,15 @@ test('recording waits for approval and honors denial, remote stop and discard', 
     await direct(a, b)
     await connected(a, 1)
     await a.evaluate(() => {
+      const dc = window.channels[0]
+      const send = dc.send.bind(dc)
+      dc.send = new Proxy(send, {
+        apply(fn, ctx, args) {
+          if (typeof args[0] === 'string' && JSON.parse(args[0]).event === 'stop')
+            document.body.dataset.echo = 'stop'
+          return Reflect.apply(fn, ctx, args)
+        },
+      })
       const original = MediaRecorder.prototype.start
       MediaRecorder.prototype.start = function (ms) {
         document.body.dataset.captured = 'yes'
@@ -24,6 +33,7 @@ test('recording waits for approval and honors denial, remote stop and discard', 
     await button(b, 'Decline').click()
     await expect(a.getByText('Recording was declined.')).toBeVisible()
     expect(await a.locator('body').getAttribute('data-captured')).toBeNull()
+    expect(await a.locator('body').getAttribute('data-echo')).toBeNull()
     await button(b, 'Close').click()
     await button(a, 'Ask everyone to record').click()
     await button(b, 'Allow recording').click()
@@ -50,6 +60,7 @@ test('recording waits for approval and honors denial, remote stop and discard', 
       v.load()
       return data
     })
+    expect(await a.locator('body').getAttribute('data-echo')).toBeNull()
     expect(recorded[0]).toBeGreaterThan(1000)
     expect(recorded.slice(1)).toEqual([960, 540])
     await button(a, 'Discard recording').click()

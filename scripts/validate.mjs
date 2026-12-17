@@ -25,6 +25,18 @@ try {
   }
   await page.goto(server.resolvedUrls.local[0])
   await save('home')
+  await click('Settings')
+  await click('Display name')
+  await save('profile')
+  const pic = await page.evaluate(
+    () => globalThis.document.createElement('canvas').toDataURL().split(',')[1],
+  )
+  await page
+    .getByLabel('Profile photo')
+    .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(pic, 'base64') })
+  await page.getByAltText('Photo crop').waitFor()
+  await save('crop')
+  await click('Close')
   for (const name of ['Call size', 'Use invite', 'Help and permissions', 'Background', 'Settings']) {
     await click(name)
     if (name === 'Settings') await page.getByRole('switch', { name: 'STUN or TURN' }).click()

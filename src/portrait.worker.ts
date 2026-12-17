@@ -1,4 +1,4 @@
-import { painter } from './aura'
+import { fillGrain, painter } from './aura'
 import { setBackend, tensor4d, type Tensor } from '@tensorflow/tfjs-core'
 import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm'
 import { loadGraphModel, type GraphModel } from '@tensorflow/tfjs-converter'
@@ -68,12 +68,7 @@ function grainPattern() {
   const texture = new OffscreenCanvas(128, 128)
   const paint = texture.getContext('2d')!
   const noise = paint.createImageData(128, 128)
-  let seed = 6745
-  for (let i = 0; i < noise.data.length; i += 4) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    noise.data[i] = noise.data[i + 1] = noise.data[i + 2] = seed >>> 24
-    noise.data[i + 3] = 32
-  }
+  fillGrain(noise.data)
   paint.putImageData(noise, 0, 0)
   return ctx.createPattern(texture, 'repeat')
 }

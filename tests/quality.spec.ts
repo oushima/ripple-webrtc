@@ -1,6 +1,52 @@
 import { test, expect } from '@playwright/test'
 import { monitor } from '../src/quality'
 
+test('60 fps is an optional ceiling with independent camera, group, effect and receive limits', async () => {
+  const { cameraBudget, videoLimits, defaultQuality } = await import('../src/quality')
+  const q = defaultQuality()
+  expect(cameraBudget(1, q).fps).toBe(24)
+  q.fps = 60
+  expect([0, 1, 2, 4, 12].map((n) => cameraBudget(n, q).fps)).toEqual([60, 60, 20, 15, 10])
+  expect(cameraBudget(1, q, true).fps).toBe(24)
+  const limits = (level: number, receive = 0) => videoLimits(1, q, 0, level, {}, receive).maxFramerate
+  expect([limits(0), limits(0, 30), limits(1), limits(2)]).toEqual([60, 30, 10, 6])
+  q.fps = 15
+  expect(limits(0, 60)).toBe(15)
+})
+
+test('a rejected high rate does not block a lower request on the same sender', async () => {
+  const { defaultQuality } = await import('../src/quality')
+  const settings = { ...defaultQuality(), fps: 60 }
+  let saved: RTCRtpEncodingParameters = {}
+  const sender = {
+    track: { kind: 'video', readyState: 'live', getSettings: () => ({ width: 960, height: 540 }) },
+    getParameters: () => ({ encodings: [{ ...saved }] }),
+    setParameters: async (params: RTCRtpSendParameters) => {
+      const target = params.encodings[0]
+      if ((target.maxFramerate ?? 0) > 24) throw Error('Unsupported rate')
+      saved = { ...target }
+    },
+  }
+  const pc = { connectionState: 'connected', getSenders: () => [sender] } as unknown as RTCPeerConnection
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { setTimeout: () => 1, clearTimeout: () => {} },
+  })
+  const q = monitor(pc, () => {}, settings)
+  try {
+    q.refresh(1)
+    await expect.poll(() => saved.maxBitrate).toBeGreaterThan(0)
+    q.refresh(1, 180, 5)
+    await expect.poll(() => saved.maxFramerate, { timeout: 1500 }).toBe(5)
+    expect(saved.scaleResolutionDownBy).toBe(3)
+  } finally {
+    q.stop()
+    if (prior) Object.defineProperty(globalThis, 'window', prior)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
 test('quality ignores duplicate reports, lowers video on sustained loss and sleeps while muted', async () => {
   let seq = 0,
     loss = 0.2,

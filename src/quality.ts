@@ -1,4 +1,5 @@
-export const frameRates = [0, 5, 10, 15, 24, 30]
+export const effectFps = 24
+export const frameRates = [0, 5, 10, 15, 24, 30, 60]
 export const resolutions = [0, 180, 360, 540, 720, 1080]
 export function defaultQuality() {
   return {
@@ -19,10 +20,14 @@ const defaults = defaultQuality()
 // KEEP: constrain the shared source before duplicating frames. The 16-way
 // synthetic mesh saturated this Mac scaling full-size video in each sender.
 // See the group capture budget test and the team call browser test.
-export function cameraBudget(peers: number, preferences: Quality = defaults) {
+export function cameraBudget(peers: number, preferences: Quality = defaults, effects = false) {
   const size = peers >= 12 ? 180 : peers >= 8 ? 270 : peers >= 4 ? 360 : peers >= 2 ? 720 : 1080
   const height = Math.min(size, preferences.send || 540)
-  const fps = Math.min(peers >= 12 ? 10 : peers >= 4 ? 15 : peers >= 2 ? 20 : 30, preferences.fps || 24)
+  const fps = Math.min(
+    peers >= 12 ? 10 : peers >= 4 ? 15 : peers >= 2 ? 20 : 60,
+    preferences.fps || 24,
+    effects ? effectFps : Infinity,
+  )
   return { width: Math.round((height * 16) / 9), height, fps }
 }
 export function videoLimits(
@@ -60,7 +65,11 @@ export function videoLimits(
   )
   return {
     maxBitrate,
-    maxFramerate: Math.min(budget.fps, receiverFps || Infinity, level === 2 ? 6 : level === 1 ? 10 : 30),
+    maxFramerate: Math.min(
+      budget.fps,
+      receiverFps || Infinity,
+      level === 2 ? 6 : level === 1 ? 10 : Infinity,
+    ),
     scaleResolutionDownBy: scale,
   }
 }
@@ -84,7 +93,10 @@ export function monitor(
   let busy = false,
     dirty = false,
     epoch = 0
-  const capability = new WeakMap<RTCRtpSender, number>()
+  const capability = new WeakMap<
+    RTCRtpSender,
+    { mode: number; track: MediaStreamTrack; fps?: number; scale?: number }
+  >()
   const seen = new Map<string, number>()
   const counters = new Map<string, { received: number; lost: number }>()
   function tune() {
@@ -106,7 +118,17 @@ export function monitor(
           : { maxBitrate: Math.min(settings.audio, level ? 24000 : Infinity) }
       const video = track.kind === 'video'
       const preference = requested > 0 || settings.send > 0 ? 'maintain-resolution' : 'balanced'
-      const mode = capability.get(sender) ?? 0
+      // KEEP: a rejected 60 fps configuration must not suppress a later 5 fps
+      // request. Only reuse the bitrate fallback for that configuration (quality.spec.ts).
+      const cached = capability.get(sender)
+      const encoding: RTCRtpEncodingParameters = target
+      const mode =
+        !cached || cached.track !== track
+          ? 0
+          : cached.mode === 2 &&
+              (cached.fps !== encoding.maxFramerate || cached.scale !== encoding.scaleResolutionDownBy)
+            ? 0
+            : cached.mode
       const bitrate = { maxBitrate: target.maxBitrate }
       if (
         (!video || mode !== 0 || options.degradationPreference === preference) &&
@@ -124,7 +146,12 @@ export function monitor(
           if (video && attempt === 0) params.degradationPreference = preference
           try {
             await sender.setParameters(params)
-            capability.set(sender, attempt)
+            capability.set(sender, {
+              mode: attempt,
+              track,
+              fps: encoding.maxFramerate,
+              scale: encoding.scaleResolutionDownBy,
+            })
             return
           } catch {
             if (!video || pc.connectionState !== 'connected') return

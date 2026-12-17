@@ -1,4 +1,4 @@
-import { reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
 import { cameraBudget, defaultQuality } from './quality'
 import { processVideo, type Effect } from './effects'
 import type { DeviceState, MediaKind } from './call'
@@ -39,7 +39,13 @@ export function useDevices(
   let outgoing: MediaStreamTrack | undefined
   let adjusting: MediaStreamTrack | undefined
   const raw: Partial<Record<MediaKind, MediaStreamTrack>> = {}
+  const effects = computed(() => effect.value !== 'Original' || touched())
+  let groupSize = 0
   let budget = cameraBudget(0, quality)
+  const cameraRate = ref(0)
+  function readRate(t?: MediaStreamTrack) {
+    cameraRate.value = t?.getSettings().frameRate ?? 0
+  }
   const audioSettings = () => ({
     echoCancellation: quality.echoCancellation,
     noiseSuppression: quality.noiseSuppression,
@@ -64,7 +70,8 @@ export function useDevices(
     }
   }
   function resizeCall(peers: number) {
-    const next = cameraBudget(peers, quality)
+    groupSize = peers
+    const next = cameraBudget(peers, quality, effects.value)
     if (budget.width === next.width && budget.fps === next.fps) return
     budget = next
     const target = constraints()
@@ -73,6 +80,7 @@ export function useDevices(
         void media
           .applyConstraints(target)
           .then(() => {
+            if (media === raw.video) readRate(media)
             if (media === outgoing) changed('video')
           })
           .catch(() => {
@@ -157,6 +165,7 @@ export function useDevices(
     version[kind]++
     if (kind === 'video') {
       listing++
+      readRate()
       adjusting?.stop()
       adjusting = undefined
       clearFilter()
@@ -179,7 +188,8 @@ export function useDevices(
   function applyEffect(next: Effect, file?: File) {
     if (file) photo = file
     effect.value = next
-    if (next === 'Original' && !touched()) {
+    resizeCall(groupSize)
+    if (!effects.value) {
       clearFilter()
       if (!outgoing) outgoing = raw.video?.clone()
       publish('video')
@@ -309,6 +319,7 @@ export function useDevices(
         if (raw[kind] === t) publish(kind)
       }
       if (kind === 'video') {
+        readRate(t)
         describeCamera(t)
         void listCameras()
         applyEffect(effect.value)
@@ -465,6 +476,8 @@ export function useDevices(
     retuneAudio,
     canFlip,
     preview,
+    effects,
+    cameraRate,
     processing,
     touch,
     adjust,
@@ -475,6 +488,9 @@ export function useDevices(
     retryCamera,
     close,
     applyEffect,
+    discardPhoto: () => {
+      photo = undefined
+    },
     flip,
     facing,
     effect,

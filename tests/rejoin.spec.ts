@@ -1,4 +1,29 @@
 import { test, expect, user, guests, button, connected, code, direct, type Page } from './fixtures'
+async function checkActions(p: Page, confirm: string) {
+  const panel = p.getByRole('dialog')
+  for (const [width, height] of [
+    [320, 568],
+    [402, 760],
+    [844, 390],
+    [820, 1180],
+    [1440, 900],
+  ]) {
+    await p.setViewportSize({ width, height })
+    const geometry = await panel.evaluate((dialog, label) => {
+      const actions = Array.from(dialog.querySelectorAll('button'))
+      const get = (name: string) => actions.find((b) => b.textContent?.trim() === name)!
+      const a = get('Cancel'),
+        b = get(label)
+      return {
+        sameLine: a.offsetTop === b.offsetTop,
+        left: a.offsetLeft + a.offsetWidth < b.offsetLeft,
+        equal: Math.abs(a.offsetWidth - b.offsetWidth) <= 1,
+        fit: [a, b].every((t) => t.offsetHeight >= 44 && t.scrollWidth <= t.clientWidth + 1),
+      }
+    }, confirm)
+    expect(geometry, String(width)).toEqual({ sameLine: true, left: true, equal: true, fit: true })
+  }
+}
 async function room(p: Page) {
   await button(p, 'Settings').click()
   await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
@@ -29,6 +54,7 @@ test('reload offers one private rejoin with a new ID and no automatic media', as
         sessionStorage.length,
       ]),
     ).toEqual([0, 0, 0, 0])
+    await checkActions(a, 'Rejoin')
     await button(a, 'Rejoin').click()
     await connected(a, 1)
     await connected(b, 1)
@@ -64,6 +90,7 @@ test('direct refresh asks for a fresh invite without contacting a server', async
     expect(
       await a.evaluate(() => [window.sockets.length, window.lines.length, window.sources.length]),
     ).toEqual([0, 0, 0])
+    await checkActions(a, 'Use new invite')
     await button(a, 'Use new invite').click()
     await expect(a.getByLabel('Invite link')).toBeVisible()
   } finally {

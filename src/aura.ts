@@ -6,6 +6,17 @@ export function hue(slot: number) {
 export const width = 100,
   height = 72
 
+// KEEP: lower the camera backdrop's grain by the same proportion as grain.svg.
+// Adjacent-pixel RMS fell from 13.23 to 7.00 over gray. See aura.spec.ts.
+export function fillGrain(pixels: Uint8ClampedArray) {
+  let seed = 6745
+  for (let i = 0; i < pixels.length; i += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = seed >>> 24
+    pixels[i + 3] = 17
+  }
+}
+
 function colorRamp(slot: number) {
   const table = new Uint8ClampedArray(256 * 4)
   const angle = hue(slot)
