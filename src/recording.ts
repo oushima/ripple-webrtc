@@ -207,7 +207,14 @@ export function useRecording(
             const fit = Math.min(w / v.videoWidth, h / v.videoHeight)
             const dw = v.videoWidth * fit,
               dh = v.videoHeight * fit
+            const flipped = v.hasAttribute('data-mirror-out')
+            if (flipped) {
+              ctx.save()
+              ctx.translate(2 * x + w, 0)
+              ctx.scale(-1, 1)
+            }
             ctx.drawImage(v, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+            if (flipped) ctx.restore()
           } else {
             ctx.fillStyle = '#184336'
             ctx.fillRect(x + 2, y + 2, w - 4, h - 4)

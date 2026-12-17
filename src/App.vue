@@ -59,6 +59,7 @@ import { useModal } from './modal'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, type Invitation } from './invites'
 
+const mirrorForOthers = ref(false)
 const name = ref(''),
   nameDraft = ref(''),
   hidden = ref(document.hidden)
@@ -112,6 +113,7 @@ const me = computed(() => ({
   audio: state.audio,
   video: state.video,
   hidden: hidden.value,
+  mirror: mirrorForOthers.value,
 }))
 const call = useCall(() => me.value, devices.track, preferences)
 function setQuality(next: Partial<Quality>) {
@@ -151,35 +153,8 @@ const backgroundFile = ref<File>()
 const savedCrop = ref<Crop>()
 const backgroundResult = ref<File>()
 const editingPortrait = ref(false)
-const viewer = ref<HTMLVideoElement>()
+const viewer = ref<HTMLCanvasElement>()
 const previewBlocked = ref(false)
-async function playViewer() {
-  const node = viewer.value
-  const stream = preview.value
-  previewBlocked.value = false
-  if (!node || !stream) return
-  try {
-    await node.play()
-  } catch {
-    if (node === viewer.value && stream === preview.value) previewBlocked.value = true
-  }
-}
-watch(
-  [viewer, preview],
-  ([el, stream], _, cleanup) => {
-    if (!el) return
-    el.muted = true
-    el.srcObject = stream ?? null
-    void playViewer()
-    // KEEP: three dismissed previews stayed attached after hangup in
-    // the media benchmark. Release each one on close (blur.spec.ts).
-    cleanup(() => {
-      el.pause()
-      el.srcObject = null
-    })
-  },
-  { flush: 'post' },
-)
 const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
   ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
   : location.host
@@ -212,13 +187,26 @@ const dial = useDial(
     originalCaller.value = label
     phoneSession = true
     phoneName.value = peer
-    destination.value = ''
     void join({ type: 'room', room })
   },
   (event) => sound.cue(event),
 )
 const { state: line, number: address, peer, message: dialMessage, callerName } = dial
-const sound = useSounds(line, speakerId)
+// KEEP: copy the validated number on arrival. The line clears peer before
+// join, decline or expiry, losing the callback number (dial.spec.ts).
+watch(
+  line,
+  (next) => {
+    if (next === 'incoming' && peer.value !== address.value) destination.value = peer.value
+  },
+  { flush: 'sync' },
+)
+const sound = useSounds(
+  line,
+  speakerId,
+  () => active.value || ['starting', 'on', 'paused'].includes(state.audio),
+)
+watch(mirrorForOthers, () => call.update())
 watch([active, count], ([live, n], [was, before]) => {
   if (!live && was) sound.cue('end')
   else if (live && n > before) sound.cue(before === 1 ? 'connect' : 'join')
@@ -236,6 +224,12 @@ const identity = computed(() => {
 })
 const ringing = computed(() => ['incoming', 'ringing', 'answering'].includes(line.value))
 const phoneMode = computed(() => ringing.value || !!(active.value && phoneName.value))
+const phoneWarning = computed(() => {
+  const status = people.value[0]?.status
+  if (status === 'Connection lost' || status === 'Connection interrupted') return status
+  if (status === 'Reconnecting') return 'Reconnecting the call.'
+  return notice.value
+})
 const phoneState = computed(() =>
   line.value === 'incoming'
     ? 'incoming'
@@ -287,7 +281,6 @@ function validConnection() {
 function answerPhone() {
   if (line.value === 'incoming' && address.value && peer.value === address.value) {
     dial.listen(true)
-    destination.value = ''
     void call.testCall()
   } else if (validConnection()) dial.accept()
 }
@@ -796,7 +789,8 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   if (leaveEvent?.type === 'pagehide') recording.discard()
   muted.clear()
   call.leave(!!reload)
-  originalCaller.value = phoneName.value = destination.value = ''
+  originalCaller.value = phoneName.value = ''
+  if (leaveEvent?.type === 'pagehide') destination.value = ''
   devices.close()
   warning.value = ''
   response.value = ''
@@ -1010,7 +1004,7 @@ onUnmounted(() => {
             <Icon :icon="Link2" />Share link
           </button>
         </div>
-        <div ref="board" class="board" :style="grid.style">
+        <div ref="board" class="board" :class="{ solo: !people.length }" :style="grid.style">
           <Tile
             local
             @retry="devices.retryCamera"
@@ -1033,6 +1027,9 @@ onUnmounted(() => {
             :black="darkTile"
             :stream="preview"
             :mirror="mirrored"
+            :viewer="viewer"
+            :mirror-out="mirrorForOthers"
+            @playback-blocked="previewBlocked = $event"
           />
           <TransitionGroup name="pop" @before-leave="freezeExit">
             <Tile
@@ -1057,6 +1054,7 @@ onUnmounted(() => {
               :pinnable="person.connected || pins.includes(person.id)"
               @pin="pin(person.id)"
               :stream="person.stream"
+              :mirror="person.mirror"
               :status="person.status"
               :weak="person.weak"
               @remove="call.drop(person.id)"
@@ -1136,7 +1134,7 @@ onUnmounted(() => {
       <Transition name="pop" @before-leave="freezeControl">
         <section v-if="!active" class="setup">
           <template v-if="settings.signal && !incoming">
-            <h1 class="number-title">Your Ripple code</h1>
+            <h1 class="number-title">Your Ripple Code</h1>
             <button
               type="button"
               class="your-number"
@@ -1149,11 +1147,13 @@ onUnmounted(() => {
               <Icon :icon="numberCopied ? Check : Copy" />
             </button>
             <form class="dial-form" @submit.prevent="preflight(ring)">
-              <label class="field"
-                ><Icon :icon="Grip" /><input
+              <label class="number-title" for="their-code">Their Ripple Code</label>
+              <div class="field">
+                <Icon :icon="Grip" /><input
+                  id="their-code"
                   type="text"
                   aria-label="Their six-digit code"
-                  placeholder="Their six-digit code"
+                  placeholder="Enter six digits"
                   :value="destination"
                   @input="enterDigits"
                   autocomplete="off"
@@ -1162,7 +1162,8 @@ onUnmounted(() => {
                   enterkeyhint="go"
                   maxlength="12"
                   spellcheck="false"
-              /></label>
+                />
+              </div>
               <div class="dial-actions">
                 <button
                   type="submit"
@@ -1272,10 +1273,18 @@ onUnmounted(() => {
         :label="identity"
         :audio="enabled('audio')"
         :video="enabled('video')"
-        :lens="cameraLabel"
+        :lens="
+          state.video === 'paused'
+            ? 'Camera paused'
+            : state.video === 'starting'
+              ? 'Starting camera'
+              : cameraLabel
+        "
+        :blocked="previewBlocked"
+        @retry="devices.retryCamera"
         :flip="canFlip ? flipLabel : ''"
         :switching="switching"
-        :warning="warning || notice"
+        :warning="warning || phoneWarning"
         :recording="recordingLive"
         @answer="answerPhone"
         @end="stopRing"
@@ -1763,25 +1772,38 @@ onUnmounted(() => {
               >
                 Mirror my preview <i></i>
               </button>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="mirrorForOthers"
+                @click="mirrorForOthers = !mirrorForOthers"
+              >
+                Mirror for others <i></i>
+              </button>
             </div>
             <Transition name="pop" mode="out-in">
               <figure v-if="preview" class="outgoing-preview">
-                <video ref="viewer" muted autoplay playsinline aria-label="What others see"></video>
-                <figcaption>What others see · Unmirrored</figcaption>
+                <canvas
+                  ref="viewer"
+                  role="img"
+                  aria-label="What others see"
+                  :class="{ mirror: mirrorForOthers }"
+                ></canvas>
+                <figcaption :key="String(mirrorForOthers)" class="changed">
+                  What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
+                </figcaption>
                 <Transition name="pop"
                   ><button
                     v-if="previewBlocked"
                     type="button"
                     class="pill secondary"
-                    @click="playViewer"
+                    @click="devices.retryCamera"
                   >
                     Retry preview
                   </button></Transition
                 >
               </figure>
-              <p v-else>
-                Mirroring only changes your view. Turn on the camera to check what others see.
-              </p>
+              <p v-else>Turn on the camera to check what others see.</p>
             </Transition>
             <h3>Camera off</h3>
             <div class="layout-choices">

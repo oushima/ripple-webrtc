@@ -149,6 +149,7 @@ button:not(
     :disabled,
     .row,
     .rows button,
+    .answer-slider,
     .tone-choice,
     .quality-choices button,
     .quality-tabs button,
@@ -325,6 +326,11 @@ main {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   border-radius: 26px;
+}
+/* KEEP: the last tile overshot a scrollable board in 17 of 41 frames.
+   Clip the spring without scrollbar gutters (grid.spec.ts). */
+.calling .board.solo {
+  overflow: clip;
 }
 .calling .tile {
   box-shadow: none;
@@ -1902,7 +1908,7 @@ button.tag {
   font-size: clamp(25px, 7vw, 34px);
   min-height: 54px;
   background: none;
-  margin: 1px auto 21px;
+  margin: 1px auto 12px;
   animation: arrive var(--move);
 }
 .your-number > span:not(.icon) {
@@ -2108,11 +2114,17 @@ button.tag {
     grid-column: 2;
   }
 }
+.dial-form .number-title {
+  display: block;
+  margin-bottom: 8px;
+}
+.dial-form .primary {
+  text-shadow: none;
+}
 .dial-form .primary:disabled {
   background: var(--green);
   opacity: 0.68;
   color: var(--on-green);
-  text-shadow: var(--letter-lift);
 }
 .setup .dial-feedback {
   margin: 10px auto;
@@ -2333,7 +2345,14 @@ button.tag {
   height: 64px;
   border-radius: 50%;
 }
-.outgoing-preview video {
+.local.inspecting :is(video, .ios-preview),
+.local.live video:has(+ .ios-preview) {
+  opacity: 0;
+}
+.outgoing-preview canvas.mirror {
+  transform: scaleX(-1);
+}
+.outgoing-preview canvas {
   display: block;
   position: static;
   width: 100%;
@@ -2342,6 +2361,7 @@ button.tag {
   border-radius: 18px;
   background: var(--black);
   object-fit: contain;
+  transition: transform var(--move);
 }
 .outgoing-preview figcaption {
   text-align: center;
@@ -2701,8 +2721,9 @@ header .round.recording {
   min-width: 0;
 }
 
-/* The phone view reuses the call's media elements. Its background is the same
-   procedural field as the preview, shaded for white labels and controls. */
+/* KEEP: the old 400 × 204 inset overlapped the lens label and switch at
+   1366 × 680. Use the already decoded local video behind the controls,
+   including the iPhone canvas and held frame (dial.spec.ts). */
 .telephone {
   padding: 0;
   height: 100svh;
@@ -2723,10 +2744,17 @@ header .round.recording {
   display: block;
   padding: 0;
   pointer-events: none;
-  z-index: 11;
+  z-index: 9;
+  margin: 0;
+  /* KEEP: centering with the hidden dialer moved the picture 150px up
+     on iPhone Safari at 402 × 714 (dial.spec.ts). */
+  align-content: normal;
+  overflow: clip;
 }
-.telephone .stage,
+.shell.telephone main .stage,
 .telephone .board {
+  border-radius: 0;
+  aspect-ratio: auto;
   height: 100%;
   width: 100%;
   padding: 0;
@@ -2736,6 +2764,10 @@ header .round.recording {
   position: relative;
   overflow: hidden;
 }
+.shell.telephone main .stage {
+  position: absolute;
+  inset: 0;
+}
 .telephone .tile {
   visibility: hidden;
   position: absolute;
@@ -2743,17 +2775,27 @@ header .round.recording {
 }
 .telephone .local.live {
   visibility: visible;
-  inset: 23% 10% auto;
-  margin: auto;
-  height: 30%;
-  width: min(74%, 400px);
-  box-shadow: 0 12px 45px #061e3340;
-  border-radius: 28px;
-  animation: arrive var(--move);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--black);
 }
-.telephone .local.live .tag,
-.telephone .local.live .pin {
+.telephone .local.live :is(video, .ios-preview, .held) {
+  object-fit: cover;
+}
+.telephone .local :is(.tag, .pin, .status, .tap, .avatar, .aura, .grain),
+.telephone .tile::after {
   display: none;
+}
+.telephone main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(to bottom, #000b 0%, #0009 26%, #0001 43%, #0009 60%, #000b);
+  pointer-events: none;
+}
+.telephone:has(.local.live) .phone-wash {
+  opacity: 0;
 }
 .phone-screen {
   position: fixed;
@@ -2773,7 +2815,8 @@ header .round.recording {
   --circle: clamp(62px, min(20.8vw, 10svh), 88px);
 }
 .phone-wash {
-  position: absolute;
+  position: fixed;
+  transition: opacity 300ms var(--out);
   inset: 0;
   z-index: -1;
   background: #09634a;
@@ -2837,6 +2880,7 @@ header .round.recording {
   align-items: center;
   position: relative;
   margin: 20px 0 0;
+  flex-shrink: 0;
 }
 .phone-buttons.swap-leave-active {
   top: auto;
@@ -2952,11 +2996,10 @@ header .round.recording {
   font-size: 16px;
 }
 .phone-flip {
-  position: absolute;
-  bottom: calc(100% + 15px);
   animation: arrive var(--move);
 }
 .answer-slider {
+  --inset: 10px;
   position: relative;
   border-radius: 48px;
   height: 76px;
@@ -2972,16 +3015,18 @@ header .round.recording {
 .answer-slider i {
   background: white;
   border-radius: 50%;
-  width: 56px;
-  height: 56px;
+  height: calc(100% - 2 * var(--inset));
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   position: absolute;
-  left: 8px;
+  left: var(--inset);
+  top: var(--inset);
   color: #14bd58;
   z-index: 1;
   box-shadow: 0 2px 6px #00261d30;
-  transition: transform var(--move);
+  /* A critically damped return keeps the circle inside the rail. */
+  transition: transform 390ms var(--out);
 }
 .answer-slider .icon {
   width: 28px;
@@ -3051,11 +3096,8 @@ header .round.recording {
     font-size: 13px;
   }
   .answer-slider {
+    --inset: 8px;
     height: 66px;
-  }
-  .telephone .local.live {
-    top: 22%;
-    height: 24%;
   }
 }
 @media (max-height: 520px) and (orientation: landscape) {
@@ -3069,8 +3111,8 @@ header .round.recording {
   .phone-screen .identity {
     width: 42%;
   }
-  .phone-screen.with-camera .identity {
-    align-self: flex-start;
+  .telephone main::after {
+    background: linear-gradient(90deg, #000a, #0008 40%, #0009 60%, #000b);
   }
   .phone-screen h1 {
     font-size: clamp(22px, 4vw, 34px);
@@ -3078,6 +3120,7 @@ header .round.recording {
   .phone-screen .phone-buttons {
     width: 54%;
     margin: 0;
+    gap: clamp(6px, 3svh, 12px);
   }
   .phone-screen .phone-actions {
     gap: 12px 0;
@@ -3085,15 +3128,8 @@ header .round.recording {
   .phone-screen .answer-slider {
     font-size: 16px;
   }
-  .telephone .local.live {
-    inset: 36% auto auto 6%;
-    width: 36%;
-    height: 56%;
-  }
   .phone-screen .phone-flip {
-    bottom: auto;
-    top: calc(100% + 4px);
-    min-height: 34px;
+    min-height: 44px;
     padding: 4px 14px;
   }
 }

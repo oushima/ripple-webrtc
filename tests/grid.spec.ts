@@ -10,6 +10,50 @@ async function createRoom(host: Page) {
   return link
 }
 
+test('the last tile expands without exposing scrollbars on a spring overshoot', async ({ browser }) => {
+  const host = await user(browser, 'Host')
+  await host.setViewportSize({ width: 1366, height: 680 })
+  const guest = await user(await guests(browser), 'Moon', await createRoom(host))
+  try {
+    await button(guest, 'Enter').click()
+    await connected(host, 1)
+    await host.waitForTimeout(600)
+    const report = await host.evaluate(async () => {
+      const board = document.querySelector<HTMLElement>('.board')!
+      const tile = board.querySelector('.local')!
+      const player = tile.querySelector('video')
+      const frames = []
+      window.channels[0].dispatchEvent(
+        new MessageEvent('message', { data: JSON.stringify({ kind: 'bye' }) }),
+      )
+      const start = performance.now()
+      do {
+        await new Promise(requestAnimationFrame)
+        const style = getComputedStyle(board)
+        const box = tile.getBoundingClientRect()
+        frames.push({
+          width: box.width,
+          x: style.overflowX === 'auto' && board.scrollWidth > board.clientWidth,
+          y: style.overflowY === 'auto' && board.scrollHeight > board.clientHeight,
+          gutter: board.offsetWidth - board.clientWidth + board.offsetHeight - board.clientHeight,
+        })
+      } while (performance.now() - start < 650)
+      return {
+        frames: frames.length,
+        bars: frames.filter((f) => f.x || f.y || f.gutter > 0).length,
+        widthChange: frames.at(-1)!.width - frames[0].width,
+        original: tile.querySelector('video') === player,
+      }
+    })
+    expect(report.original).toBe(true)
+    expect(report.widthChange).toBeGreaterThan(100)
+    expect(report.bars, JSON.stringify(report)).toBe(0)
+  } finally {
+    await guest.close()
+    await host.close()
+  }
+})
+
 test('a mid-spring departure starts at its displayed edges during a mixed batch', async ({
   browser,
 }) => {

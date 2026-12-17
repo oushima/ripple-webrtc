@@ -267,6 +267,84 @@ async function untouched(p: Page) {
   return digits.innerText()
 }
 
+test('iPhone requests media playback for a ringtone and releases it on silence, preview end and microphone use', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari', configurable: true })
+    let type = 'auto'
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: {
+        get type() {
+          return type
+        },
+        set type(value: string) {
+          type = value
+          document.body.dataset.session = value
+        },
+      },
+    })
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = new Proxy(start, {
+      apply(fn, source, args) {
+        if (source.context instanceof AudioContext && source.loop) document.body.dataset.started = type
+        return Reflect.apply(fn, source, args)
+      },
+    })
+  })
+  const address = await untouched(p)
+  const body = p.locator('body')
+  await button(p, 'Enable ringtone').click()
+  await expect(body).toHaveAttribute('data-session', 'playback', { timeout: 1500 })
+  await expect(body).toHaveAttribute('data-session', 'auto', { timeout: 4000 })
+  await dial(p, address)
+  await loops(p, 1)
+  await expect(body).toHaveAttribute('data-started', 'playback')
+  await button(p, 'Silence').click()
+  await expect(body).toHaveAttribute('data-session', 'auto')
+  await button(p, 'Play ringtone').click()
+  await loops(p, 1)
+  await expect(body).toHaveAttribute('data-session', 'playback')
+  await button(p, 'Unmute').click()
+  await expect(body).toHaveAttribute('data-session', 'auto')
+  await button(p, 'Decline').click()
+  await loops(p, 0)
+})
+test('unavailable or reserved audio sessions never prevent an incoming ring', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari', configurable: true })
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: {
+        get type() {
+          return 'play-and-record'
+        },
+        set type(_value: string) {
+          document.body.dataset.stolen = 'true'
+        },
+      },
+    })
+  })
+  await start(p)
+  const code = await listen(p)
+  await dial(p, code)
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+  await expect(p.locator('body')).not.toHaveAttribute('data-stolen', 'true')
+  await p.evaluate(() => {
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      get() {
+        throw Error('Unavailable')
+      },
+    })
+  })
+  await dial(p, code)
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+})
+
 test('a fresh receiver can ring when playback is allowed without activation history', async ({
   page: p,
   browser,

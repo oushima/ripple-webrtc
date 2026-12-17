@@ -17,7 +17,10 @@ test('dialer layout centers the code between the status dot and copy icon', asyn
     await expect(page.getByLabel('Their six-digit code')).toHaveAttribute('inputmode', 'numeric')
     await expect(page.locator('.dial-form .field svg circle')).toHaveCount(9)
     const field = page.getByLabel('Their six-digit code')
+    await expect(button(page, 'Dial')).toHaveCSS('text-shadow', 'none')
     await field.fill('001 234')
+    await expect(button(page, 'Dial')).toHaveCSS('text-shadow', 'none')
+    await expect(page.getByText('Their Ripple Code', { exact: true })).toBeVisible()
     await expect(field).toHaveValue('001234')
     for (const [width, height] of [
       [320, 568],
@@ -112,6 +115,7 @@ test('dialing my own code rings locally and decodes video without audio feedback
     ).toBe(true)
     await button(page, 'End call').click()
     await expect(page.locator('.your-number i.ready')).toBeVisible()
+    await expect(own).toHaveValue(address, { timeout: 1500 })
     await expect(page.locator('.your-number span:not(.icon)')).toHaveText(address)
     expect(
       await page.evaluate(
@@ -362,13 +366,16 @@ test('number dialing supports decline, cancel, background return and slide to an
       await expect(b.locator('.phone-screen h1')).toHaveText('River')
       await expect(b.locator('.phone-address')).toHaveText(mine)
       await expect(b.getByText('Camera disabled')).toBeVisible()
+      await expect(b.locator('.dial-form input')).toHaveValue(mine, { timeout: 1200 })
     }
     await ring()
     await button(b, 'Decline').click()
     await expect(a.getByText('Call declined.')).toBeVisible()
+    await expect(b.getByLabel('Their six-digit code')).toHaveValue(mine)
     await ring()
     await button(a, 'Cancel').click()
     await expect(b.getByText('Call cancelled.')).toBeVisible()
+    await expect(b.getByLabel('Their six-digit code')).toHaveValue(mine)
     await ring()
     for (const p of [a, b])
       expect(await p.evaluate(() => [window.sources.length, window.pcs.length])).toEqual([0, 0])
@@ -408,13 +415,303 @@ test('number dialing supports decline, cancel, background return and slide to an
     await button(b, 'End call').click()
     await expect(b.locator('.your-number span:not(.icon)')).toHaveText(address)
     await expect(a.locator('.your-number span:not(.icon)')).toHaveText(mine)
-    await b.getByLabel('Their six-digit code').fill(mine)
+    await expect(b.getByLabel('Their six-digit code')).toHaveValue(mine)
+    await expect(a.getByLabel('Their six-digit code')).toHaveValue(address)
     await button(b, 'Dial').click()
     await expect(button(a, 'Answer')).toBeVisible()
     await button(a, 'Decline').click()
   } finally {
     await a.close()
     await b.close()
+  }
+})
+
+test('dialed video fills the phone background and leaves controls clear at every size', async ({
+  browser,
+}) => {
+  const a = await user(await guests(browser), 'River')
+  const b = await user(browser, 'Moon')
+  try {
+    await Promise.all([a, b].map(openDial))
+    await b.evaluate(() => {
+      const devices = ['Front camera', 'Back camera']
+      navigator.mediaDevices.enumerateDevices = async () =>
+        devices.map(
+          (label, i) => ({ kind: 'videoinput', deviceId: String(i), label }) as MediaDeviceInfo,
+        )
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        const options = c?.video as MediaTrackConstraints
+        const rear =
+          (options.deviceId as { exact?: string })?.exact === '1' ||
+          (options.facingMode as { exact?: string })?.exact === 'environment'
+        const canvas = document.createElement('canvas')
+        canvas.width = 640
+        canvas.height = 360
+        const stream = canvas.captureStream(20)
+        const [track] = stream.getVideoTracks()
+        track.getSettings = () => ({
+          deviceId: rear ? '1' : '0',
+          facingMode: rear ? 'environment' : 'user',
+        })
+        const ctx = canvas.getContext('2d')!
+        let frame = 0
+        const timer = setInterval(() => {
+          if (!stream.active) {
+            clearInterval(timer)
+            return
+          }
+          ctx.fillStyle = rear ? '#132842' : '#ffffff'
+          ctx.fillRect(0, 0, 640, 360)
+          ctx.fillStyle = '#57a47d'
+          ctx.fillRect(frame++ % 640, 120, 125, 110)
+        }, 50)
+        window.sources.push(track)
+        return stream
+      }
+    })
+    await a
+      .getByLabel('Their six-digit code')
+      .fill(await b.locator('.your-number span:not(.icon)').innerText())
+    await button(a, 'Dial').click()
+    await expect(button(b, 'Answer')).toBeVisible()
+    await button(b, 'Camera').click()
+    await expect(b.locator('.telephone .local.live')).toBeVisible()
+    await expect(button(b, 'Switch camera to Back')).toBeVisible()
+    for (const [width, height] of [
+      [402, 714],
+      [1366, 680],
+      [1440, 900],
+      [390, 664],
+      [320, 568],
+      [568, 320],
+      [844, 390],
+      [820, 1180],
+    ]) {
+      await b.setViewportSize({ width, height })
+      await b.waitForTimeout(540)
+      const result = await b.evaluate(() => {
+        const video = document.querySelector('.local.live video')!
+        const { x, y, width, height } = video.getBoundingClientRect()
+        const controls = Array.from(
+          document.querySelectorAll<HTMLElement>('.phone-screen button,.phone-screen .identity'),
+        )
+        const blocked = controls.filter((el) => {
+          const r = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return (
+            r.top < 0 ||
+            r.bottom > innerHeight + 1 ||
+            r.left < 0 ||
+            r.right > innerWidth + 1 ||
+            !el.contains(hit)
+          )
+        })
+        const rows = controls.map((el) => el.getBoundingClientRect())
+        const overlap = rows.some((r, i) =>
+          rows
+            .slice(i + 1)
+            .some(
+              (s) =>
+                s.top < r.bottom - 1 &&
+                s.left < r.right - 1 &&
+                s.right > r.left + 1 &&
+                s.bottom > r.top + 1,
+            ),
+        )
+        return {
+          bounds: [x, y, width, height].map(Math.round),
+          fit: getComputedStyle(video).objectFit,
+          blocked: blocked.map((e) => e.className),
+          overlap,
+        }
+      })
+      expect(result, String(width)).toEqual({
+        bounds: [0, 0, width, height],
+        fit: 'cover',
+        blocked: [],
+        overlap: false,
+      })
+      expect(await b.evaluate(() => [window.sources.length, window.pcs.length])).toEqual([1, 0])
+    }
+    await button(b, 'Switch camera to Back').click()
+    await expect(b.locator('.phone-camera')).toHaveText('Back camera')
+    await button(b, 'Camera').click()
+    await expect(b.getByText('Camera disabled')).toBeVisible()
+    await expect(b.locator('.phone-wash')).toHaveCSS('opacity', '1')
+    await button(b, 'Decline').click()
+    expect(await b.evaluate(() => window.sources.every((t) => t.readyState === 'ended'))).toBe(true)
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+test('the answer thumb remains concentric at both ends and springs back inside the rail', async ({
+  browser,
+}) => {
+  const p = await user(browser, 'Sky')
+  try {
+    await openDial(p)
+    await p
+      .getByLabel('Their six-digit code')
+      .fill(await p.locator('.your-number span:not(.icon)').innerText())
+    await button(p, 'Dial').click()
+    const slider = button(p, 'Answer')
+    const gaps = () =>
+      slider.evaluate((el) => {
+        const a = el.getBoundingClientRect(),
+          k = el.querySelector('i')!.getBoundingClientRect()
+        return [k.left - a.left, k.top - a.top, a.right - k.right, a.bottom - k.bottom].map(Math.round)
+      })
+    for (const [width, height] of [
+      [1366, 680],
+      [390, 664],
+      [568, 320],
+      [320, 568],
+    ]) {
+      await p.setViewportSize({ width, height })
+      await p.waitForTimeout(650)
+      const [left, top, , bottom] = await gaps()
+      expect(left).toBeGreaterThan(3)
+      expect([left, bottom]).toEqual([top, top])
+      const r = (await slider.boundingBox())!
+      await p.mouse.move(r.x + r.height / 2, r.y + r.height / 2)
+      await p.mouse.down()
+      await p.mouse.move(r.x + r.width - 1, r.y + r.height / 2, { steps: 5 })
+      await p.waitForTimeout(100)
+      const [, t, right, b] = await gaps()
+      expect([right, b]).toEqual([t, t])
+      await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+      await p.mouse.up()
+      const closest = await slider.evaluate(async (el) => {
+        const end = performance.now() + 520
+        let min = Infinity
+        do {
+          await new Promise(requestAnimationFrame)
+          min = Math.min(
+            min,
+            el.querySelector('i')!.getBoundingClientRect().left - el.getBoundingClientRect().left,
+          )
+        } while (performance.now() < end)
+        return min
+      })
+      expect(closest).toBeGreaterThanOrEqual(top - 1)
+    }
+    await button(p, 'Decline').click()
+  } finally {
+    await p.close()
+  }
+})
+
+test('signaling reconnects promptly and shows both sides a status without dropping audio', async ({
+  browser,
+}) => {
+  const a = await user(browser, 'River'),
+    b = await user(await guests(browser), 'Moon')
+  try {
+    await Promise.all([a, b].map(openDial))
+    await a
+      .getByLabel('Their six-digit code')
+      .fill(await b.locator('.your-number span:not(.icon)').innerText())
+    await button(a, 'Dial').click()
+    await button(b, 'Answer').click()
+    for (const p of [a, b]) await connected(p, 1)
+    await button(a, 'Unmute').click()
+    const heard = () =>
+      b.locator('.tile:not(.local) audio').evaluate((el) => (el as HTMLAudioElement).currentTime)
+    await expect.poll(heard).toBeGreaterThan(0)
+    const [lower, higher] =
+      (await a.evaluate(() => window.joinIds[0])) < (await b.evaluate(() => window.joinIds[0]))
+        ? [a, b]
+        : [b, a]
+    const from = await lower.evaluate(() => window.joinIds[0])
+    await higher.evaluate((id) => {
+      const pc = window.pcs[0]
+      const original = pc.setRemoteDescription.bind(pc)
+      pc.setRemoteDescription = async () => {
+        pc.setRemoteDescription = original
+        document.body.dataset.refused = 'yes'
+        throw Error('Rejected stale offer')
+      }
+      window.sockets[0].dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            type: 'signal',
+            id,
+            signal: { type: 'offer', request: 'b'.repeat(32), sdp: 'stale' },
+          }),
+        }),
+      )
+    }, from)
+    await expect(higher.locator('body')).toHaveAttribute('data-refused', 'yes')
+    await expect(higher.locator('.phone-warning')).toHaveCount(0, { timeout: 1300 })
+    const before = await heard()
+    await a.evaluate(() => {
+      const read = window.fetch
+      let hold = true
+      window.fetch = (url, options) =>
+        options?.method === 'HEAD' && hold
+          ? new Promise<Response>((resolve) => {
+              window.addEventListener('release', () => resolve(read(url, options)), { once: true })
+            })
+          : read(url, options)
+      window.addEventListener('release', () => {
+        hold = false
+      })
+      window.sockets[0].close()
+    })
+    for (const p of [a, b]) {
+      await expect(p.locator('.phone-warning')).toContainText('Reconnecting', { timeout: 2000 })
+      await expect(p.locator('.phone-warning')).toHaveAttribute('role', 'status')
+      await expect(button(p, 'End call')).toBeInViewport()
+    }
+    await expect.poll(heard).toBeGreaterThan(before)
+    await a.evaluate(() => window.dispatchEvent(new Event('release')))
+    for (const p of [a, b]) {
+      await expect(p.locator('.phone-warning')).toHaveCount(0, { timeout: 3500 })
+      expect(await p.evaluate(() => [window.pcs.length, window.offers.filter(Boolean).length])).toEqual([
+        1, 0,
+      ])
+    }
+    await button(a, 'End call').click()
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+test('an incoming call offers retry for a stalled preview without sending the camera', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'River')
+  try {
+    await openDial(page)
+    await page.evaluate(() => {
+      let stalled = true
+      const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        const video = document.querySelector('.local video')!
+        if (!stalled) {
+          Reflect.deleteProperty(video, 'readyState')
+          return capture(c)
+        }
+        stalled = false
+        Object.defineProperty(video, 'readyState', { configurable: true, value: 0 })
+        return document.createElement('canvas').captureStream(0)
+      }
+    })
+    await page
+      .getByLabel('Their six-digit code')
+      .fill(await page.locator('.your-number span:not(.icon)').innerText())
+    await button(page, 'Dial').click()
+    await expect(button(page, 'Answer')).toBeVisible()
+    await button(page, 'Camera').click()
+    await button(page, 'Retry camera').click({ timeout: 5600 })
+    await expect(page.locator('.local.live')).toBeVisible()
+    expect(await page.evaluate(() => window.pcs.length)).toBe(0)
+    await button(page, 'Decline').click()
+  } finally {
+    await page.close()
   }
 })
 

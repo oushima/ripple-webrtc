@@ -159,24 +159,20 @@ test('mirror changes only the local preview and uses the same camera track', asy
     await button(p, 'Camera').click()
     const tile = p.locator('.tile.local.live video')
     await expect(tile).toBeVisible()
-    await p.evaluate(() => {
-      const play = HTMLMediaElement.prototype.play
-      let block = true
-      HTMLMediaElement.prototype.play = function () {
-        if (block && this.closest('.outgoing-preview')) {
-          block = false
-          return Promise.reject(new Error('Blocked playback'))
-        }
-        return play.call(this)
-      }
-    })
+    const original = await tile.evaluateHandle((el) => (el as HTMLVideoElement).srcObject)
     await button(p, 'Background').click()
-    await expect(button(p, 'Retry preview')).toBeVisible({ timeout: 2000 })
-    await button(p, 'Retry preview').click()
     const viewer = p.getByLabel('What others see')
+    await expect(p.locator('video')).toHaveCount(1)
     await expect
-      .poll(() => viewer.evaluate((v) => (v as HTMLVideoElement).videoWidth))
-      .toBeGreaterThan(0)
+      .poll(() =>
+        viewer.evaluate(
+          (v) => (v as HTMLCanvasElement).getContext('2d')!.getImageData(10, 10, 1, 1).data[3],
+        ),
+      )
+      .toBe(255)
+    expect(
+      await tile.evaluate((el, stream) => (el as HTMLVideoElement).srcObject === stream, original),
+    ).toBe(true)
     const toggle = p.getByRole('switch', { name: 'Mirror my preview' })
     if ((await toggle.getAttribute('aria-checked')) === 'false') await toggle.click()
     await expect(tile).toHaveClass(/mirror/)

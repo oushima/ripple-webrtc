@@ -4,6 +4,7 @@ import { Pencil, MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
 import Icon from './Icon.vue'
+import { appleMobile } from './effects'
 import type { Presence } from './call'
 const props = defineProps<{
   shade: number
@@ -12,6 +13,8 @@ const props = defineProps<{
   stream?: MediaStream
   local?: boolean
   mirror?: boolean
+  viewer?: HTMLCanvasElement
+  mirrorOut?: boolean
   status?: string
   weak?: boolean
   cell?: { gridColumn: string; gridRow: string }
@@ -38,6 +41,7 @@ const emit = defineEmits<{
   retry: []
   swapped: []
   routeError: []
+  playbackBlocked: [blocked: boolean]
   aspect: [ratio: number]
 }>()
 const player = ref<HTMLVideoElement>()
@@ -45,13 +49,12 @@ const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
 // KEEP: iOS Safari showed a blank native layer despite advancing decoded
 // frames. The simulator preview test checks actual portrait and landscape pixels.
-const projectPreview =
-  props.local &&
-  (/iP(hone|ad|od)/.test(navigator.userAgent) ||
-    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+const projectPreview = props.local && appleMobile
 watchEffect(
   (cleanup) => {
-    const canvas = surface.value,
+    // KEEP: route one decoded player to the visible surface. Opening
+    // Background used to attach a second video (phone-video.spec.ts).
+    const canvas = props.viewer ?? surface.value,
       video = player.value
     if (!canvas || !video || !playing.value || !props.stream) return
     const ctx = canvas.getContext('2d', { alpha: false })
@@ -201,6 +204,9 @@ function measure() {
 }
 const blockedAudio = ref(false)
 const blockedVideo = ref(false)
+watch(blockedVideo, (value) => {
+  if (props.local) emit('playbackBlocked', value)
+})
 const tap = computed(() => blockedVideo.value || blockedAudio.value)
 const playing = ref(false)
 const videoOn = computed(() => held.value || (props.user.video === 'on' && playing.value))
@@ -336,7 +342,7 @@ function resume() {
 <template>
   <div
     class="tile"
-    :class="{ local, live: videoOn, featured, speaking, pinned, liquid, swapping }"
+    :class="{ local, live: videoOn, featured, speaking, pinned, liquid, swapping, inspecting: !!viewer }"
     :style="{ ...cell, '--hue': hue(shade) }"
     :data-shade="shade"
     :data-member="member"
@@ -345,6 +351,7 @@ function resume() {
     <div class="grain" aria-hidden="true"></div>
     <video
       ref="player"
+      :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
       :class="{ mirror, fill }"
       @loadedmetadata="measure"
       @loadeddata="ready"

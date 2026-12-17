@@ -21,7 +21,38 @@ function preferences() {
 type Purpose = 'incoming' | 'ringback' | 'preview' | 'check' | 'cue'
 type Playback = { purpose: Purpose; source?: AudioBufferSourceNode; gain?: GainNode; weight: number }
 
-export function useSounds(line: Ref<string>, speaker: Ref<string>) {
+export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () => boolean) {
+  // KEEP: iOS can render Web Audio into a silent ambient session despite
+  // a running clock (WebKit 237322). Borrow playback only for a ringtone.
+  // The microphone and any existing explicit route take priority (sounds.spec.ts).
+  let borrowed: { type: string } | undefined
+  function restoreSession() {
+    const session = borrowed
+    borrowed = undefined
+    try {
+      if (session?.type === 'playback') session.type = 'auto'
+    } catch {
+      /* The browser may have revoked control of audio routing. */
+    }
+  }
+  function selectSession(purpose: Purpose) {
+    if (inCall() || purpose === 'cue' || purpose === 'ringback') return
+    try {
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      if (session?.type !== 'auto') return
+      session.type = 'playback'
+      borrowed = session
+    } catch {
+      /* Keep the browser's default route when unsupported. */
+    }
+  }
+  watch(
+    inCall,
+    (active) => {
+      if (active) restoreSession()
+    },
+    { flush: 'sync' },
+  )
   const settings = reactive(preferences())
   const selected = computed(() => tones.find((t) => t.name === settings.tone) ?? defaultTone)
   const supported = typeof AudioContext !== 'undefined' && typeof OfflineAudioContext !== 'undefined'
@@ -267,6 +298,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     // Intentional idle suspension preserves the permission granted by a tap.
     if (ctx.state === 'suspended' && !current) return
     armed.value = false
+    if (current?.source && (current.purpose === 'preview' || current.purpose === 'check')) stop()
     if (current?.source && (current.purpose === 'incoming' || current.purpose === 'ringback')) {
       stop()
       blocked.value = true
@@ -292,6 +324,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       .catch(() => {})
   }
   function stop() {
+    restoreSession()
     const old = current
     if (old?.purpose === 'preview') releaseMusic()
     current = undefined
@@ -359,10 +392,12 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
         source.disconnect()
         gain.disconnect()
         if (current !== item) return
+        restoreSession()
         current = undefined
         previewing.value = ''
         park()
       }
+      selectSession(purpose)
       source.start()
       armed.value = true
       blocked.value = false
@@ -373,6 +408,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       }
     } catch {
       if (current !== item) return
+      restoreSession()
       activation = undefined
       armed.value = false
       current = undefined

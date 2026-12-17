@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
 import { cameraBudget, defaultQuality, type CameraMode } from './quality'
-import { processVideo, type Effect } from './effects'
+import { appleMobile, processVideo, type Effect } from './effects'
 import type { DeviceState, MediaKind } from './call'
 
 const permissions = { audio: 'microphone', video: 'camera' } as const
@@ -76,10 +76,14 @@ export function useDevices(
       })
   }
   function constraints() {
+    // KEEP: a 640 × 360 ideal cropped a 360 × 640 sensor to 360 × 203
+    // during Blur. Bound the long edge on either axis and let the camera
+    // keep its orientation across turns (phone-video.spec.ts).
+    const edge = Math.max(640, budget.width)
     return {
       facingMode: { ideal: facing.value },
-      width: { ideal: budget.width, max: budget.maxWidth },
-      height: { ideal: budget.height, max: budget.maxHeight },
+      width: appleMobile ? { max: edge } : { ideal: budget.width, max: budget.maxWidth },
+      height: appleMobile ? { max: edge } : { ideal: budget.height, max: budget.maxHeight },
       frameRate: { ideal: budget.fps, max: budget.fps },
     }
   }
@@ -90,7 +94,7 @@ export function useDevices(
       return
     budget = next
     const target = constraints()
-    for (const media of [raw.video, outgoing]) {
+    for (const media of new Set([raw.video, outgoing])) {
       if (media?.applyConstraints)
         void media
           .applyConstraints(target)
@@ -200,20 +204,48 @@ export function useDevices(
       publish(kind)
     }
   }
+  function bindCamera(t: MediaStreamTrack) {
+    raw.video = t
+    t.onended = () => {
+      if (raw.video !== t) return
+      stop('video', 'unavailable')
+      notify('The camera stopped. Check access or reconnect the device.')
+    }
+    t.onmute = t.onunmute = () => {
+      if (raw.video === t) publish('video')
+    }
+  }
   function applyEffect(next: Effect, file?: File) {
     if (file) photo = file
     effect.value = next
-    resizeCall(groupSize)
     if (mode.value === 'raw') {
+      resizeCall(groupSize)
       clearFilter()
-      if (!outgoing) outgoing = raw.video?.clone()
+      // KEEP: on iPhone send the sensor track shown in the preview.
+      // A clone can carry different dimensions (WebKit 262375).
+      if (!outgoing) outgoing = appleMobile ? raw.video : raw.video?.clone()
       publish('video')
       return
     }
-    // KEEP: stopping the outgoing clone is synchronous. A pending ICE restart
-    // must never keep publishing the unfiltered camera after choosing an effect.
+    // KEEP: retire every unfiltered sender synchronously before preparing
+    // an effect, even during a queued ICE restart (phone-video.spec.ts).
+    if (outgoing && outgoing === raw.video) {
+      try {
+        const nextSource = outgoing.clone()
+        if (nextSource.readyState !== 'live') throw Error('Camera unavailable')
+        bindCamera(nextSource)
+        void listCameras()
+      } catch {
+        stop('video', 'unavailable')
+        notify('Camera stopped. Tap Start video to try the background again.')
+        return
+      }
+    }
     outgoing?.stop()
     outgoing = undefined
+    // KEEP: resize the surviving track. The old one may be retired before
+    // its constraints or lens list resolve (phone-video.spec.ts).
+    resizeCall(groupSize)
     const source = raw.video
     if (!source) return
     if (!pipeline) {
@@ -333,17 +365,18 @@ export function useDevices(
         }
       }
       if (t.readyState === 'ended') throw Error('Capture ended')
-      raw[kind] = t
       grants[kind] = 'Allowed'
-      t.onmute = t.onunmute = () => {
-        if (raw[kind] === t) publish(kind)
-      }
       if (kind === 'video') {
+        bindCamera(t)
         readRate(t)
         describeCamera(t)
         void listCameras()
         applyEffect(effect.value)
       } else {
+        raw.audio = t
+        t.onmute = t.onunmute = () => {
+          if (raw.audio === t) publish('audio')
+        }
         void listCameras()
         if (micRequest !== audioVersion) retuneAudio()
         publish(kind)

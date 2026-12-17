@@ -1,3 +1,6 @@
+export const appleMobile =
+  /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 export type Effect = 'Original' | 'Blur' | 'Aura' | 'Photo'
 export const supported =
   typeof OffscreenCanvas !== 'undefined' &&
@@ -16,7 +19,30 @@ export function processVideo(
   input.playsInline = true
   input.srcObject = new MediaStream([source])
   const canvas = document.createElement('canvas')
-  const bitmap = canvas.getContext('bitmaprenderer')
+  // Keep the iPhone canvas stream on a 2D surface, including when its
+  // dimensions change. The input and output both follow the decoded frame.
+  const bitmap = appleMobile ? null : canvas.getContext('bitmaprenderer')
+  const sensor = appleMobile ? new OffscreenCanvas(1, 1).getContext('2d', { alpha: false }) : null
+  function cameraFrame() {
+    if (sensor) {
+      // KEEP: the sensor storage orientation can differ from presentation.
+      // Use the video's upright pixels before segmentation (phone-video.spec.ts).
+      const width = input.videoWidth,
+        height = input.videoHeight
+      const scale = Math.min(1, 640 / Math.max(width, height))
+      const w = Math.round(width * scale),
+        h = Math.round(height * scale)
+      if (sensor.canvas.width !== w || sensor.canvas.height !== h) {
+        sensor.canvas.width = w
+        sensor.canvas.height = h
+      }
+      sensor.drawImage(input, 0, 0, w, h)
+      return sensor.canvas.transferToImageBitmap()
+    }
+    return typeof VideoFrame === 'function'
+      ? new VideoFrame(input, { timestamp: Math.round(started * 1000) })
+      : createImageBitmap(input)
+  }
   const ctx = bitmap ? null : canvas.getContext('2d')
   if (ctx) ctx.globalCompositeOperation = 'copy'
   let stream: MediaStream | undefined
@@ -87,10 +113,8 @@ export function processVideo(
     next()
     const id = revision
     try {
-      const bitmap =
-        typeof VideoFrame === 'function'
-          ? new VideoFrame(input, { timestamp: Math.round(started * 1000) })
-          : await createImageBitmap(input)
+      const frame = cameraFrame()
+      const bitmap = frame instanceof Promise ? await frame : frame
       if (stopped || id !== revision) {
         bitmap.close()
         queued = false

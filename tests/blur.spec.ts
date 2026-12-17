@@ -217,11 +217,20 @@ test('closing background settings detaches the outgoing preview after animation'
 }) => {
   await openBlur(p)
   const viewer = await p.getByLabel('What others see').elementHandle()
-  expect(await viewer!.evaluate((el) => !!(el as HTMLVideoElement).srcObject)).toBe(true)
+  await expect.poll(() => viewer!.evaluate((el) => (el as HTMLCanvasElement).width)).toBe(640)
+  await expect(p.locator('.local video')).toHaveCount(1)
   await button(p, 'Done').click()
   await expect(p.getByRole('dialog')).not.toBeVisible()
   await expect
-    .poll(() => viewer!.evaluate((el) => (el as HTMLVideoElement).srcObject === null), { timeout: 1500 })
+    .poll(
+      () =>
+        viewer!.evaluate(
+          (el) =>
+            !el.isConnected &&
+            (el as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 1, 1).data[0] === 0,
+        ),
+      { timeout: 1500 },
+    )
     .toBe(true)
   await button(p, 'Camera').click()
 })

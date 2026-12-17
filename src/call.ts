@@ -1,4 +1,4 @@
-import { ref, shallowReactive, shallowRef } from 'vue'
+import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import type { RecordingEvent } from './recording'
 import { useMessages } from './messages'
 import { frameRates, monitor, defaultQuality, resolutions } from './quality'
@@ -7,6 +7,7 @@ import { token, encode, validId, type Invitation } from './invites'
 export type MediaKind = 'audio' | 'video'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
 export interface Presence {
+  mirror?: boolean
   name: string
   audio: DeviceState
   video: DeviceState
@@ -21,6 +22,8 @@ export interface Person extends Presence {
   weak: boolean
   connected: boolean
   identified?: boolean
+  signalMissing?: boolean
+  signalRetry?: boolean
   receiver?: RTCRtpReceiver
 }
 interface Link {
@@ -169,7 +172,10 @@ export function useCall(
     expiries.delete(id)
   }
   function markAbsent(id: string) {
-    if (!links.has(id) || expiries.has(id)) return
+    const missing = links.get(id)
+    if (!missing) return
+    missing.person.signalMissing = true
+    if (expiries.has(id)) return
     // KEEP: the departure deadline belongs to the member, not the current
     // transport. The crashed-member test forces renewal during the grace period.
     expiries.set(
@@ -199,6 +205,17 @@ export function useCall(
   let socket: WebSocket | undefined,
     reconnect: number | undefined,
     attempt = 0
+  let pendingProbe: AbortController | undefined
+  let joinTimeout = 0
+  let terminal = false
+  const reconnecting = ref(false)
+  const connectionNotice = computed(() => {
+    if (notice.value) return notice.value
+    if (!assisted.value) return ''
+    if (reconnecting.value) return 'Reconnecting to the call service.'
+    const peer = people.value.find((p) => p.signalRetry || p.signalMissing)
+    return peer ? 'Reconnecting to the call service for ' + (peer.name || 'a participant') + '.' : ''
+  })
   let localBus: BroadcastChannel | undefined
   const current = (link: Link) => links.get(link.person.id) === link
   const recipients = () => links.size - (pending && links.has(pending) ? 1 : 0)
@@ -266,6 +283,7 @@ export function useCall(
     const state = local()
     return {
       ...state,
+      signalRetry: reconnecting.value,
       shade: shade.value,
       receiveFps: settings.receiveFps,
       receive: link.reception
@@ -293,7 +311,7 @@ export function useCall(
         if (current(link)) await action()
       })
       .catch(() => {
-        if (current(link)) {
+        if (current(link) && !healthy(link)) {
           link.person.status = 'Connection interrupted'
           recover(link)
         }
@@ -407,7 +425,11 @@ export function useCall(
   // KEEP: an ICE connection without the control channel is incomplete.
   // Recovery tests close a transport and also remove signaling during a call.
   function recover(link: Link, immediate = false) {
-    if (!current(link) || link.retry || link.person.id === pending) return
+    if (!current(link) || link.person.id === pending || healthy(link)) return
+    if (link.retry) {
+      if (!immediate) return
+      clearTimeout(link.retry)
+    }
     link.person.status = 'Reconnecting'
     link.person.connected = false
     link.retry = window.setTimeout(
@@ -447,7 +469,7 @@ export function useCall(
         } else transmit(id, { type: 'restart', fresh })
         recover(link)
       },
-      immediate ? 100 : Math.min(12000, 3000 * (1 + link.retries)),
+      immediate ? 100 : link.retries === 0 ? 750 : Math.min(8000, 2000 * link.retries),
     )
   }
   function startOffer(link: Link, restart = false, fresh = false, retry = false, via?: string) {
@@ -525,7 +547,12 @@ export function useCall(
     const link = links.get(id)
     if (link) {
       clearExpiry(id)
-      if (link.person.status === 'Connection lost' && online.value) {
+      link.person.signalMissing = false
+      if (
+        online.value &&
+        !healthy(link) &&
+        (link.person.status === 'Connection lost' || link.person.status === 'Reconnecting')
+      ) {
         link.retries = 0
         recover(link, true)
       }
@@ -669,6 +696,8 @@ export function useCall(
             audio: msg.audio,
             video: msg.video,
             hidden: msg.hidden === true,
+            mirror: msg.mirror === true,
+            signalRetry: assisted.value && msg.signalRetry === true,
           })
         } else if (msg?.kind === 'bye') {
           drop(link.person.id)
@@ -765,41 +794,69 @@ export function useCall(
     return link
   }
   const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+  function retrySignal() {
+    clearTimeout(joinTimeout)
+    clearTimeout(reconnect)
+    online.value = false
+    present.clear()
+    if (!reconnecting.value) {
+      reconnecting.value = true
+      update()
+    }
+    // A signaling interruption need not interrupt a working media path.
+    // Retry quickly, then back off and wait for an online event if offline.
+    if (navigator.onLine !== false) {
+      const delay = Math.min(5000, 250 * 2 ** Math.min(5, attempt++))
+      reconnect = window.setTimeout(connect, delay)
+    }
+  }
   async function connect() {
-    if (!active.value || !assisted.value) return
+    if (!active.value || !assisted.value || terminal || pendingProbe || socket) return
+    clearTimeout(reconnect)
     const epoch = generation
+    const control = new AbortController()
+    pendingProbe = control
+    const timeout = window.setTimeout(() => control.abort(), 8000)
     try {
       const probe = await fetch(service ? service + '/healthz' : location.pathname, {
         credentials: 'omit',
         redirect: 'error',
         method: 'HEAD',
         cache: 'no-store',
-        signal: AbortSignal.timeout(8000),
+        signal: control.signal,
       })
-      if (epoch !== generation) return
+      if (epoch !== generation || control !== pendingProbe) return
       if (probe.status >= 500 || probe.status === 408 || probe.status === 429)
         throw Error('Temporary service failure')
       if (!probe.ok || probe.headers.get('X-Ripple-Signaling') !== '1') {
+        terminal = true
         notice.value =
           'This site has no signaling service. Leave and turn off self-hosted signaling to share a direct invite.'
         return
       }
     } catch {
-      if (epoch !== generation) return
-      notice.value = 'Signaling unavailable. Trying again.'
-      reconnect = window.setTimeout(connect, Math.min(20000, 1000 * 2 ** attempt++))
+      if (epoch === generation && pendingProbe === control) retrySignal()
       return
+    } finally {
+      clearTimeout(timeout)
+      if (pendingProbe === control) pendingProbe = undefined
     }
     const url = new URL('/signal', service || location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    if (
-      epoch !== generation ||
-      socket?.readyState === WebSocket.OPEN ||
-      socket?.readyState === WebSocket.CONNECTING
-    )
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(url)
+    } catch {
+      retrySignal()
       return
-    const ws = new WebSocket(url)
+    }
     socket = ws
+    joinTimeout = window.setTimeout(() => {
+      if (socket !== ws || online.value) return
+      socket = undefined
+      ws.close()
+      retrySignal()
+    }, 8000)
     ws.onopen = () => {
       if (socket === ws && generation === epoch)
         ws.send(JSON.stringify({ type: 'join', room, id: self }))
@@ -816,9 +873,13 @@ export function useCall(
       if (msg.type !== 'peers' && !validId(msg.id)) return
       if (msg.type === 'peers') {
         if (msg.ids !== undefined && (!Array.isArray(msg.ids) || !msg.ids.every(validId))) return
+        clearTimeout(joinTimeout)
         online.value = true
         attempt = 0
-        notice.value = ''
+        if (reconnecting.value) {
+          reconnecting.value = false
+          update()
+        }
         const ids = new Set<string>(msg.ids ?? [])
         if (!assigned) {
           shade.value = ids.size
@@ -828,11 +889,6 @@ export function useCall(
         for (const id of ids) present.add(id)
         for (const id of links.keys()) if (!ids.has(id)) markAbsent(id)
         for (const id of ids) meet(id)
-        for (const [id, link] of links)
-          if (ids.has(id) && ['failed', 'disconnected'].includes(link.pc.connectionState)) {
-            link.retries = 0
-            recover(link, true)
-          }
       }
       if (msg.type === 'joined') {
         present.add(msg.id)
@@ -846,20 +902,38 @@ export function useCall(
     }
     ws.onclose = (e) => {
       if (socket !== ws) return
+      clearTimeout(joinTimeout)
+      socket = undefined
       online.value = false
       present.clear()
       if (e.code === 1008) {
+        terminal = true
         notice.value = 'The signaling service has reached its room limit. Try again later.'
         return
       }
-      notice.value = 'Reconnecting to signaling. Check that the server is running.'
-      reconnect = window.setTimeout(connect, Math.min(20000, 1000 * 2 ** attempt++))
+      retrySignal()
     }
   }
+  function cancelProbe() {
+    pendingProbe?.abort()
+    pendingProbe = undefined
+  }
+  function offline() {
+    if (!assisted.value || terminal) return
+    cancelProbe()
+    const old = socket
+    socket = undefined
+    old?.close()
+    retrySignal()
+  }
+  function foreground() {
+    if (!document.hidden && reconnecting.value) wake()
+  }
   function wake() {
-    if (assisted.value && (!socket || socket.readyState === WebSocket.CLOSED)) {
-      clearTimeout(reconnect)
-      connect()
+    if (assisted.value && !online.value && !socket && !terminal) {
+      cancelProbe()
+      attempt = 0
+      void connect()
     }
     for (const link of links.values())
       if (['failed', 'disconnected'].includes(link.pc.connectionState)) {
@@ -881,6 +955,12 @@ export function useCall(
     busy.value = false
     answering.value = false
     clearTimeout(reconnect)
+    clearTimeout(joinTimeout)
+    terminal = false
+    reconnecting.value = false
+    cancelProbe()
+    window.removeEventListener('offline', offline)
+    document.removeEventListener('visibilitychange', foreground)
     window.removeEventListener('online', wake)
     window.removeEventListener('pageshow', wake)
     localBus?.close()
@@ -913,6 +993,8 @@ export function useCall(
     servers = config
     active.value = true
     assisted.value = useServer
+    window.addEventListener('offline', offline)
+    document.addEventListener('visibilitychange', foreground)
     window.addEventListener('online', wake)
     window.addEventListener('pageshow', wake)
     if (useServer) connect()
@@ -1059,7 +1141,7 @@ export function useCall(
     assisted,
     online,
     busy,
-    notice,
+    notice: connectionNotice,
     problem,
     output,
     answering,

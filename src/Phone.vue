@@ -22,6 +22,7 @@ const props = defineProps<{
   peer: string
   label: string
   video: boolean
+  blocked: boolean
   audio: boolean
   lens: string
   flip: string
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   options: []
   route: []
   flip: []
+  retry: []
   invite: []
   chat: []
 }>()
@@ -81,7 +83,9 @@ function down(e: PointerEvent) {
   if (!slider.value || !e.isPrimary || e.button !== 0) return
   start = e.clientX
   dragged = false
-  limit.value = slider.value.clientWidth - 64
+  // KEEP: the two cap centers are one track height short of its width.
+  // Subtracting 64 pushed the thumb into the far edge (dial.spec.ts).
+  limit.value = Math.max(1, slider.value.clientWidth - slider.value.clientHeight)
   dragging.value = true
   slider.value.setPointerCapture(e.pointerId)
 }
@@ -106,13 +110,9 @@ function click(e: MouseEvent) {
 }
 </script>
 <template>
-  <section
-    class="phone-screen"
-    :class="{ connected: live, 'with-camera': video }"
-    aria-label="Phone call"
-  >
+  <section class="phone-screen" :class="{ connected: live }" aria-label="Phone call">
     <div class="phone-wash">
-      <Aura :slot-index="0" :paused="false" />
+      <Aura :slot-index="0" :paused="video" />
       <div class="grain"></div>
     </div>
     <div class="identity">
@@ -132,14 +132,27 @@ function click(e: MouseEvent) {
       <h1 dir="auto" :key="label || peer">{{ label || peer || 'Guest' }}</h1>
       <span v-if="label && peer && label !== peer" class="phone-address">{{ peer }}</span>
       <span class="phone-camera" :key="video ? lens : 'off'">{{
-        video ? (lens === 'Front' || lens === 'Back' ? lens + ' camera' : lens) : 'Camera disabled'
+        blocked && video
+          ? 'Preview unavailable'
+          : video
+            ? lens === 'Front' || lens === 'Back'
+              ? lens + ' camera'
+              : lens
+            : 'Camera disabled'
       }}</span>
-      <p v-if="warning" class="phone-warning">{{ warning }}</p>
+      <Transition name="pop"
+        ><p v-if="warning" :key="warning" role="status" class="phone-warning">
+          {{ warning }}
+        </p></Transition
+      >
     </div>
     <Transition name="swap" @before-leave="retire">
       <div class="phone-buttons" :key="live ? 'active' : 'ring'">
+        <button v-if="video && blocked" type="button" class="phone-flip" @click="emit('retry')">
+          Retry camera
+        </button>
         <button
-          v-if="!live && video && flip"
+          v-else-if="!live && video && flip"
           type="button"
           class="phone-flip"
           :aria-label="'Switch camera to ' + flip"
