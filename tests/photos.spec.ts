@@ -46,6 +46,20 @@ test('photo editing, pan, reset, rotate, flip and cancellation work without a ca
     await page.setViewportSize({ width: 320, height: 568 })
     await button(page, 'Background').click()
     await openPhoto(page, 'Photo')
+    for (const [width, height] of [
+      [320, 568],
+      [402, 632],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      for (const orientation of ['Landscape', 'Portrait']) {
+        await button(page, orientation).click()
+        const dialog = page.getByRole('dialog', { name: 'Edit photo' })
+        await expect
+          .poll(() => dialog.evaluate((el) => el.scrollHeight - el.clientHeight), { timeout: 1700 })
+          .toBeLessThanOrEqual(1)
+      }
+    }
     await button(page, 'Landscape').click()
     const image = page.getByAltText('Photo crop')
     await page.getByRole('slider', { name: 'Zoom' }).press('End')

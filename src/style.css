@@ -1899,26 +1899,72 @@ textarea.compact {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* KEEP: the old editor overflowed by 126px at 320 x 568. Reserve space
+   for both actions in either crop orientation (photos.spec.ts). */
+.sheet:has(> .photo-editor) {
+  padding-block: 4px 12px;
+  gap: 8px;
+}
+.photo-editor {
+  --frame: clamp(108px, 86dvh - 374px, 344px);
+  gap: 6px;
+}
+.photo-editor .filter-head p {
+  font-size: 13px;
+}
+.photo-editor .filter-slider {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 10px;
+}
+.photo-editor .filter-slider span {
+  grid-column: 3;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.photo-editor input[type='range'] {
+  grid-area: 1/2;
+  min-width: 0;
+  appearance: none;
+  background: linear-gradient(var(--muted), var(--muted)) center/100% 4px no-repeat;
+  border-radius: 12px;
+}
+.photo-editor input::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  background: var(--green);
+  box-shadow: var(--lift);
+  border-radius: 50%;
+}
+.photo-editor input::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: var(--green);
+  box-shadow: var(--lift);
+  border-radius: 50%;
+}
 .crop {
   position: relative;
   overflow: hidden;
   border-radius: 20px;
   background: #000;
   isolation: isolate;
-  width: 100%;
+  width: min(100%, var(--frame) * 16 / 9);
+  align-self: center;
   touch-action: none;
   cursor: grab;
   user-select: none;
   outline-offset: 3px;
 }
 .crop.tall {
-  width: min(56%, 23dvh);
-  align-self: center;
+  width: min(56%, var(--frame) * 9 / 16);
 }
 .crop.circle {
   border-radius: 50%;
-  width: min(75%, 32dvh);
-  align-self: center;
+  width: min(75%, var(--frame) + 52px);
 }
 .crop img {
   display: block;
@@ -1944,7 +1990,13 @@ textarea.compact {
   border-radius: 14px;
   background: var(--field);
   font-size: 13px;
-  padding: 10px 3px;
+  padding: 6px 3px;
+}
+@media (max-width: 365px) {
+  .crop-tools button {
+    font-size: 12px;
+    padding: 4px 1px;
+  }
 }
 .crop-tools button[aria-pressed='true'] {
   color: var(--action);

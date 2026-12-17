@@ -153,7 +153,7 @@ async function apply() {
 }
 </script>
 <template>
-  <div v-if="!error" class="stack">
+  <div v-if="!error" class="stack photo-editor">
     <div
       class="crop"
       :class="{ circle: profile, tall: !profile && portrait, dragging }"
