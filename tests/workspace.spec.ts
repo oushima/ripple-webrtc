@@ -449,3 +449,31 @@ test('a partial contact search never guesses the code to dial', async ({ page: p
   await expect(button(p, 'Answer')).toBeVisible()
   await button(p, 'Decline').click()
 })
+test('tablet preview and four equal device pickers match the signed-in reference', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 825, height: 990 })
+  await home(p)
+  await signal(p)
+  await p.getByLabel('Enter a code or link').fill(compact(token()))
+  await button(p, 'Join').click()
+  const box = () =>
+    p
+      .locator(
+        '.prejoin .board,.prejoin .device-bar .choice-trigger,.prejoin .effects-link,.invited .primary',
+      )
+      .evaluateAll((nodes) =>
+        nodes.map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return [Math.floor(x), Math.round(y), width, height]
+        }),
+      )
+  await expect.poll(box, { timeout: 1600 }).toEqual([
+    [188, 72, 448, 252],
+    [188, 344, 106, 32],
+    [302, 344, 106, 32],
+    [416, 344, 106, 32],
+    [530, 344, 106, 32],
+    [292, 458, 240, 56],
+  ])
+})

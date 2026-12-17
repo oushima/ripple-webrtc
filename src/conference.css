@@ -740,15 +740,6 @@ button.hand-note {
   background: #fadedc;
   color: #60150f;
 }
-.prejoin .device-bar .effects-link,
-.prejoin .device-bar > .menu-anchor {
-  box-sizing: border-box;
-  flex: 1 1 0;
-  padding-inline: 0;
-}
-.prejoin .device-bar .effects-link {
-  padding-inline: 6px;
-}
 @media (min-height: 521px) and (max-width: 780px) {
   .shell.prejoin .stage {
     height: auto;
@@ -764,13 +755,43 @@ button.hand-note {
   bottom: 68px;
   gap: 16px;
 }
+/* KEEP: the effects button took 125.5px instead of 106px from a
+   448px row. Equal tracks include its padding (workspace.spec.ts). */
 .prejoin .device-bar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   height: 32px;
   gap: 8px;
   min-width: 0;
 }
-.prejoin .device-bar > * {
-  flex: 1;
+.prejoin .device-bar .choice-trigger {
+  width: 100%;
+}
+.prejoin .setup.invited > p {
+  display: none;
+}
+.prejoin .setup.invited form {
+  width: min(240px, 100%);
+  margin: 16px auto 28px;
+}
+.shell.prejoin .setup.invited .primary {
+  height: 56px;
+  margin: 0;
+  font: 500 15px var(--ui);
+  color: #082116;
+  text-shadow: none;
+}
+.shell.prejoin .setup.invited .secondary {
+  height: 40px;
+  min-height: 40px;
+  margin: auto;
+  width: min(186px, 100%);
+  padding: 0 12px;
+  border: 1px solid var(--muted);
+  background: none;
+  color: var(--action);
+  font: 500 14px var(--ui);
 }
 .device-bar .effects-link {
   min-width: 0;
@@ -862,7 +883,7 @@ button.hand-note {
   .prejoin .controls .flip-button {
     flex-direction: column;
   }
-  .prejoin .setup > form:not(.dial-form) {
+  .prejoin .setup:not(.invited) > form:not(.dial-form) {
     width: min(100%, 340px);
     margin: auto;
   }
@@ -876,7 +897,7 @@ button.hand-note {
     display: flex;
     flex-direction: column;
     gap: 30px;
-    padding: 8px 0 30px;
+    padding: 14px 0 30px;
     justify-content: flex-start;
     width: min(448px, 100%);
   }

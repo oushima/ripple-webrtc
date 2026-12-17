@@ -1610,7 +1610,11 @@ function mobileRaise() {
         </template>
       </div>
       <Transition name="pop" @before-leave="freezeControl">
-        <section v-if="!active" class="setup">
+        <section
+          v-if="!active"
+          class="setup"
+          :class="{ invited: settings.signal && incoming?.type === 'room' }"
+        >
           <template v-if="settings.signal && !incoming">
             <h1 class="number-title">Your Ripple Code</h1>
             <button
