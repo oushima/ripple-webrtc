@@ -100,6 +100,7 @@ test('nine distinct playable ringtones, clean loop endpoints, preview and persis
     await expect(button(p, defaultTone.name)).toHaveAttribute('aria-pressed', 'true')
   }
   const samples = await p.evaluate(() => window.audioEvents)
+  expect(samples[0].duration).toBeCloseTo((32 * 60) / 110, 1)
   expect(new Set(samples.map((s) => s.hash)).size).toBe(9)
   for (const sample of samples) {
     expect(sample.peak).toBeLessThan(0.95)
@@ -146,7 +147,10 @@ test('real ring and ringback preempt preview, silence, decline, cancel, answer a
     await Promise.all([loops(b, 1), loops(a, 1)])
     const sounds = await b.evaluate(() => window.audioEvents)
     expect(sounds[0].hash).toBe(sounds[1].hash)
-    expect(sounds[0].stopped).toBe(true)
+    // The preview has a 20 ms release before its ended event.
+    await expect
+      .poll(() => b.evaluate(() => window.audioEvents[0].stopped), { timeout: 1000 })
+      .toBe(true)
     expect(await a.evaluate(() => window.audioEvents.at(-1)?.hash)).not.toBe(sounds[0].hash)
     for (const [width, height] of [
       [320, 568],
@@ -337,6 +341,12 @@ test('unanswered incoming calls expire without leaving sound or starting media',
   await p.evaluate(() => window.dispatchEvent(new Event('expire')))
   await loops(p, 0)
   await expect(p.getByText('No answer.')).toBeVisible()
+  await expect
+    .poll(() =>
+      p.evaluate(() => window.audioEvents.filter((e) => !e.loop && e.duration === 0.72).length),
+    )
+    .toBe(1)
+  await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
   expect(await p.evaluate(() => [window.sources.length, window.pcs.length])).toEqual([0, 0])
 })
 test('changing page state stops previews and prevents teardown animations', async ({ page: p }) => {
@@ -374,6 +384,115 @@ test('changing page state stops previews and prevents teardown animations', asyn
   expect(animations).toBe(0)
 })
 
+test('Ripple keeps the full eight-bar string phrase for previews and incoming calls', async ({
+  page: p,
+}) => {
+  const requests: string[] = []
+  p.on('request', (req) => {
+    if (req.url().endsWith('.mp3')) requests.push(req.url())
+  })
+  await start(p)
+  await panel(p)
+  await expect(p.getByText('Pizzicato strings · Default')).toBeVisible()
+  await button(p, 'Preview Ripple').click()
+  await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(1)
+  const preview = await p.evaluate(() => window.audioEvents[0])
+  expect(preview.duration).toBeCloseTo((32 * 60) / 110, 1)
+  expect(preview.loop).toBe(false)
+  await button(p, 'Back').click()
+  await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+  await button(p, 'Done').click()
+  const code = p.locator('.your-number span:not(.icon)')
+  await expect(code).toHaveText(/^\d{6}$/)
+  await dial(p, await code.innerText())
+  await loops(p, 1)
+  const ring = await p.evaluate(() => window.audioEvents.at(-1)!)
+  expect(ring.hash).toBe(preview.hash)
+  expect(requests).toHaveLength(1)
+  expect(new URL(requests[0]).origin).toBe(new URL(p.url()).origin)
+  await button(p, 'Answer').click()
+  await loops(p, 0)
+  await button(p, 'End call').click()
+})
+test('a late score uses a short local arrangement once, then recovers on the next play', async ({
+  page: p,
+}) => {
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  await p.route('**/*.mp3', async (route) => {
+    await gate
+    await route.continue()
+  })
+  try {
+    await start(p)
+    const code = await listen(p)
+    await dial(p, code)
+    await loops(p, 1)
+    const fallback = await p.evaluate(() => window.audioEvents[0])
+    expect(fallback.duration).toBeCloseTo((16 * 60) / 110, 1)
+    await button(p, 'Silence').click()
+    await loops(p, 0)
+    const response = p.waitForResponse('**/*.mp3')
+    resume()
+    await response
+    await button(p, 'Play ringtone').click()
+    await loops(p, 1)
+    const ring = await p.evaluate(() => window.audioEvents.at(-1)!)
+    expect(ring.duration).toBeCloseTo((32 * 60) / 110, 1)
+    expect(ring.hash).not.toBe(fallback.hash)
+    await button(p, 'Decline').click()
+    await loops(p, 0)
+  } finally {
+    resume()
+  }
+})
+test('a damaged recording is replaced on the next play', async ({ page: p }) => {
+  let requests = 0
+  await p.route('**/*.mp3', (route) =>
+    ++requests === 1 ? route.fulfill({ contentType: 'audio/mpeg', body: 'invalid' }) : route.continue(),
+  )
+  await start(p)
+  await panel(p)
+  await button(p, 'Preview Ripple').click()
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents[0]?.duration))
+    .toBeCloseTo((16 * 60) / 110, 1)
+  await button(p, 'Stop preview of Ripple').click()
+  await button(p, 'Preview Ripple').click()
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents[1]?.duration))
+    .toBeCloseTo((32 * 60) / 110, 1)
+  expect(requests).toBe(2)
+})
+test('declining while the strings decode cannot restart the ringtone', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    const decode = OfflineAudioContext.prototype.decodeAudioData
+    OfflineAudioContext.prototype.decodeAudioData = async function (data) {
+      document.body.dataset.decoding = 'yes'
+      await new Promise((resolve) => addEventListener('continue-decode', resolve, { once: true }))
+      const result = await decode.call(this, data)
+      document.body.dataset.decoded = 'yes'
+      return result
+    }
+  })
+  await start(p)
+  const code = await listen(p)
+  await dial(p, code)
+  await expect(p.locator('body')).toHaveAttribute('data-decoding', 'yes')
+  // KEEP: during a held decode, the short phrase can start before Decline
+  // is tapped. Let it play and verify no second start after dismissal.
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+  await loops(p, 0)
+  await p.evaluate(() => window.dispatchEvent(new Event('continue-decode')))
+  await expect(p.locator('body')).toHaveAttribute('data-decoded', 'yes')
+  await expect(button(p, 'Dial')).toBeVisible()
+  expect(await p.evaluate(() => window.audioEvents.length)).toBe(1)
+  await loops(p, 0)
+})
+
 test('late rendering cannot restart a cancelled sound', async ({ page: p }) => {
   await p.addInitScript(() => {
     const render = OfflineAudioContext.prototype.startRendering
@@ -382,6 +501,9 @@ test('late rendering cannot restart a cancelled sound', async ({ page: p }) => {
       return render.call(this)
     }
   })
+  await p.addInitScript(() =>
+    localStorage.setItem('ripple:sounds:v1', JSON.stringify({ tone: 'Bamboo' })),
+  )
   await start(p)
   const code = await listen(p)
   await dial(p, code)

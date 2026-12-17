@@ -65,6 +65,83 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     lastChat = -Infinity
   let cached: { tone: Sound; audio: Promise<AudioBuffer> } | undefined
   const cues = new Map<Sound, Promise<AudioBuffer>>()
+  let music: Promise<ArrayBuffer> | undefined
+  let refreshMusic = false
+  function loadMusic() {
+    if (!music) {
+      const url = new URL('ripple-3947e92a.mp3', document.baseURI)
+      const pending = fetch(url, {
+        credentials: 'omit',
+        cache: refreshMusic ? 'reload' : 'force-cache',
+        signal: AbortSignal.timeout(12000),
+      }).then((response) => {
+        if (!response.ok) throw Error('Ringtone unavailable')
+        return response.arrayBuffer()
+      })
+      music = pending
+      void pending.catch(() => {
+        if (music === pending) music = undefined
+      })
+    }
+    return music
+  }
+  watch([line, selected, () => settings.ring, () => settings.volume], () => {
+    if (
+      supported &&
+      line.value === 'ready' &&
+      selected.value === defaultTone &&
+      settings.ring &&
+      settings.volume
+    )
+      void loadMusic()
+  })
+  async function decodeMusic() {
+    const request = loadMusic()
+    const bytes = await request
+    const audio = new OfflineAudioContext(2, 1, 32000)
+    let data: AudioBuffer
+    try {
+      if (bytes.byteLength !== 269784) throw Error('Incomplete ringtone')
+      data = await audio.decodeAudioData(bytes.slice(0))
+      if (data.numberOfChannels !== 2 || data.duration < 17 || data.duration > 18)
+        throw Error('Unexpected ringtone')
+      if (music === request) refreshMusic = false
+    } catch (error) {
+      // KEEP: evict bad bytes too. A successful response with damaged audio
+      // previously replayed the short arrangement forever (sounds.spec.ts).
+      if (music === request) {
+        music = undefined
+        refreshMusic = true
+      }
+      throw error
+    }
+    // Some MP3 decoders leave a few nonzero samples in the silent margins.
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = data.getChannelData(channel)
+      for (let i = 0; i < 128; i++) {
+        samples[i] *= i / 128
+        samples[samples.length - 1 - i] *= i / 128
+      }
+    }
+    return data
+  }
+  // KEEP: never hold up a ring on a slow connection. Use the local phrase
+  // once and keep the full decode for the next play (sounds.spec.ts).
+  async function readyMusic(recording: Promise<AudioBuffer>) {
+    let timer = 0
+    try {
+      return await Promise.race([
+        recording,
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(reject, 650)
+        }),
+      ])
+    } catch {
+      return renderSound(defaultTone)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   function buffer(tone: Sound) {
     if (typeof tone === 'string') {
       let b = cues.get(tone)
@@ -75,13 +152,14 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       }
       return b
     }
-    if (cached?.tone === tone) return cached.audio
-    const audio = renderSound(tone)
-    cached = { tone, audio }
-    void audio.catch(() => {
-      if (cached?.audio === audio) cached = undefined
-    })
-    return audio
+    if (cached?.tone !== tone) {
+      const audio = tone === defaultTone ? decodeMusic() : renderSound(tone)
+      cached = { tone, audio }
+      void audio.catch(() => {
+        if (cached?.audio === audio) cached = undefined
+      })
+    }
+    return tone === defaultTone ? readyMusic(cached.audio) : cached.audio
   }
   function park() {
     window.clearTimeout(idle)
@@ -327,6 +405,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     stopped = true
     stop()
     cached = undefined
+    music = undefined
     cues.clear()
     routed = Promise.resolve(true)
     if (ctx) void ctx.close().catch(() => {})

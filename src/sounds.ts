@@ -1,6 +1,7 @@
 // Original short scores in sixteenth notes. Pitches are MIDI note numbers.
 type Note = [step: number, pitch: number, length?: number, accent?: number]
-type Voice = 'marimba' | 'keys' | 'bell' | 'drop' | 'flute' | 'chip' | 'bass' | 'tick'
+type Voice =
+  'pulse' | 'strings' | 'marimba' | 'keys' | 'bell' | 'drop' | 'flute' | 'chip' | 'bass' | 'tick'
 type Score = {
   bpm: number
   beats: number
@@ -11,54 +12,81 @@ type Ringtone = Score & { name: string; description: string }
 export const tones: Ringtone[] = [
   {
     name: 'Ripple',
-    description: 'Bouncy marimba',
-    bpm: 116,
-    beats: 8,
-    swing: 0.19,
+    description: 'Pizzicato strings',
+    // Short, offline arrangement of the first four bars. The full eight-bar
+    // recording is loaded from this build when the line becomes available.
+    bpm: 110,
+    beats: 16,
+    swing: 0.1,
     parts: {
-      marimba: [
-        [0, 78],
-        [3, 81],
-        [6, 85, 4],
-        [9, 83, 2, 0.8],
-        [11, 81],
-        [14, 76, 4],
-        [18, 78],
-        [19, 81, 2, 0.7],
-        [22, 76],
-        [24, 74, 5],
-      ],
-      keys: [
-        [0, 62, 7],
-        [0, 69, 7],
-        [0, 73, 6],
-        [6, 66, 5],
-        [6, 71, 5],
-        [14, 61, 6],
-        [14, 67, 6],
-        [14, 71, 6],
-        [24, 62, 5],
-        [24, 66, 5],
-        [24, 69, 5],
+      strings: [
+        [0, 74],
+        [3, 69, 2, 0.8],
+        [6, 78, 2],
+        [7, 76, 2, 0.8],
+        [10, 73],
+        [14, 69, 2, 0.7],
+        [16, 72],
+        [19, 67, 2, 0.75],
+        [22, 76, 2],
+        [24, 75],
+        [32, 76],
+        [35, 71, 2, 0.8],
+        [38, 79, 2],
+        [39, 78, 2, 0.8],
+        [42, 76],
+        [46, 73, 2, 0.7],
+        [48, 74],
+        [51, 69, 2, 0.77],
+        [54, 66],
       ],
       bass: [
-        [0, 50, 5],
-        [7, 45, 2],
-        [10, 47, 3],
-        [14, 45, 5],
-        [20, 49, 3],
-        [24, 50, 4],
+        [0, 38, 5],
+        [6, 45, 3, 0.8],
+        [12, 42, 3, 0.7],
+        [16, 36, 5],
+        [22, 43, 3, 0.8],
+        [24, 35, 3],
+        [32, 40, 5],
+        [38, 47, 3, 0.8],
+        [40, 45, 5],
+        [46, 43, 3, 0.7],
+        [48, 42, 5],
+        [54, 45, 3, 0.8],
+        [58, 38, 4],
       ],
-      tick: [
-        [4, 88],
-        [7, 86, 1, 0.65],
-        [12, 87],
-        [20, 88],
-        [23, 86, 1, 0.5],
+      keys: [
+        [2, 54],
+        [2, 61],
+        [2, 64],
+        [6, 69],
+        [11, 61],
+        [11, 66],
+        [18, 52],
+        [18, 59],
+        [18, 62],
+        [24, 51],
+        [24, 57],
+        [24, 66],
+        [34, 59],
+        [34, 62],
+        [34, 67],
+        [43, 55],
+        [43, 61],
+        [43, 66],
+        [50, 54],
+        [50, 61],
+        [50, 69],
+        [54, 62],
       ],
-      drop: [
-        [16, 88, 2, 0.45],
-        [26, 81, 2, 0.55],
+      flute: [
+        [27.5, 66, 1.3, 0.55],
+        [29, 69, 1.3, 0.6],
+        [30.75, 71, 1.3, 0.75],
+        [58, 62, 1.5, 0.7],
+        [60, 66, 1, 0.62],
+        [61, 69, 1, 0.5],
+        [62, 74, 1.4, 0.74],
       ],
     },
   },
@@ -459,6 +487,17 @@ const cues = {
       drop: [[3, 64, 3, 0.5]],
     },
   },
+  noAnswer: {
+    bpm: 125,
+    beats: 1.5,
+    parts: {
+      pulse: [
+        [0, 75, 1],
+        [1.5, 75, 1],
+        [3, 71, 1.35],
+      ],
+    },
+  },
   unavailable: {
     bpm: 150,
     beats: 2,
@@ -525,6 +564,19 @@ export type Cue = keyof typeof cues
 export type Sound = Ringtone | Cue
 // Frequency ratio, amplitude and decay relative to the fundamental.
 const partials: Record<Voice, number[][]> = {
+  pulse: [
+    [1, 0.17, 1],
+    [2, 0.018, 0.82],
+  ],
+  strings: [
+    [1, 0.14, 1],
+    [2, 0.095, 0.85],
+    [3, 0.072, 0.63],
+    [4, 0.048, 0.5],
+    [5, 0.025, 0.32],
+    [7, 0.028, 0.29],
+    [1.006, 0.055, 0.9],
+  ],
   marimba: [
     [1, 0.23, 1],
     [2, 0.075, 0.65],
@@ -584,8 +636,10 @@ export async function renderSound(sound: Sound) {
   echo.delayTime.value = beat * 0.375
   wet.gain.value = 0.14
   dry.connect(audio.destination)
-  dry.connect(echo).connect(wet).connect(audio.destination)
+  if (sound !== 'noAnswer') dry.connect(echo).connect(wet).connect(audio.destination)
   const stereo: Record<Voice, number> = {
+    strings: -0.12,
+    pulse: 0,
     marimba: -0.1,
     keys: 0.16,
     drop: 0.12,
@@ -622,6 +676,8 @@ export async function renderSound(sound: Sound) {
         const peak = amp * accent
         envelope.gain.setValueAtTime(0, start)
         envelope.gain.linearRampToValueAtTime(peak, start + attack)
+        if (voice === 'pulse')
+          envelope.gain.linearRampToValueAtTime(peak * 0.75, start + (end - start) * 0.68)
         if (voice === 'chip' || voice === 'flute')
           envelope.gain.linearRampToValueAtTime(peak * 0.73, start + (end - start) * 0.58)
         envelope.gain.exponentialRampToValueAtTime(0.00005, end)

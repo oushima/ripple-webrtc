@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['public/ripple-3947e92a.mp3', '3947e92a2b91107c1ed5e8bfd98108d7c34d66fe221b207b9dcba33f984e73c6'],
   ['src/faces.svg', '5316158c7735cda2bb27ff33bfc109157cc9b0ddca82e3b2436e020a113be0b7'],
   ['public/NOTICE.txt', '169dc7e9f620f8edcca1be25e4b86d278a6aecf5422328c3961c830c06e7bfc5'],
   ['public/allow.png', 'd6cf4c22f492d50b8ad21eb79ddb58f2c17ec940078681a9f1bc322ede8bc833'],

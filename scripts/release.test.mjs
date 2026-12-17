@@ -90,6 +90,18 @@ test('unapproved path, link, binary, local path, address and synthetic token sto
   git('add', 'scripts/link.mjs')
   assert.match(gate('staged', 'fail'), /regular/)
 })
+test('the ringtone pin rejects replaced audio or an extra file', (t) => {
+  const { path, gate, write, git } = project(t)
+  mkdirSync(path('public'))
+  const name = 'public/ripple-3947e92a.mp3'
+  write(name, Buffer.from([1, 0, 2]))
+  git('add', name)
+  assert.match(gate('staged', 'fail'), /Unreviewed binary/)
+  git('read-tree', 'HEAD')
+  write('public/other.mp3', Buffer.from([1, 0, 2]))
+  git('add', 'public/other.mp3')
+  assert.match(gate('staged', 'fail'), /Unapproved path/)
+})
 test('modified bytes and self-approved manifests fail before any upload', (t) => {
   const { git, gate, write } = project(t)
   write('README.md', 'Unreviewed change')

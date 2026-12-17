@@ -201,22 +201,22 @@ const shareLink = computed(() =>
 )
 const originalCaller = ref('')
 let phoneSession = false
-const dial = useDial((room, peer, label) => {
-  originalCaller.value = label
-  phoneSession = true
-  phoneName.value = peer
-  destination.value = ''
-  void join({ type: 'room', room })
-})
+const dial = useDial(
+  (room, peer, label) => {
+    originalCaller.value = label
+    phoneSession = true
+    phoneName.value = peer
+    destination.value = ''
+    void join({ type: 'room', room })
+  },
+  (event) => sound.cue(event),
+)
 const { state: line, number: address, peer, message: dialMessage, callerName } = dial
 const sound = useSounds(line, speakerId)
 watch([active, count], ([live, n], [was, before]) => {
   if (!live && was) sound.cue('end')
   else if (live && n > before) sound.cue(before === 1 ? 'connect' : 'join')
   else if (live && n < before) sound.cue('leave')
-})
-watch(line, (state, prior) => {
-  if (prior === 'ringing' && state === 'ready' && dialMessage.value) sound.cue('unavailable')
 })
 watch(call.messages.log, (items) => {
   const last = items.at(-1)

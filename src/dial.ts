@@ -12,7 +12,10 @@ export function normalizeNumber(input: string) {
 export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
 
 // A line socket has no media. Only the server can pair two reserved codes.
-export function useDial(join: (room: string, peer: string, label: string) => void) {
+export function useDial(
+  join: (room: string, peer: string, label: string) => void,
+  feedback: (event: 'unavailable' | 'noAnswer') => void,
+) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
     'offline',
   )
@@ -85,12 +88,16 @@ export function useDial(join: (room: string, peer: string, label: string) => voi
     if (!request) return
     if (send(state.value === 'incoming' ? 'decline' : 'cancel')) clear('ready')
   }
+  function expire(local: boolean) {
+    const caller = state.value === 'ringing' || !request
+    if (local && request && !send('cancel')) return
+    clear('ready', caller ? 'No answer.' : 'Missed call.')
+    if (caller) feedback('noAnswer')
+  }
   function timeout() {
     clearTimeout(timer)
-    timer = window.setTimeout(() => {
-      cancel()
-      message.value = 'No answer.'
-    }, 47000)
+    // The server expires a ring at 45 seconds. Allow two seconds for delivery.
+    timer = window.setTimeout(() => expire(true), 47000)
   }
   function connect() {
     if (!wanted || socket) return
@@ -148,6 +155,7 @@ export function useDial(join: (room: string, peer: string, label: string) => voi
           return
         }
         if (request !== m.id) return
+        if (m.type === 'expired') return expire(false)
         if (
           m.type === 'answered' &&
           validId(m.room) &&
@@ -162,14 +170,17 @@ export function useDial(join: (room: string, peer: string, label: string) => voi
           join(m.room, recipient, label)
           return
         }
-        const feedback: Record<string, string> = {
+        const messages: Record<string, string> = {
           declined: 'Call declined.',
           cancelled: 'Call cancelled.',
-          expired: 'No answer.',
           unavailable: 'That code is offline or busy.',
           slow: 'Wait a few seconds before dialing again.',
         }
-        if (Object.hasOwn(feedback, m.type)) clear('ready', feedback[m.type])
+        if (Object.hasOwn(messages, m.type)) {
+          const caller = state.value === 'ringing'
+          clear('ready', messages[m.type])
+          if (caller) feedback('unavailable')
+        }
       }
     } catch {
       lost()
