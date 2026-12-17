@@ -10,6 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "protect": "node scripts/release.mjs protect",
     "release:check": "node scripts/release.mjs check",
+    "release:pages": "node scripts/release.mjs pages",
     "release:github": "node scripts/release.mjs github",
     "release:fly": "node scripts/release.mjs fly",
     "test:release": "node --test scripts/release.test.mjs",

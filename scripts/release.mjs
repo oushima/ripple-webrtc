@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -167,12 +168,63 @@ function checkLocal(hash) {
       reject('Local guard missing')
   }
 }
+// Static hosting gets an independently reviewed build, with no source maps,
+// local configuration, extra public assets or symlinks.
+function siteFiles(source) {
+  const files = new Map()
+  if (!lstatSync('dist').isDirectory()) reject('Missing build directory')
+  function visit(folder) {
+    for (const entry of readdirSync(join('dist', folder), { withFileTypes: true })) {
+      const name = folder + entry.name
+      if (entry.isDirectory() && name === 'assets') {
+        visit('assets/')
+        continue
+      }
+      if (!entry.isFile()) reject('Only regular site files are permitted')
+      const bytes = readFileSync(join('dist', name))
+      const original = source.get('public/' + name)
+      if (original) {
+        if (!original.equals(bytes)) reject('Unreviewed public asset')
+      } else if (/^assets\/tfjs-backend-wasm(?:-simd|-threaded-simd)?-[\w-]{8}\.wasm$/.test(name)) {
+        const module = entry.name.slice(0, -14) + '.wasm'
+        if (!bytes.equals(readFileSync(join('node_modules/@tensorflow/tfjs-backend-wasm/dist', module))))
+          reject('Unknown WebAssembly module')
+      } else {
+        if (
+          name !== 'index.html' &&
+          !/^assets\/(?:index|aura\.worker|portrait\.worker)-[\w-]{8}\.(?:js|css)$/.test(name)
+        )
+          reject('Unexpected static file')
+        if (sensitive.test(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+          reject('Possible private data in build')
+      }
+      files.set(name, bytes)
+    }
+  }
+  visit('')
+  if (
+    !files.has('index.html') ||
+    ![...files.keys()].some((n) => n.startsWith('assets/index-') && n.endsWith('.js'))
+  )
+    reject('Incomplete static build')
+  for (const name of source.keys())
+    if (name.startsWith('public/') && !files.has(name.slice(7))) reject('Missing public asset')
+  files.set('.nojekyll', Buffer.alloc(0))
+  return files
+}
+
 // KEEP: never push from the development repo. The history test commits and
 // removes a private marker, then checks every object in the public graph.
-function publish(files, owner) {
-  const hash = reviewed(files)
-  checkLocal(hash)
+function publish(source, owner, pages = false, approval) {
+  checkLocal(reviewed(source))
+  const files = pages ? siteFiles(source) : source
   scan(files)
+  if (pages) {
+    const value = digest(inventory(files))
+    if (!approval) return { dryRun: true, staticDigest: value, files: files.size }
+    if (value !== approval) reject('Static build changed after review')
+  }
+  const ref = pages ? 'refs/heads/gh-pages' : 'refs/heads/main'
   if (owner && !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner)) reject('Invalid repository owner')
   return temporary((dir) => {
     const env = {
@@ -198,23 +250,26 @@ function publish(files, owner) {
         .trim()
     run(['init', '--bare', '--template=', '--initial-branch=main'])
     const target = 'https://github.com/' + owner + '/ripple-webrtc.git'
-    const receipt = gitPath('ripple-public-tip')
+    const receipt = gitPath(pages ? 'ripple-pages-tip' : 'ripple-public-tip')
     const parent = []
     if (owner) {
-      const remote = run(['ls-remote', '--heads', target, 'refs/heads/main'])
+      const remote = run(['ls-remote', '--heads', target, ref])
       const last = existsSync(receipt) ? readFileSync(receipt, 'utf8').trim() : ''
       if (remote) {
         const tip = remote.split(/\s/)[0]
         if (last !== target + ' ' + tip) reject('Unrecognized public history. Refusing to overwrite.')
         run(['fetch', '--no-tags', target, tip])
         parent.push('-p', tip)
-      } else if (last || run(['ls-remote', '--refs', target])) reject('Expected a new empty repository')
+      } else if (last || (!pages && run(['ls-remote', '--refs', target])))
+        reject('Expected a new empty repository')
     }
     const index = []
     for (const [name, bytes] of files)
       index.push('100644 ' + run(['hash-object', '-w', '--stdin'], bytes) + '\t' + name + '\n')
     run(['update-index', '--index-info'], index.join(''))
     const tree = run(['write-tree'])
+    if (parent.length && tree === run(['rev-parse', parent[1] + '^{tree}']))
+      return { tree, commit: parent[1], unchanged: true }
     const commit = run(['commit-tree', tree, ...parent, '-m', 'Publish reviewed Ripple snapshot'])
     if (run(['rev-parse', commit + '^{tree}']) !== tree) reject('Tree verification failed')
     const metadata = run(['cat-file', 'commit', commit])
@@ -229,7 +284,7 @@ function publish(files, owner) {
       reject('Commit identity verification failed')
     run(['fsck', '--strict', '--no-dangling', commit])
     if (owner) {
-      run(['push', '--no-follow-tags', target, commit + ':refs/heads/main'])
+      run(['push', '--no-follow-tags', target, commit + ':' + ref])
       writeFileSync(receipt, target + ' ' + commit + '\n')
     }
     return {
@@ -285,6 +340,10 @@ function main([cmd, arg, origin]) {
   if (cmd === 'protect') {
     scan(files)
     install(hash, arg)
+    return
+  }
+  if (cmd === 'pages' && arg) {
+    console.log(publish(files, arg, true, origin))
     return
   }
   if (cmd === 'fly') {

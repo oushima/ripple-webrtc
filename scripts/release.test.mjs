@@ -101,3 +101,17 @@ test('modified bytes and self-approved manifests fail before any upload', (t) =>
   git('commit', '-m', 'New manifest')
   assert.match(gate('check', 'fail'), /no local approval/)
 })
+
+test('Pages dry run checks a separate digest and denies extra files and changed assets', (t) => {
+  const { path, gate, write } = project(t)
+  mkdirSync(path('dist/assets'), { recursive: true })
+  write('dist/index.html', '<title>Test</title>')
+  write('dist/assets/index-Abcd1234.js', 'void 0')
+  const review = gate('pages', 'example')
+  const digest = /staticDigest: '([a-f0-9]{64})'/.exec(review)[1]
+  assert.match(review, /dryRun: true/)
+  write('dist/index.html', 'changed')
+  assert.match(gate('pages', 'example', digest, 'fail'), /changed after review/)
+  write('dist/extra.log', 'extra')
+  assert.match(gate('pages', 'example', 'fail'), /Unexpected static file/)
+})

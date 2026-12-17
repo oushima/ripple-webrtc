@@ -77,20 +77,24 @@ The default build looks for the service on its own origin. To split hosting, bui
 
 ## GitHub Pages and Fly.io
 
-The [Pages workflow](.github/workflows/pages.yml) builds on main using the public repository variable `RIPPLE_FLY_APP`. This variable contains just the app name. Pages uses a relative base for project subpaths. The [Fly configuration](signal/fly.toml) runs a single stateless container. Keep exactly one Machine because room membership lives in process memory. A restart loses the roster and clients reconnect. The Machine can stop when idle. Hosting and traffic can incur charges.
+Publish the source to `main` and the reviewed static build to `gh-pages`. Pages uses a relative base for project subpaths. The [Fly configuration](signal/fly.toml) runs a single stateless container. Keep exactly one Machine because room membership lives in process memory. A restart loses the roster and clients reconnect. The Machine can stop when idle. Hosting and traffic can incur charges.
 
-1. Create an empty public GitHub repository named `ripple-webrtc`. Choose GitHub Actions for Pages. Enable secret scanning and push protection. Create the Fly application in the intended organization and set the public Pages variable to its name.
+1. Create an empty public GitHub repository named `ripple-webrtc`. Enable secret scanning and push protection. Create the Fly application in the intended organization.
 2. Run the release checks below. Use a local Fly login and GitHub CLI login. Keep credentials outside the repository and outside frontend build variables.
 3. Deploy the approved signaling files with `npm run release:fly -- APP_NAME https://OWNER.github.io`. Replace the placeholders with the actual app name and lower-case site origin. Use the custom HTTPS origin instead if applicable.
-4. Publish with `npm run release:github -- OWNER`. This targets only the named owner's `ripple-webrtc` repository. After Pages completes, run `npm run test:host -- SITE_URL SIGNAL_ORIGIN` with the full HTTPS project URL ending in a slash and the HTTPS backend origin. This opt-in test opens a real room using muted synthetic media.
+4. Publish the approved source with `npm run release:github -- OWNER`. This targets only the named owner's `ripple-webrtc` repository.
+5. Set `RIPPLE_SIGNAL_ORIGIN` to `https://APP_NAME.fly.dev` for `npm run build`. Run `npm run release:pages -- OWNER` for a local dry run. Inspect the built site and verify its digest before running `npm run release:pages -- OWNER STATIC_DIGEST`. The app adds an empty `.nojekyll` file to the uploaded build.
+6. In the repository's Pages settings choose **Deploy from a branch**, `gh-pages`, and the root directory. After Pages completes, run `npm run test:host -- SITE_URL SIGNAL_ORIGIN` with the full HTTPS project URL ending in a slash and the HTTPS backend origin. This opt-in test opens a real room using muted synthetic media.
+
+For an alternative automated build, select GitHub Actions as the Pages source, set the public repository variable `RIPPLE_FLY_APP` to just the Fly app name and run the [manual workflow](.github/workflows/pages.yml) on main. This option builds the approved source on GitHub and needs an account that can run Actions.
 
 ### Publication safeguards
 
-The development checkout should have no public push remote. Install Gitleaks 8.30 or later and use a trusted installation of Git and Node.js. The first release starts from an empty public history. Later releases extend only the public tip recorded locally. The publisher builds a separate Git object database, uses a fixed generic identity and message, and pushes a single main ref. Local commits, other branches, tags, working files and local Git configuration are excluded.
+The development checkout should have no public push remote. Install Gitleaks 8.30 or later and use a trusted installation of Git and Node.js. The first release starts from an empty public history. Later releases extend only the public tip recorded locally. The publisher builds a separate Git object database, uses a fixed generic identity and message, and pushes only the selected source or site ref. Each has a separate local release record. Local commits, other branches, tags, working files and local Git configuration are excluded.
 
 - For an existing reviewed snapshot, inspect the files and `public.sha256`. Compare its SHA-256 digest independently, then run `npm run protect -- REVIEWED_SHA256` to install the local staged-file check and raw-push block. The approval digest lives in Git metadata.
 - For a change, stage the intended files. Run `node scripts/release.mjs manifest` to print the proposed hashes. Review the actual staged diff and file list before replacing `public.sha256`. Stage the manifest and commit locally. Review and approve the new digest explicitly. A changed binary or previously unsupported file type needs a code review of the allowlist as well.
-- Run `npm run release:check` to assemble and verify the approved commit locally without a network push. GitHub Actions verifies the content manifest again before building. The Fly deployment sends only the six named signaling build and configuration files.
+- Run `npm run release:check` to assemble and verify the approved commit locally without a network push. The optional Actions workflow verifies the content manifest before building. The Fly deployment sends only the six named signaling build and configuration files.
 - Hooks only protect the checkout where they were installed. Administrators can bypass them, edit files on GitHub or use another client. Secret scanners cannot recognize all private text. Review every approved byte before it leaves the machine. Revoke any exposed credential immediately. Deleting a file in a later commit does not erase its history.
 
 ## Embed
