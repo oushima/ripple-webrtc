@@ -39,17 +39,21 @@ func label(name string) string {
 type directory struct {
 	sync.Mutex
 	entries map[string]*line
-	recent  [64]string
+	recent  [64]reservation
 	cursor  int
+}
+type reservation struct {
+	number, key string
+	last        [4]time.Time
+	attempts    int
+	incoming    [4]time.Time
+	received    int
 }
 type line struct {
 	*client
-	call     *ring
-	last     [4]time.Time
-	attempts int
-	busy     bool
-	incoming [4]time.Time
-	received int
+	reservation
+	call *ring
+	busy string
 }
 type ring struct {
 	caller, callee *line
@@ -57,11 +61,33 @@ type ring struct {
 	timer          *time.Timer
 }
 
-func (d *directory) register(c *client) *line {
+func (d *directory) register(c *client, key, previous string) *line {
 	d.Lock()
 	defer d.Unlock()
 	if d.entries == nil {
 		d.entries = make(map[string]*line)
+	}
+	attach := func(r reservation) *line {
+		c.id = r.number
+		l := &line{client: c, reservation: r}
+		d.entries[c.id] = l
+		l.enqueue(event{Type: "ready", Number: c.id})
+		return l
+	}
+	// KEEP: the public code alone never authorizes recovery. Restore only to
+	// the tab with the private key, including its rate limits (TestLineRecovery).
+	if valid.MatchString(key) && len(previous) == 6 {
+		if old := d.entries[previous]; old != nil && old.key == key {
+			old.call.finish("cancelled")
+			old.cancel()
+			return attach(old.reservation)
+		}
+		for i, r := range d.recent {
+			if r.number == previous && r.key == key {
+				d.recent[i] = reservation{}
+				return attach(r)
+			}
+		}
 	}
 	for attempt := 0; attempt < 128; attempt++ {
 		number := issueNumber()
@@ -73,7 +99,7 @@ func (d *directory) register(c *client) *line {
 		}
 		reused := false
 		for _, recent := range d.recent {
-			if number == recent {
+			if number == recent.number {
 				reused = true
 				break
 			}
@@ -81,11 +107,7 @@ func (d *directory) register(c *client) *line {
 		if reused {
 			continue
 		}
-		c.id = number
-		l := &line{client: c}
-		d.entries[number] = l
-		l.enqueue(event{Type: "ready", Number: number})
-		return l
+		return attach(reservation{number: number, key: key})
 	}
 	return nil
 }
@@ -102,7 +124,7 @@ func (r *ring) finish(reason string) {
 	r.callee.call = nil
 	var room string
 	if reason == "answered" {
-		r.caller.busy, r.callee.busy = true, true
+		r.caller.busy, r.callee.busy = r.id, r.prompt
 		room = randomID()
 	}
 	r.caller.enqueue(event{Type: reason, ID: r.id, Number: r.callee.id, Room: room})
@@ -113,7 +135,7 @@ func (d *directory) unregister(l *line) {
 	defer d.Unlock()
 	if d.entries[l.id] == l {
 		delete(d.entries, l.id)
-		d.recent[d.cursor%len(d.recent)] = l.id
+		d.recent[d.cursor%len(d.recent)] = l.reservation
 		d.cursor++
 		l.call.finish("cancelled")
 	}
@@ -121,7 +143,20 @@ func (d *directory) unregister(l *line) {
 func (d *directory) handle(l *line, m event) {
 	d.Lock()
 	defer d.Unlock()
-	if l.busy || d.entries[l.id] != l {
+	if d.entries[l.id] != l {
+		return
+	}
+	// KEEP: a hangup only frees the sender's current call. A stale release
+	// must not reopen a later call (TestSameCodeAfterHangup).
+	if l.busy != "" {
+		if m.Type == "available" && m.ID == l.busy {
+			l.busy = ""
+		}
+		return
+	}
+	if m.Type == "busy" {
+		l.call.finish("unavailable")
+		l.busy = m.ID
 		return
 	}
 	if l.call != nil {
@@ -159,7 +194,7 @@ func (d *directory) handle(l *line, m event) {
 	l.last[i] = now
 	l.attempts++
 	next := d.entries[m.Number]
-	if next == nil || next == l || next.call != nil || next.busy || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
+	if next == nil || next == l || next.call != nil || next.busy != "" || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
 		l.enqueue(event{Type: "unavailable", ID: m.ID})
 		return
 	}
@@ -172,10 +207,13 @@ func (d *directory) handle(l *line, m event) {
 	l.enqueue(event{Type: "ringing", ID: m.ID, Number: next.id})
 	next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: label(m.Name)})
 }
-func (d *directory) listen(parent context.Context, conn *websocket.Conn) {
+func (d *directory) listen(parent context.Context, conn *websocket.Conn, key, previous string) {
+	if key != "" && !valid.MatchString(key) {
+		return
+	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	l := d.register(&client{send: make(chan []byte, 16), cancel: cancel})
+	l := d.register(&client{send: make(chan []byte, 16), cancel: cancel}, key, previous)
 	if l == nil {
 		conn.Close(websocket.StatusTryAgainLater, "Try again")
 		return

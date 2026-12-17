@@ -1781,6 +1781,146 @@ button.tag {
 .dial-form .dial-actions {
   margin-top: 12px;
 }
+/* KEEP: reserve identical side columns so the glyphs cannot move the
+   action labels off center. Measured from 320 to 1440px in dial.spec.ts. */
+.share-actions .pill:has(> .icon) {
+  display: grid;
+  column-gap: 6px;
+}
+.link-note {
+  display: grid;
+}
+.link-note p {
+  grid-area: 1/1;
+  align-self: center;
+  transition:
+    opacity var(--short),
+    transform var(--move);
+}
+.link-note p[aria-hidden='true'] {
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+.link-note.copied p[role='status'] {
+  color: var(--action);
+}
+.link-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 18px;
+  background: var(--field);
+  padding: 8px 10px 8px 14px;
+}
+.link-field textarea[readonly] {
+  font-family: inherit;
+  line-height: 20px;
+  min-height: 40px;
+  height: 60px;
+  field-sizing: content;
+  background: transparent;
+  word-break: break-all;
+  padding: 0;
+  user-select: text;
+}
+@supports (field-sizing: content) {
+  .link-field textarea[readonly] {
+    height: auto;
+  }
+}
+.link-field .round {
+  width: 44px;
+  height: 44px;
+  color: var(--action);
+  background: var(--surface);
+}
+.link-field .icon {
+  width: 20px;
+  height: 20px;
+}
+.stage.with-access {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.call-access {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  animation: arrive var(--move);
+}
+.call-code,
+.call-share {
+  border-radius: 24px;
+  padding: 0 16px;
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  gap: 8px;
+}
+.call-code span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.call-code strong {
+  font-size: 17px;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  animation: fade var(--short);
+}
+.call-code .icon,
+.call-share .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--action);
+}
+.call-share {
+  color: var(--action);
+  background: var(--accent);
+  font-weight: 620;
+}
+@media (max-width: 450px) {
+  .call-access {
+    gap: 8px;
+  }
+  .call-access button {
+    font-size: 14px;
+    gap: 6px;
+    padding: 0 12px;
+  }
+  .call-code span {
+    font-size: 13px;
+  }
+  .call-code strong {
+    font-size: 16px;
+    letter-spacing: 0.06em;
+  }
+}
+@media (max-width: 375px) {
+  .call-access .call-code {
+    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0 8px;
+    line-height: 1.15;
+    text-align: left;
+    padding-block: 4px;
+  }
+  .call-access .call-code span {
+    font-size: 12px;
+  }
+  .call-access .call-code strong {
+    grid-row: 2;
+  }
+  .call-access .call-code .icon {
+    grid-row: 1/3;
+    grid-column: 2;
+  }
+}
 .dial-form .primary:disabled {
   background: var(--green);
   opacity: 0.68;
@@ -1891,13 +2031,6 @@ button.tag {
 .decline {
   background: var(--red);
   color: white;
-}
-textarea.compact {
-  height: 78px;
-  min-height: 78px;
-  font-family: inherit;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 /* KEEP: the old editor overflowed by 126px at 320 x 568. Reserve space
    for both actions in either crop orientation (photos.spec.ts). */

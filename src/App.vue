@@ -25,6 +25,7 @@ import {
   UserRoundPlus,
   X,
   Copy,
+  Clipboard,
   Check,
   SwitchCamera,
   ImagePlus,
@@ -104,9 +105,8 @@ function wrongOutput() {
   speakerId.value = ''
   warning.value = 'Audio output unavailable. Using the device default.'
 }
-const myNumber = ref('')
 const me = computed(() => ({
-  name: name.value.trim() || myNumber.value,
+  name: name.value.trim(),
   audio: state.audio,
   video: state.video,
   hidden: hidden.value,
@@ -123,7 +123,7 @@ function setQuality(next: Partial<Quality>) {
     devices.retuneAudio()
   call.retune()
 }
-const { people, active, assisted, online, busy, notice, problem, output, answering, testing } = call
+const { people, active, assisted, busy, notice, problem, output, answering, testing } = call
 const { shade } = call
 const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
@@ -189,6 +189,9 @@ const warning = ref(''),
 const destination = ref(''),
   phoneName = ref(''),
   numberCopied = ref(false)
+// KEEP: freeze the sheet's purpose until it finishes closing. Switching Enter
+// to Done mid-dismissal grew the sheet by 115px (dial.spec.ts).
+const sharingCurrentCall = ref(false)
 const shareRoom = ref(''),
   rejoin = ref<ReturnCall>()
 const shareLink = computed(() =>
@@ -196,11 +199,10 @@ const shareLink = computed(() =>
 )
 const originalCaller = ref('')
 let phoneSession = false
-const dial = useDial((room, peer, address, label) => {
+const dial = useDial((room, peer, label) => {
   originalCaller.value = label
   phoneSession = true
   phoneName.value = peer
-  myNumber.value = address
   destination.value = ''
   void join({ type: 'room', room })
 })
@@ -227,8 +229,7 @@ const phoneState = computed(() =>
 let running = false
 function refreshLine() {
   if (!running) return
-  if (settings.signal && !active.value && !incoming.value && !rejoin.value && supportedCall)
-    dial.listen()
+  if (settings.signal && !rejoin.value && supportedCall) dial.listen(active.value || !!incoming.value)
   else dial.stop()
 }
 function enterDigits(e: Event) {
@@ -264,7 +265,7 @@ function validConnection() {
 }
 function answerPhone() {
   if (line.value === 'incoming' && address.value && peer.value === address.value) {
-    dial.stop()
+    dial.listen(true)
     destination.value = ''
     void call.testCall()
   } else if (validConnection()) dial.accept()
@@ -276,10 +277,14 @@ function audioMenu() {
 function optionsMenu() {
   show(phase.value === 'idle' ? 'Call options' : 'Recording')
 }
+// KEEP: reopening the sheet used to strand people at a different URL.
+// Keep the pending room through dismissal, then rotate it on hangup (dial.spec.ts).
+let pendingRoom = ''
 function prepareLink() {
-  shareRoom.value = token()
+  sharingCurrentCall.value = false
+  pendingRoom ||= token()
+  shareRoom.value = pendingRoom
   show('Share link')
-  if (canShare && navigator.maxTouchPoints > 0) void share()
 }
 function enterLink() {
   const room = shareRoom.value
@@ -297,7 +302,12 @@ async function copyNumber() {
       numberTimer = window.setTimeout(() => (numberCopied.value = false), 1600)
     }
   } catch {
-    dialMessage.value = 'Select and copy your code above.'
+    if (active.value) {
+      const code =
+        document.querySelector('.sheet .call-code strong') ??
+        document.querySelector('.call-access .call-code strong')
+      if (code) window.getSelection()?.selectAllChildren(code)
+    } else dialMessage.value = 'Select and copy your code above.'
   }
 }
 function resumeCall() {
@@ -520,6 +530,12 @@ function replaceInvite() {
   void call.invite()
 }
 function openInvite() {
+  if (assisted.value) {
+    sharingCurrentCall.value = true
+    shareRoom.value = call.rejoinRoom()
+    show('Share link')
+    return
+  }
   response.value = ''
   show(answering.value ? 'Send your reply' : 'Invite someone')
   if (!output.value && !busy.value) void call.invite()
@@ -626,7 +642,6 @@ async function join(data: Invitation) {
   if (active.value) return
   const op = ++operation
   try {
-    myNumber.value ||= address.value
     const task = call.join(data, config())
     if (data.type === 'offer') show('Send your reply')
     else hide()
@@ -676,6 +691,10 @@ async function copy() {
   }
 }
 async function share() {
+  if (typeof navigator.share !== 'function') {
+    await copy()
+    return
+  }
   const op = operation
   const request = ++shareRequest
   error.value = ''
@@ -744,13 +763,14 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
     rememberCall({ room: call.rejoinRoom(), phone: phoneSession, ice: settings.ice })
   else rememberCall(null)
   phoneSession = false
+  pendingRoom = ''
   hadPeers = false
-  dial.stop()
+  if (!running) dial.stop()
   recording.stop()
   if (leaveEvent?.type === 'pagehide') recording.discard()
   muted.clear()
   call.leave(!!reload)
-  originalCaller.value = myNumber.value = phoneName.value = destination.value = ''
+  originalCaller.value = phoneName.value = destination.value = ''
   devices.close()
   warning.value = ''
   response.value = ''
@@ -821,9 +841,6 @@ watch(
 )
 call.onHangup(() => {
   if (testing.value || (phoneSession && people.value.length === 0)) end()
-})
-watch(count, (number, last) => {
-  if (number > last && assisted.value && pane.value === 'Invite someone') hide()
 })
 watch(output, (code) => {
   copied.value = false
@@ -949,7 +966,24 @@ onUnmounted(() => {
     >
     <main :inert="phoneMode">
       <h1 v-if="active" class="sr">Ripple video call</h1>
-      <div class="stage" :class="{ black: darkTile }">
+      <div class="stage" :class="{ black: darkTile, 'with-access': active && assisted && !phoneMode }">
+        <div v-if="active && assisted && !phoneMode" class="call-access">
+          <button
+            v-if="settings.signal"
+            type="button"
+            class="call-code"
+            aria-label="Copy your code"
+            :disabled="!address"
+            @click="copyNumber"
+          >
+            <span>Your code</span>
+            <strong :key="address">{{ address || 'Connecting' }}</strong>
+            <Icon v-if="address" :icon="numberCopied ? Check : Copy" />
+          </button>
+          <button type="button" class="call-share invite-control" @click="openInvite">
+            <Icon :icon="Link2" />Share link
+          </button>
+        </div>
         <div ref="board" class="board" :style="grid.style">
           <Tile
             local
@@ -1048,7 +1082,7 @@ onUnmounted(() => {
           <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
-              v-if="active && !testing"
+              v-if="active && !testing && !assisted"
               class="round invite-control"
               :aria-label="answering ? 'Show reply' : 'Invite someone'"
               :title="answering ? 'Show reply' : 'Invite someone'"
@@ -1273,7 +1307,7 @@ onUnmounted(() => {
                 dir="auto"
               />
               <p>
-                Your name appears when you call. Leave it blank to use your code. Only connected
+                Your name appears when you call. Leave it blank to join as a guest. Only connected
                 participants see your profile photo. Both reset on refresh.
               </p>
               <button type="submit" class="pill primary">Save</button>
@@ -1382,25 +1416,50 @@ onUnmounted(() => {
           </template>
           <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
           <template v-else-if="pane === 'Share link'">
-            <p>Anyone with this private link can enter. Share it, then enter when you’re ready.</p>
-            <textarea
-              class="compact"
-              aria-label="Share code"
-              readonly
-              :value="shareLink"
-              @focus="($event.target as HTMLTextAreaElement).select()"
-            ></textarea>
-            <div class="dial-actions">
-              <button type="button" class="pill secondary" @click="copy">
-                <Icon :icon="copied ? Check : Copy" /><span>{{ copied ? 'Copied' : 'Copy link' }}</span>
-              </button>
-              <button type="button" v-if="canShare" class="pill secondary" @click="share">
-                <Icon :icon="Share" /><span>Share</span>
+            <div class="link-note" :class="{ copied }">
+              <p :aria-hidden="copied">
+                {{
+                  sharingCurrentCall
+                    ? 'Anyone with this link can join the current call.'
+                    : 'Anyone with this link can join. Enter when you’re ready.'
+                }}
+              </p>
+              <p role="status" :aria-hidden="!copied">Link copied. Paste it in a message.</p>
+            </div>
+            <div class="link-field">
+              <textarea
+                aria-label="Share code"
+                readonly
+                rows="3"
+                v-text="shareLink"
+                @focus="($event.target as HTMLTextAreaElement).select()"
+              ></textarea>
+              <button type="button" class="round" aria-label="Copy link" title="Copy link" @click="copy">
+                <Icon :icon="copied ? Check : Clipboard" />
               </button>
             </div>
-            <button type="button" class="pill primary" @click="enterLink">
-              <Icon :icon="Video" /><span>Enter</span>
+            <div class="dial-actions share-actions">
+              <button type="button" class="pill secondary" @click="share">
+                <Icon :icon="Share" /><span>Share</span>
+              </button>
+              <button v-if="!sharingCurrentCall" type="button" class="pill primary" @click="enterLink">
+                <Icon :icon="Video" /><span>Enter</span>
+              </button>
+              <button v-else type="button" class="pill primary" @click="hide()">Done</button>
+            </div>
+            <button
+              v-if="sharingCurrentCall && address"
+              type="button"
+              class="call-code"
+              aria-label="Copy your code"
+              @click="copyNumber"
+            >
+              <span>Your code</span><strong>{{ address }}</strong
+              ><Icon :icon="numberCopied ? Check : Copy" />
             </button>
+            <p v-if="sharingCurrentCall && address">
+              People can dial this code again after you leave the call.
+            </p>
           </template>
           <template v-else-if="pane === 'Rejoin call?' || pane === 'Call interrupted'">
             <p v-if="rejoin?.room">
@@ -1763,8 +1822,7 @@ onUnmounted(() => {
             </button>
           </template>
           <template v-else-if="pane === 'Invite someone' || pane === 'Send your reply'">
-            <p v-if="assisted">Share this link privately with your team. Anyone who has it can join.</p>
-            <p v-else-if="answering">
+            <p v-if="answering">
               Send this reply back to your caller to finish connecting. Keep this page open.
             </p>
             <p v-else>
@@ -1772,13 +1830,10 @@ onUnmounted(() => {
               same network.
             </p>
             <Transition name="pop" mode="out-in" @before-leave="lockLeaving"
-              ><div v-if="busy || (assisted && !online && !notice)" class="loading" role="status">
-                <i></i>{{ assisted ? 'Connecting to signaling' : 'Preparing connection' }}
-              </div>
-              <div v-else-if="output && (!assisted || online)" class="stack invite-ready">
+              ><div v-if="busy" class="loading" role="status"><i></i>Preparing connection</div>
+              <div v-else-if="output" class="stack invite-ready">
                 <textarea
                   readonly
-                  :class="{ compact: assisted }"
                   aria-label="Share code"
                   v-model="output"
                   @focus="($event.target as HTMLTextAreaElement).select()"
@@ -1795,7 +1850,7 @@ onUnmounted(() => {
                     <Icon :icon="Share" />
                   </button>
                 </div>
-                <template v-if="!assisted && !answering">
+                <template v-if="!answering">
                   <textarea
                     v-model="response"
                     placeholder="Paste their reply"
@@ -1815,9 +1870,7 @@ onUnmounted(() => {
                   </button>
                 </template>
               </div>
-              <button type="button" v-else-if="!assisted" class="pill secondary" @click="openInvite">
-                Try again
-              </button>
+              <button type="button" v-else class="pill secondary" @click="openInvite">Try again</button>
             </Transition>
             <Transition name="pop"
               ><p v-if="notice" :key="notice" role="status">{{ notice }}</p></Transition

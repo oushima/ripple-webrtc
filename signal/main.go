@@ -142,13 +142,13 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
 	kind, data, err := conn.Read(handshake)
 	done()
-	var hello struct{ Type, ID, Room string }
+	var hello struct{ Type, ID, Room, Number string }
 	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil {
 		conn.Close(websocket.StatusPolicyViolation, "Invalid request")
 		return
 	}
 	if hello.Type == "listen" {
-		h.lines.listen(r.Context(), conn)
+		h.lines.listen(r.Context(), conn, hello.ID, hello.Number)
 		return
 	}
 	if hello.Type != "join" || !valid.MatchString(hello.ID) || !valid.MatchString(hello.Room) {

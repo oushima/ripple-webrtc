@@ -2,7 +2,7 @@ import { ref, shallowReactive, shallowRef } from 'vue'
 import type { RecordingEvent } from './recording'
 import { useMessages } from './messages'
 import { frameRates, monitor, defaultQuality, resolutions } from './quality'
-import { token, compact, encode, validId, type Invitation } from './invites'
+import { token, encode, validId, type Invitation } from './invites'
 
 export type MediaKind = 'audio' | 'video'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
@@ -973,23 +973,18 @@ export function useCall(
     }
   }
   async function invite() {
-    if (busy.value || !active.value || answering.value) return
+    if (busy.value || !active.value || answering.value || assisted.value) return
     if (pending) drop(pending)
     const epoch = generation
     busy.value = true
     problem.value = ''
     try {
-      let code: string
-      if (assisted.value) code = compact(room)
-      else {
-        pending = token()
-        const to = pending
-        const link = create(to)
-        const sdp = await offer(link)
-        code = await encode({ type: 'offer', from: self, to, room, sdp, shade: nextShade() })
-      }
-      if (epoch === generation)
-        output.value = location.origin + location.pathname + (assisted.value ? '#' : '#ripple=') + code
+      pending = token()
+      const to = pending
+      const link = create(to)
+      const sdp = await offer(link)
+      const code = await encode({ type: 'offer', from: self, to, room, sdp, shade: nextShade() })
+      if (epoch === generation) output.value = location.origin + location.pathname + '#ripple=' + code
     } catch {
       if (epoch === generation) {
         if (pending) drop(pending)

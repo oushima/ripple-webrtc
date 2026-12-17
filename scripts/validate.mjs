@@ -78,6 +78,9 @@ try {
   await click('Done')
   await page.getByLabel('Their six-digit code').waitFor()
   await save('dial')
+  await click('Share link')
+  await page.getByLabel('Share code').waitFor()
+  await save('share-link')
   const result = await vnu.vnu.check(['--format', 'text', ...files])
   console.log(result || 'Nu HTML Checker passed for ' + files.length + ' documents.')
 } finally {

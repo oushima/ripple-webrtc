@@ -206,7 +206,7 @@ const playing = ref(false)
 const videoOn = computed(() => held.value || (props.user.video === 'on' && playing.value))
 const label = computed(() => (props.local ? 'You' : props.user.name || 'Guest'))
 const initials = computed(() =>
-  props.user.name
+  (props.local ? props.displayName || '' : props.user.name)
     .trim()
     .split(/\s+/)
     .slice(0, 2)

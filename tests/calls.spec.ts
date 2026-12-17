@@ -325,7 +325,7 @@ test('team joins with a shared link, changes layout and keeps video elements mou
     await expect(host.locator('.tile.local')).toHaveClass(/live/)
     await button(host, 'Camera').click()
     await Promise.all(team.map((p) => connected(p, 4)))
-    await expect(button(host, 'Invite someone')).toBeVisible()
+    await expect(button(host, 'Share link')).toBeVisible()
     const colors = (p: Page) =>
       p.locator('.tile').evaluateAll((tiles) => tiles.map((el) => el.getAttribute('data-shade')).sort())
     await expect.poll(async () => new Set(await colors(host)).size).toBe(5)
@@ -334,7 +334,6 @@ test('team joins with a shared link, changes layout and keeps video elements mou
       'Unmute',
       'Start video',
       'Background',
-      'Invite',
       'End call',
     ])
     await button(host, 'Call layout').click()

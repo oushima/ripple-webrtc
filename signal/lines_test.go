@@ -14,7 +14,7 @@ import (
 
 func newLine(t *testing.T, d *directory) *line {
 	c := &client{send: make(chan []byte, 16), cancel: func() { t.Error("unexpected overflow") }}
-	l := d.register(c)
+	l := d.register(c, "", "")
 	if l == nil {
 		t.Fatal("no number")
 	}
@@ -37,6 +37,65 @@ func take(t *testing.T, l *line) event {
 		t.Fatal("missing reply")
 		return event{}
 	}
+}
+func TestLineRecovery(t *testing.T) {
+	var d directory
+	socket := func() *client { return &client{send: make(chan []byte, 4), cancel: func() {}} }
+	key := randomID()
+	a := d.register(socket(), key, "")
+	a.attempts = 3
+	address := a.id
+	if d.register(socket(), randomID(), address).id == address {
+		t.Fatal("public code allowed takeover")
+	}
+	b := d.register(socket(), key, address)
+	d.unregister(a)
+	if b.id != address || d.entries[address] != b {
+		t.Fatal("old socket released the new line")
+	}
+	d.unregister(b)
+	if d.register(socket(), randomID(), address).id == address {
+		t.Fatal("public code allowed recovery")
+	}
+	c := d.register(socket(), key, address)
+	if c.id != address || c.attempts != 3 {
+		t.Fatal("code or limits lost")
+	}
+}
+func TestSameCodeAfterHangup(t *testing.T) {
+	var d directory
+	a, b := newLine(t, &d), newLine(t, &d)
+	dial := event{Type: "dial", ID: randomID(), Number: b.id}
+	d.handle(a, dial)
+	take(t, a)
+	prompt := take(t, b)
+	d.handle(b, event{Type: "accept", ID: prompt.ID})
+	first, other := take(t, a), take(t, b)
+	d.handle(a, event{Type: "available", ID: first.ID})
+	d.handle(b, event{Type: "available", ID: first.ID})
+	dial.ID = randomID()
+	d.handle(a, dial)
+	if take(t, a).Type != "unavailable" {
+		t.Fatal("the caller freed the other side")
+	}
+	d.handle(b, event{Type: "available", ID: other.ID})
+	dial.ID = randomID()
+	d.handle(a, dial)
+	if take(t, a).Type != "ringing" || take(t, b).Number != a.id {
+		t.Fatal("could not redial the original code")
+	}
+	d.handle(a, event{Type: "cancel", ID: dial.ID})
+	take(t, a)
+	take(t, b)
+	busy := randomID()
+	d.handle(b, event{Type: "busy", ID: busy})
+	d.handle(b, event{Type: "available", ID: other.ID})
+	dial.ID = randomID()
+	d.handle(a, dial)
+	if take(t, a).Type != "unavailable" {
+		t.Fatal("a stale hangup reopened an occupied line")
+	}
+	d.handle(b, event{Type: "available", ID: busy})
 }
 func TestNumberHandshake(t *testing.T) {
 	var d directory
@@ -77,7 +136,7 @@ func TestNumberHandshake(t *testing.T) {
 		t.Fatal("accepted line still rings")
 	}
 	d.unregister(b)
-	if d.entries[b.id] != nil || d.recent[0] != b.id {
+	if d.entries[b.id] != nil || d.recent[0].number != b.id {
 		t.Fatal("not released")
 	}
 }
@@ -128,7 +187,7 @@ func TestNumberWebSocket(t *testing.T) {
 func TestSixDigitCodes(t *testing.T) {
 	var d directory
 	for i := 0; i < 1000; i++ {
-		l := d.register(&client{send: make(chan []byte, 4), cancel: func() {}})
+		l := d.register(&client{send: make(chan []byte, 4), cancel: func() {}}, "", "")
 		if l == nil || len(l.id) != 6 || strings.Trim(l.id, "0123456789") != "" {
 			t.Fatal("invalid code")
 		}

@@ -9,7 +9,7 @@ import {
   Mic,
   MicOff,
   Ellipsis,
-  UserRoundPlus,
+  Link2,
   SwitchCamera,
   MessageCircle,
 } from 'lucide'
@@ -171,8 +171,8 @@ function click(e: MouseEvent) {
             <button type="button" aria-label="End call" class="reject" @click="emit('end')">
               <i><Icon :icon="PhoneOff" /></i>End
             </button>
-            <button type="button" aria-label="Invite someone" @click="emit('invite')">
-              <i><Icon :icon="UserRoundPlus" /></i>Invite
+            <button type="button" aria-label="Share link" @click="emit('invite')">
+              <i><Icon :icon="Link2" /></i>Share link
             </button>
           </template>
         </div>

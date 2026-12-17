@@ -112,6 +112,7 @@ test('dialing my own code rings locally and decodes video without audio feedback
     ).toBe(true)
     await button(page, 'End call').click()
     await expect(page.locator('.your-number i.ready')).toBeVisible()
+    await expect(page.locator('.your-number span:not(.icon)')).toHaveText(address)
     expect(
       await page.evaluate(
         () =>
@@ -142,6 +143,168 @@ test('an interrupted test call releases the camera and mic', async ({ browser })
     await page.evaluate(() => window.channels[0].close())
     await expect(page.locator('.your-number i.ready')).toBeVisible()
     expect(await page.evaluate(() => window.sources.every((s) => s.readyState === 'ended'))).toBe(true)
+  } finally {
+    await page.close()
+  }
+})
+
+test('the same code and invitation survive entering and leaving a room', async ({ browser }) => {
+  const page = await user(browser, '')
+  const guest = await user(await guests(browser), 'Moon')
+  try {
+    await Promise.all([page, guest].map(openDial))
+    const number = page.locator('.your-number span:not(.icon)')
+    const mine = await number.innerText()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async ({ url }: { url: string }) => (document.body.dataset.shared = url),
+      })
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            document.body.dataset.copied = value
+          },
+        },
+      })
+    })
+    await button(page, 'Share link').click()
+    const url = await code(page)
+    await button(page, 'Close').click()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await button(page, 'Share link').click()
+    expect(await code(page)).toBe(url)
+    const dialog = page.getByRole('dialog', { name: 'Share link' })
+    await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeVisible()
+    expect(await page.evaluate(() => document.body.dataset.shared)).toBeUndefined()
+    for (const [width, height] of [
+      [320, 568],
+      [402, 632],
+      [844, 390],
+      [820, 1180],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const geometry = await dialog.evaluate((panel) => {
+        const find = (text: string) =>
+          Array.from(panel.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)!
+        const a = find('Share'),
+          b = find('Enter'),
+          link = panel.querySelector('[aria-label="Share code"]')!,
+          copy = panel.querySelector('[aria-label="Copy link"]')!
+        const rect = (el: Element) => el.getBoundingClientRect()
+        const centered = [a, b].every((el) => {
+          const r = rect(el),
+            t = rect(el.querySelector('span:not(.icon)')!)
+          return Math.abs(t.left + t.right - r.left - r.right) < 2
+        })
+        return {
+          centered,
+          pair:
+            a.offsetTop === b.offsetTop &&
+            a.offsetLeft + a.offsetWidth < b.offsetLeft &&
+            Math.abs(a.offsetWidth - b.offsetWidth) <= 1,
+          copy: rect(link).right <= rect(copy).left + 1 && rect(copy).top < rect(link).bottom,
+        }
+      })
+      expect(geometry, String(width)).toEqual({ centered: true, pair: true, copy: true })
+    }
+    await button(page, 'Share').click()
+    await expect(page.locator('body')).toHaveAttribute('data-shared', url)
+    const height = await dialog.evaluate((el) => (el as HTMLElement).offsetHeight)
+    await button(page, 'Copy link').click()
+    await expect(page.locator('body')).toHaveAttribute('data-copied', url)
+    const copiedHeight = await dialog.evaluate((el) => (el as HTMLElement).offsetHeight)
+    await page.evaluate(() => {
+      document.querySelector('dialog')!.addEventListener('animationstart', (e) => {
+        if ((e as AnimationEvent).animationName !== 'sheet-dismiss') return
+        const panel = document.querySelector('dialog')!
+        document.body.dataset.dismiss = [
+          panel.offsetHeight,
+          panel.querySelector('.primary')?.textContent?.trim(),
+          panel.querySelectorAll('.call-code').length,
+        ].join('-')
+      })
+    })
+    await button(page, 'Enter').click()
+    await expect(page.locator('dialog')).not.toBeVisible()
+    expect([copiedHeight, await page.locator('body').getAttribute('data-dismiss')]).toEqual([
+      height,
+      height + '-Enter-0',
+    ])
+    const bar = page.locator('.call-access')
+    await expect(bar).toContainText(mine)
+    await expect(page.locator('.tile.local .avatar svg')).toBeVisible()
+    for (const [width, height] of [
+      [320, 568],
+      [402, 632],
+      [568, 320],
+      [844, 390],
+      [820, 1180],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const fit = await bar.evaluate((el) => {
+        const b = el.getBoundingClientRect(),
+          board = document.querySelector('.board')!.getBoundingClientRect()
+        const end = document.querySelector('.controls .end')!.getBoundingClientRect()
+        return (
+          b.left >= 0 &&
+          b.right <= innerWidth &&
+          b.top >= 0 &&
+          b.bottom <= board.top + 1 &&
+          end.bottom <= innerHeight + 1 &&
+          el.scrollWidth <= el.clientWidth + 1
+        )
+      })
+      expect(fit, String(width)).toBe(true)
+    }
+    await bar.getByRole('button', { name: 'Copy your code' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-copied', mine)
+    await bar.getByRole('button', { name: 'Share link' }).click()
+    expect(await code(page)).toBe(url)
+    await button(page, 'Close').click()
+    await guest.getByLabel('Their six-digit code').fill(mine)
+    await button(guest, 'Dial').click()
+    await expect(guest.getByText('That code is offline or busy.')).toBeVisible()
+    await expect(button(page, 'Answer')).toHaveCount(0)
+    await button(page, 'End call').click()
+    await expect(number).toHaveText(mine)
+    await button(guest, 'Dial').click()
+    await expect(button(page, 'Answer')).toBeVisible()
+    await button(page, 'Decline').click()
+    await expect(guest.getByText('Call declined.')).toBeVisible()
+    expect(await page.evaluate(() => window.lines.length)).toBe(1)
+    await button(page, 'Share link').click()
+    expect(await code(page)).not.toBe(url)
+  } finally {
+    await page.close()
+    await guest.close()
+  }
+})
+
+test('reconnecting the line restores its code and busy state without replacing the room', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'River')
+  try {
+    await openDial(page)
+    const digits = page.locator('.your-number span:not(.icon)')
+    const original = await digits.innerText()
+    await button(page, 'Share link').click()
+    const url = await code(page)
+    await button(page, 'Enter').click()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await page.evaluate(() => window.lines[0].close())
+    await expect.poll(() => page.evaluate(() => window.lines.length)).toBe(2)
+    await expect(page.locator('.call-access')).toContainText(original)
+    await button(page, 'Share link').click()
+    expect(await code(page)).toBe(url)
+    await button(page, 'Done').click()
+    await button(page, 'End call').click()
+    await expect(digits).toHaveText(original)
   } finally {
     await page.close()
   }
@@ -234,7 +397,12 @@ test('number dialing supports decline, cancel, background return and slide to an
       ).toBe(true)
     }
     await button(b, 'End call').click()
-    await expect(b.locator('.your-number span:not(.icon)')).not.toHaveText(address)
+    await expect(b.locator('.your-number span:not(.icon)')).toHaveText(address)
+    await expect(a.locator('.your-number span:not(.icon)')).toHaveText(mine)
+    await b.getByLabel('Their six-digit code').fill(mine)
+    await button(b, 'Dial').click()
+    await expect(button(a, 'Answer')).toBeVisible()
+    await button(a, 'Decline').click()
   } finally {
     await a.close()
     await b.close()
@@ -303,7 +471,7 @@ test('six-digit codes dial across browsers and show editable names', async ({ br
     await expect(b.locator('.tile:not(.local) .tag')).toContainText('River')
     await button(b, 'End call').click()
     await expect(a.locator('.your-number i.ready')).toBeVisible()
-    await expect(mine).not.toHaveText(address)
+    await expect(mine).toHaveText(address)
   } finally {
     await a.close()
     await b.close()
