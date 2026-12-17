@@ -672,7 +672,16 @@ textarea[readonly] {
 .setup .primary {
   margin: 18px 0 12px;
 }
-.security > span,
+.ringer-slot {
+  display: grid;
+  min-width: 10em;
+  min-height: 44px;
+  place-items: center;
+}
+.ringer-slot > * {
+  grid-area: 1/1;
+}
+.ringer-slot > span,
 .capacity {
   display: inline-flex;
   align-items: center;

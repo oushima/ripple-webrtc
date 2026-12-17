@@ -5,9 +5,12 @@ test('60 fps is an optional ceiling with independent camera, group, effect and r
   const { cameraBudget, videoLimits, defaultQuality } = await import('../src/quality')
   const q = defaultQuality()
   expect(cameraBudget(1, q).fps).toBe(24)
+  expect(cameraBudget(1, q, 'blur')).toEqual({ width: 640, height: 360, fps: 24 })
   q.fps = 60
   expect([0, 1, 2, 4, 12].map((n) => cameraBudget(n, q).fps)).toEqual([60, 60, 20, 15, 10])
-  expect(cameraBudget(1, q, true).fps).toBe(24)
+  expect(cameraBudget(1, q, 'effect').fps).toBe(24)
+  expect([1, 2, 4, 12].map((n) => cameraBudget(n, q, 'blur').fps)).toEqual([60, 20, 15, 10])
+  expect(cameraBudget(1, { ...q, send: 180 }, 'blur').height).toBe(180)
   const limits = (level: number, receive = 0) => videoLimits(1, q, 0, level, {}, receive).maxFramerate
   expect([limits(0), limits(0, 30), limits(1), limits(2)]).toEqual([60, 30, 10, 6])
   q.fps = 15

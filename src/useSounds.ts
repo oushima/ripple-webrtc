@@ -18,7 +18,7 @@ function preferences() {
   }
   return defaults
 }
-type Purpose = 'incoming' | 'ringback' | 'preview' | 'cue'
+type Purpose = 'incoming' | 'ringback' | 'preview' | 'check' | 'cue'
 type Playback = { purpose: Purpose; source?: AudioBufferSourceNode; gain?: GainNode; weight: number }
 
 export function useSounds(line: Ref<string>, speaker: Ref<string>) {
@@ -29,6 +29,9 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     blocked = ref(false),
     quiet = ref(false),
     failure = ref('')
+  const armed = ref(false)
+  const checkFailed = ref(false)
+  const needsTap = computed(() => supported && settings.ring && settings.volume > 0 && !armed.value)
   const ringAction = computed(() => {
     if (!supported || line.value !== 'incoming' || !settings.ring || !settings.volume) return ''
     if (blocked.value) return 'Enable sound'
@@ -51,15 +54,17 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   let ctx: AudioContext | undefined, current: Playback | undefined
   let activation: Promise<void> | undefined
   let suspension: Promise<void> | undefined
-  function resume(audio: AudioContext): Promise<void> {
+  function resume(audio: AudioContext, gesture = false): Promise<void> {
     // KEEP: a pending idle suspend can finish after the next Play.
     // Wait for that transition before testing the context state (sounds.spec.ts).
     if (suspension)
       return suspension.then(() => {
-        if (ctx === audio && current) return resume(audio)
+        if (ctx === audio && (current || gesture)) return resume(audio, gesture)
       })
     if (audio.state === 'running') return Promise.resolve()
-    if (!activation) {
+    // KEEP: Safari may leave a disallowed resume pending. A real tap must
+    // issue its own request while activation is still valid (sounds.spec.ts).
+    if (!activation || gesture) {
       const result = audio.resume().finally(() => {
         if (activation === result) activation = undefined
       })
@@ -227,10 +232,12 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     speaker,
     () => {
       if (!ctx) return
-      const ringing = current?.purpose === 'incoming' || current?.purpose === 'ringback'
+      // KEEP: a failed sink clears current. Retry by call state when
+      // the listener picks a working output (sounds.spec.ts).
+      const ringing = line.value === 'incoming' || line.value === 'ringing'
       stop()
       route()
-      if (ringing) ring()
+      if (ringing && !quiet.value) ring()
     },
     { flush: 'sync' },
   )
@@ -239,6 +246,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     try {
       if (!ctx || ctx.state === 'closed') {
         ctx = new AudioContext()
+        ctx.onstatechange = stateChanged
         if (speaker.value) route()
       }
       return ctx
@@ -248,19 +256,40 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   }
   // Safari can require activation in the input handler, before permission
   // checks or signaling return. Do not initialize a device on page load.
-  // KEEP: an explicit tap must work even when userActivation is missing.
-  // Skipping incoming gestures stranded Enable sound (sounds.spec.ts).
+  function stateChanged() {
+    if (!ctx || stopped) return
+    if (ctx.state === 'running') {
+      armed.value = true
+      // Safari can recover from an interruption without changing tabs.
+      if (!document.hidden && !current && blocked.value && !quiet.value) ring()
+      return
+    }
+    // Intentional idle suspension preserves the permission granted by a tap.
+    if (ctx.state === 'suspended' && !current) return
+    armed.value = false
+    if (current?.source && (current.purpose === 'incoming' || current.purpose === 'ringback')) {
+      stop()
+      blocked.value = true
+    }
+  }
   function prime(event: Event) {
-    if (!event.isTrusted || ctx || !settings.volume || (!settings.ring && !settings.effects)) return
+    if (!event.isTrusted || armed.value || !settings.volume || (!settings.ring && !settings.effects))
+      return
+    // Keep the tap target mounted until its own click handler runs.
+    if (
+      line.value === 'incoming' ||
+      (event.target instanceof Element && event.target.closest('[data-check-ring]'))
+    )
+      return
     const audio = unlock()
     if (!audio) return
-    if (audio.state === 'running') park()
-    else
-      void resume(audio)
-        .then(() => {
-          if (ctx === audio && !current) park()
-        })
-        .catch(() => {})
+    void resume(audio, true)
+      .then(() => {
+        if (ctx !== audio) return
+        armed.value = audio.state === 'running'
+        if (!current) park()
+      })
+      .catch(() => {})
   }
   function stop() {
     const old = current
@@ -269,6 +298,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     previewing.value = ''
     blocked.value = false
     failure.value = ''
+    checkFailed.value = false
     if (old?.source && old.gain) {
       const t = old.source.context.currentTime
       old.gain.gain.cancelScheduledValues(t)
@@ -278,36 +308,39 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     park()
   }
   const level = (item: Playback) => (settings.volume / 100) * item.weight
-  async function play(tone: Sound, purpose: Purpose, weight = 1) {
+  async function play(tone: Sound, purpose: Purpose, weight = 1, gesture = false) {
     stop()
     if (stopped || !supported || !settings.volume) return
-    if (purpose === 'incoming' && !ctx && !navigator.userActivation?.hasBeenActive) {
-      blocked.value = true
-      return
-    }
+    // KEEP: no activation history does not prove autoplay is blocked.
+    // Try the real output and keep Answer available while it starts.
     const audio = unlock()
     if (!audio) {
       blocked.value = true
+      armed.value = false
+      if (purpose === 'check') checkFailed.value = true
       if (purpose === 'preview') failure.value = 'Audio is unavailable in this browser.'
       return
     }
     window.clearTimeout(idle)
+    if (purpose === 'incoming' && !armed.value && audio.state !== 'running') blocked.value = true
     const item: Playback = { purpose, weight }
     current = item
     if (purpose === 'preview' && typeof tone !== 'string') previewing.value = tone.name
     let timeout = 0
     try {
       const [data, outputReady] = await Promise.race([
-        Promise.all([buffer(tone, item), routed, resume(audio)]),
+        Promise.all([buffer(tone, item), routed, resume(audio, gesture)]),
         new Promise<never>((_, reject) => {
           timeout = window.setTimeout(reject, purpose === 'preview' ? 9500 : 1800)
         }),
       ])
       if (current !== item) return
       if (!outputReady) {
+        if (purpose === 'check') checkFailed.value = true
         if (purpose === 'preview')
           failure.value = 'This output cannot play sounds. Choose System default in Audio devices.'
         blocked.value = true
+        armed.value = false
         current = undefined
         previewing.value = ''
         park()
@@ -331,12 +364,21 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
         park()
       }
       source.start()
+      armed.value = true
+      blocked.value = false
+      if (purpose === 'check') {
+        const end = audio.currentTime + 2
+        gain.gain.setTargetAtTime(0, end - 0.16, 0.03)
+        source.stop(end)
+      }
     } catch {
       if (current !== item) return
       activation = undefined
+      armed.value = false
       current = undefined
       previewing.value = ''
       blocked.value = true
+      if (purpose === 'check') checkFailed.value = true
       if (purpose === 'preview') failure.value = 'Playback paused. Tap a ringtone to retry.'
       park()
     } finally {
@@ -360,12 +402,17 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
       return
     }
     if (blocked.value && speaker.value) route()
-    void play(tone, 'preview')
+    void play(tone, 'preview', 1, true)
   }
   function choose(name: string) {
     if (!tones.some((t) => t.name === name)) return
     settings.tone = name
     if (previewing.value !== name) preview(name)
+  }
+  function checkRing() {
+    if (line.value !== 'ready' || !settings.ring || !settings.volume) return
+    if (blocked.value && speaker.value) route()
+    void play(selected.value, 'check', 1, true)
   }
   function toggleRing() {
     if (!ringAction.value) return
@@ -373,7 +420,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     if (quiet.value) stop()
     else {
       if (blocked.value && speaker.value) route()
-      void play(selected.value, 'incoming')
+      void play(selected.value, 'incoming', 1, true)
     }
   }
   function cue(sound: Exclude<Cue, 'ringback'>) {
@@ -432,7 +479,13 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
   watch(
     () => settings.ring,
     (enabled) => {
-      if (!enabled && (current?.purpose === 'incoming' || current?.purpose === 'preview')) stop()
+      if (
+        !enabled &&
+        (current?.purpose === 'incoming' ||
+          current?.purpose === 'preview' ||
+          current?.purpose === 'check')
+      )
+        stop()
     },
   )
   function dispose() {
@@ -445,23 +498,31 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     refreshMusic.clear()
     cues.clear()
     routed = Promise.resolve(true)
-    if (ctx) void ctx.close().catch(() => {})
+    armed.value = false
+    if (ctx) {
+      ctx.onstatechange = null
+      void ctx.close().catch(() => {})
+    }
     ctx = undefined
   }
   function show() {
     stopped = false
+    visibility()
   }
   function visibility() {
     if (document.hidden) {
-      if (current?.purpose === 'cue' || current?.purpose === 'preview') stop()
-    } else if (
-      current &&
-      (current.purpose === 'incoming' || current.purpose === 'ringback') &&
-      ctx?.state !== 'running'
-    )
-      ring()
+      if (current?.purpose === 'cue' || current?.purpose === 'preview' || current?.purpose === 'check')
+        stop()
+      return
+    }
+    // KEEP: a rejected or interrupted start clears current. Recover by
+    // call state, exactly once, never after Silence or Decline (sounds.spec.ts).
+    if (stopped || quiet.value || !settings.volume) return
+    if (current && (!current.source || ctx?.state === 'running')) return
+    if (blocked.value || current) ring()
   }
   onMounted(() => {
+    window.addEventListener('touchend', prime, true)
     window.addEventListener('pointerup', prime, true)
     window.addEventListener('click', prime, true)
     window.addEventListener('keydown', prime, true)
@@ -470,6 +531,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     document.addEventListener('visibilitychange', visibility)
   })
   onUnmounted(() => {
+    window.removeEventListener('touchend', prime, true)
     window.removeEventListener('pointerup', prime, true)
     window.removeEventListener('click', prime, true)
     window.removeEventListener('keydown', prime, true)
@@ -487,6 +549,9 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>) {
     stopPreview,
     ringAction,
     toggleRing,
+    needsTap,
+    checkFailed,
+    checkRing,
     cue,
     failure,
   }

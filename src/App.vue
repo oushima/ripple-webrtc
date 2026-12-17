@@ -166,11 +166,17 @@ async function playViewer() {
 }
 watch(
   [viewer, preview],
-  ([el, stream]) => {
+  ([el, stream], _, cleanup) => {
     if (!el) return
     el.muted = true
     el.srcObject = stream ?? null
     void playViewer()
+    // KEEP: three dismissed previews stayed attached after hangup in
+    // the media benchmark. Release each one on close (blur.spec.ts).
+    cleanup(() => {
+      el.pause()
+      el.srcObject = null
+    })
   },
   { flush: 'post' },
 )
@@ -1171,8 +1177,14 @@ onUnmounted(() => {
               </div>
             </form>
             <Transition name="pop"
-              ><p class="dial-feedback" role="status" v-if="dialMessage">
-                {{ dialMessage }}
+              ><p
+                class="dial-feedback"
+                role="status"
+                v-if="dialMessage || (sound.checkFailed.value && sound.needsTap.value)"
+              >
+                {{
+                  dialMessage || 'Sound unavailable. Check your speaker and tap Enable ringtone again.'
+                }}
               </p></Transition
             >
           </template>
@@ -1217,8 +1229,22 @@ onUnmounted(() => {
             <Icon :icon="Mic" /><span :key="access('audio')">Mic · {{ access('audio') }}</span>
           </button>
           <div class="security">
-            <span><Icon :icon="LockKeyhole" />Encrypted media</span
-            ><button type="button" class="capacity" @click="show('Call size')">
+            <div class="ringer-slot">
+              <Transition name="pop">
+                <button
+                  v-if="settings.signal && !incoming && sound.needsTap.value"
+                  type="button"
+                  data-check-ring
+                  class="capacity"
+                  :disabled="line !== 'ready'"
+                  @click="sound.checkRing"
+                >
+                  <Icon :icon="Volume2" />Enable ringtone
+                </button>
+                <span v-else><Icon :icon="LockKeyhole" />Encrypted media</span>
+              </Transition>
+            </div>
+            <button type="button" class="capacity" @click="show('Call size')">
               <Icon :icon="UsersRound" />Call size
             </button>
           </div>
@@ -1628,7 +1654,7 @@ onUnmounted(() => {
           <template v-else-if="pane === 'Call quality'">
             <QualityPanel
               :preferences="preferences"
-              :effects="devices.effects.value"
+              :mode="devices.mode.value"
               :camera-rate="devices.cameraRate.value"
               :count="people.length"
               :active="active"
@@ -1821,12 +1847,7 @@ onUnmounted(() => {
               </button>
               <Transition name="pop"
                 ><label v-if="effect === 'Blur'"
-                  >Blur strength<input
-                    v-model.number="blur"
-                    type="range"
-                    min="4"
-                    max="28"
-                    @input="devices.applyEffect('Blur')" /></label
+                  >Blur strength<input v-model.number="blur" type="range" min="4" max="28" /></label
               ></Transition>
               <div class="filter-head">
                 <h3>Appearance</h3>

@@ -27,6 +27,7 @@
     "test:signal": "cd signal && go test -race ./... && go vet ./...",
     "test:metrics": "node --test scripts/metrics.test.mjs",
     "measure": "node scripts/measure.mjs",
+    "measure:blur": "node scripts/measure-blur.mjs",
     "soak": "node scripts/measure.mjs --soak",
     "measure:relay": "node scripts/measure.mjs --relay",
     "check": "npm run lint && npm run build && npm run test:metrics && npm run test:release && npm test && npm run validate && npm run test:signal"

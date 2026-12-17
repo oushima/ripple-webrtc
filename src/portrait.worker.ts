@@ -1,4 +1,5 @@
 import { fillGrain, painter } from './aura'
+import { foregroundNode, putRGB, putAlpha } from './foreground'
 import { setBackend, tensor4d, type Tensor } from '@tensorflow/tfjs-core'
 import { setWasmPaths } from '@tensorflow/tfjs-backend-wasm'
 import { loadGraphModel, type GraphModel } from '@tensorflow/tfjs-converter'
@@ -47,7 +48,6 @@ function deliver(revision: number) {
 }
 const rgb = new Float32Array(256 * 144 * 3)
 let background: ImageBitmap | undefined
-let blur = 12
 const auraCanvas = new OffscreenCanvas(100, 72)
 let aura = false,
   still = false,
@@ -60,9 +60,35 @@ const small = new OffscreenCanvas(256, 144)
 const down = small.getContext('2d', { willReadFrequently: true })!
 const mask = new OffscreenCanvas(256, 144)
 const alpha = mask.getContext('2d')!
-const pixels = alpha.createImageData(256, 144)
-const soft = new OffscreenCanvas(48, 27)
-const low = soft.getContext('2d')!
+let pixels = alpha.createImageData(256, 144)
+// Power-of-two reductions keep the sampling grid stationary as the slider
+// moves. All levels together contain about a third of the original pixels.
+const levels: OffscreenCanvasRenderingContext2D[] = []
+function soften(source: OffscreenCanvas, radius: number) {
+  const strength = Math.max(4, Math.min(28, radius)) * 1.3
+  const depth = Math.floor(Math.log2(strength))
+  const scale = strength / 2 ** depth
+  let prev = source
+  for (let i = 0; i <= depth; i++) {
+    const w = Math.ceil(prev.width / 2),
+      h = Math.ceil(prev.height / 2)
+    const level = (levels[i] ??= new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!)
+    if (level.canvas.width !== w || level.canvas.height !== h) {
+      level.canvas.width = w
+      level.canvas.height = h
+    }
+    level.drawImage(prev, 0, 0, w, h)
+    prev = level.canvas
+  }
+  const fine = levels[depth - 1]
+  // Blend in variance space. Doubling a filter width quadruples its variance.
+  fine.globalAlpha = (scale * scale - 1) / 3
+  fine.drawImage(prev, 0, 0, fine.canvas.width, fine.canvas.height)
+  fine.globalAlpha = 1
+  const up = levels[depth - 2]
+  up.drawImage(fine.canvas, 0, 0, up.canvas.width, up.canvas.height)
+  return up.canvas
+}
 let grain: CanvasPattern | null = null
 function grainPattern() {
   const texture = new OffscreenCanvas(128, 128)
@@ -82,7 +108,7 @@ function cover(image: ImageBitmap | VideoFrame) {
   // canvas edges keeps both red sensor margins out of the 4:3 blur test.
   ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h)
 }
-async function render(image: ImageBitmap | VideoFrame, revision: number) {
+async function render(image: ImageBitmap | VideoFrame, revision: number, blur: number) {
   const inputWidth = 'displayWidth' in image ? image.displayWidth : image.width
   const inputHeight = 'displayHeight' in image ? image.displayHeight : image.height
   const portrait = inputHeight > inputWidth
@@ -112,34 +138,20 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
   }
   // KEEP: blur and mask must use the same crop. The 4:3 sensor test
   // exposed red pixels outside the blue 16:9 region in the old output.
-  if (!background && !aura) {
-    const sw = Math.round(w / Math.max(3, blur)),
-      sh = Math.round(h / Math.max(3, blur))
-    if (soft.width !== sw || soft.height !== sh) {
-      soft.width = sw
-      soft.height = sh
-    }
-    low.drawImage(canvas, 0, 0, sw, sh)
+  const soft = !background && !aura ? soften(canvas, blur) : undefined
+  const sampleWidth = Math.min(256, Math.round((144 * w) / h))
+  if (mask.width !== sampleWidth) {
+    mask.width = sampleWidth
+    pixels = alpha.createImageData(sampleWidth, 144)
+    rgb.fill(0)
   }
-  const sampleWidth = Math.min(256, Math.round((144 * w) / h)),
-    left = (256 - sampleWidth) >> 1
-  if (left) {
-    down.fillStyle = 'black'
-    down.fillRect(0, 0, 256, 144)
-  }
-  down.drawImage(canvas, left, 0, sampleWidth, 144)
-  const rgba = down.getImageData(0, 0, 256, 144).data
-  for (let i = 0, k = 0; i < rgba.length; i += 4) {
-    rgb[k++] = rgba[i] / 255
-    rgb[k++] = rgba[i + 1] / 255
-    rgb[k++] = rgba[i + 2] / 255
-  }
+  down.drawImage(canvas, 0, 0, sampleWidth, 144)
+  putRGB(rgb, down.getImageData(0, 0, sampleWidth, 144).data, sampleWidth)
   const input = tensor4d(rgb, [1, 144, 256, 3])
   try {
-    const output = model.execute(input) as Tensor
+    const output = model.execute(input, foregroundNode) as Tensor
     try {
-      const confidence = await output.data()
-      for (let i = 0; i < 256 * 144; i++) pixels.data[4 * i + 3] = (confidence[2 * i + 1] - 0.24) * 490
+      putAlpha(pixels.data, output.dataSync(), sampleWidth)
       alpha.putImageData(pixels, 0, 0)
     } finally {
       output.dispose()
@@ -149,7 +161,7 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
   }
   enhance(w, h)
   ctx.globalCompositeOperation = 'destination-in'
-  ctx.drawImage(mask, left, 0, sampleWidth, 144, 0, 0, w, h)
+  ctx.drawImage(mask, 0, 0, w, h)
   ctx.globalCompositeOperation = 'destination-over'
   if (background) {
     cover(background)
@@ -166,11 +178,9 @@ async function render(image: ImageBitmap | VideoFrame, revision: number) {
     if (!still || !frozen) paintAura(still ? 0 : performance.timeOrigin + performance.now())
     frozen = still
     ctx.drawImage(auraCanvas, 0, 0, w, h)
-  } else {
-    const scale = Math.max(3, blur)
-    if ('filter' in ctx) ctx.filter = 'blur(' + Math.round(scale * 0.55) + 'px)'
-    ctx.drawImage(soft, -scale * 2, -scale * 2, w + scale * 4, h + scale * 4)
-    if ('filter' in ctx) ctx.filter = 'none'
+  } else if (soft) {
+    // KEEP: preserve the crop across all blur strengths. Enlarging the
+    // background shifted a quarter-width edge 19px (blur.spec.ts).
     ctx.drawImage(soft, 0, 0, w, h)
   }
   deliver(revision)
@@ -197,14 +207,13 @@ self.onmessage = async ({ data }) => {
       }
     } else if (data.frame) {
       try {
-        await render(data.frame, data.revision)
+        await render(data.frame, data.revision, data.blur)
       } finally {
         data.frame.close()
       }
     } else {
       background?.close()
       background = data.background
-      blur = data.blur
       original = data.original
       aura = data.aura
       still = data.still

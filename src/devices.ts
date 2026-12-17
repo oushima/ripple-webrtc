@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, onMounted, onUnmounted, nextTick } from 'vue'
-import { cameraBudget, defaultQuality } from './quality'
+import { cameraBudget, defaultQuality, type CameraMode } from './quality'
 import { processVideo, type Effect } from './effects'
 import type { DeviceState, MediaKind } from './call'
 
@@ -39,9 +39,23 @@ export function useDevices(
   let outgoing: MediaStreamTrack | undefined
   let adjusting: MediaStreamTrack | undefined
   const raw: Partial<Record<MediaKind, MediaStreamTrack>> = {}
-  const effects = computed(() => effect.value !== 'Original' || touched())
+  const mode = computed<CameraMode>(() =>
+    effect.value === 'Blur' ? 'blur' : effect.value !== 'Original' || touched() ? 'effect' : 'raw',
+  )
   let groupSize = 0
-  let budget = cameraBudget(0, quality)
+  function captureBudget(peers: number) {
+    const target = cameraBudget(peers, quality, mode.value)
+    // KEEP: native-only sensors may need a higher ceiling than the ideal.
+    // Track that ceiling too. A 1080p to 360p switch kept a stale 1920
+    // maximum throughout a blurred call (blur.spec.ts).
+    const ceiling = mode.value === 'blur' ? cameraBudget(peers, quality) : target
+    return {
+      ...target,
+      maxWidth: Math.max(ceiling.width, 640),
+      maxHeight: Math.max(ceiling.height, 360),
+    }
+  }
+  let budget = captureBudget(0)
   const cameraRate = ref(0)
   function readRate(t?: MediaStreamTrack) {
     cameraRate.value = t?.getSettings().frameRate ?? 0
@@ -64,15 +78,16 @@ export function useDevices(
   function constraints() {
     return {
       facingMode: { ideal: facing.value },
-      width: { ideal: budget.width, max: Math.max(budget.width, 640) },
-      height: { ideal: budget.height, max: Math.max(budget.height, 360) },
+      width: { ideal: budget.width, max: budget.maxWidth },
+      height: { ideal: budget.height, max: budget.maxHeight },
       frameRate: { ideal: budget.fps, max: budget.fps },
     }
   }
   function resizeCall(peers: number) {
     groupSize = peers
-    const next = cameraBudget(peers, quality, effects.value)
-    if (budget.width === next.width && budget.fps === next.fps) return
+    const next = captureBudget(peers)
+    if (budget.width === next.width && budget.fps === next.fps && budget.maxWidth === next.maxWidth)
+      return
     budget = next
     const target = constraints()
     for (const media of [raw.video, outgoing]) {
@@ -189,7 +204,7 @@ export function useDevices(
     if (file) photo = file
     effect.value = next
     resizeCall(groupSize)
-    if (!effects.value) {
+    if (mode.value === 'raw') {
       clearFilter()
       if (!outgoing) outgoing = raw.video?.clone()
       publish('video')
@@ -213,6 +228,11 @@ export function useDevices(
       try {
         pipeline = processVideo(
           source,
+          // KEEP: sample the latest slider value only when a frame is sent.
+          // Reconfiguring on every drag discarded all but one of the frames
+          // in a 1.4 s test (blur.spec.ts). Effect changes still use revisions.
+          () => blur.value,
+          () => budget.fps,
           (t) => {
             filtered = t
             processing.value = false
@@ -227,7 +247,7 @@ export function useDevices(
     }
     pipeline.adjust({ ...touch })
     if (next === 'Aura') pipeline.setShade(shade)
-    void pipeline.set(next, blur.value, photo)
+    void pipeline.set(next, photo)
   }
   async function toggle(
     kind: MediaKind,
@@ -424,6 +444,7 @@ export function useDevices(
     for (const kind of kinds) stop(kind)
     effect.value = 'Original'
     touch.Polish = touch.Lighting = touch.Warmth = 0
+    resizeCall(0)
     micId.value = speakerId.value = ''
     facing.value = 'user'
     direction = nextCamera = undefined
@@ -476,7 +497,7 @@ export function useDevices(
     retuneAudio,
     canFlip,
     preview,
-    effects,
+    mode,
     cameraRate,
     processing,
     touch,

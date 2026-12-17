@@ -1,11 +1,18 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect, shallowRef } from 'vue'
-import { frameRates, cameraBudget, defaultQuality, resolutions, type Quality } from './quality'
+import {
+  frameRates,
+  cameraBudget,
+  defaultQuality,
+  resolutions,
+  type Quality,
+  type CameraMode,
+} from './quality'
 import { sampleConnection, type Reading } from './statistics'
 import type { Person } from './call'
 const props = defineProps<{
   preferences: Quality
-  effects: boolean
+  mode: CameraMode
   cameraRate: number
   count: number
   active: boolean
@@ -39,11 +46,10 @@ const switches = [
 ] as const
 const supported = navigator.mediaDevices?.getSupportedConstraints?.()
 const available = switches.filter((item) => supported?.[item.key])
-const target = computed(() => cameraBudget(props.count, props.preferences, props.effects))
+const target = computed(() => cameraBudget(props.count, props.preferences, props.mode))
 const limit = computed(() => {
   const group = cameraBudget(props.count, props.preferences)
-  if (props.effects && group.fps > target.value.fps)
-    return 'Effects limit video to ' + target.value.fps + ' fps.'
+  if (group.fps > target.value.fps) return 'Effects limit video to ' + target.value.fps + ' fps.'
   if (props.preferences.fps > group.fps)
     return 'Sending to ' + props.count + ' people limits video to ' + group.fps + ' fps.'
   if (props.cameraRate && props.cameraRate + 0.5 < target.value.fps)

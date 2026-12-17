@@ -40,7 +40,8 @@ const { settings, previewing, failure } = props.sound
     <span>{{ settings.volume }}%</span>
   </label>
   <p class="sound-info">
-    Effects play for calls, chat and copying. This volume only changes ringtones and effects.
+    This volume controls ringtones and effects. If a preview is silent, check media volume, Silent Mode
+    and the selected speaker.
   </p>
   <div class="sound-heading">
     <h3>Ringtone</h3>

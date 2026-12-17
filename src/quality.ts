@@ -1,4 +1,4 @@
-export const effectFps = 24
+export type CameraMode = 'raw' | 'blur' | 'effect'
 export const frameRates = [0, 5, 10, 15, 24, 30, 60]
 export const resolutions = [0, 180, 360, 540, 720, 1080]
 export function defaultQuality() {
@@ -20,13 +20,13 @@ const defaults = defaultQuality()
 // KEEP: constrain the shared source before duplicating frames. The 16-way
 // synthetic mesh saturated this Mac scaling full-size video in each sender.
 // See the group capture budget test and the team call browser test.
-export function cameraBudget(peers: number, preferences: Quality = defaults, effects = false) {
+export function cameraBudget(peers: number, preferences: Quality = defaults, mode: CameraMode = 'raw') {
   const size = peers >= 12 ? 180 : peers >= 8 ? 270 : peers >= 4 ? 360 : peers >= 2 ? 720 : 1080
-  const height = Math.min(size, preferences.send || 540)
+  const height = Math.min(size, preferences.send || 540, mode === 'blur' ? 360 : Infinity)
   const fps = Math.min(
     peers >= 12 ? 10 : peers >= 4 ? 15 : peers >= 2 ? 20 : 60,
     preferences.fps || 24,
-    effects ? effectFps : Infinity,
+    mode === 'effect' ? 24 : Infinity,
   )
   return { width: Math.round((height * 16) / 9), height, fps }
 }

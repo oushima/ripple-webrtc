@@ -1,4 +1,3 @@
-import { effectFps } from './quality'
 export type Effect = 'Original' | 'Blur' | 'Aura' | 'Photo'
 export const supported =
   typeof OffscreenCanvas !== 'undefined' &&
@@ -6,6 +5,8 @@ export const supported =
   'captureStream' in HTMLCanvasElement.prototype
 export function processVideo(
   source: MediaStreamTrack,
+  strength: () => number,
+  fps: () => number,
   ready: (track: MediaStreamTrack) => void,
   failed: (message: string) => void,
 ) {
@@ -28,40 +29,78 @@ export function processVideo(
     playing = false,
     queued = false
   const watchdog = window.setTimeout(() => failed('Background loading timed out.'), 25000)
+  // Bound latency to one job. Pace the camera against an absolute deadline
+  // and leave time for encoding when measured worker time goes up.
+  let due = 0,
+    work = 0
+  let lastTime = -1
   function next() {
-    if (stopped || !playing || configured !== revision || queued) return
-    queued = true
-    // KEEP: one frame in flight, scheduled only after the previous composite.
-    // The effects browser test checks lazy loading and release after camera off.
-    const frame = async () => {
-      try {
-        started = performance.now()
-        const bitmap =
-          typeof VideoFrame === 'function'
-            ? new VideoFrame(input, { timestamp: Math.round(started * 1000) })
-            : await createImageBitmap(input)
-        if (stopped || configured !== revision) {
-          bitmap.close()
-          queued = false
-          return
-        }
-        worker.postMessage({ frame: bitmap, revision }, [bitmap])
-      } catch {
-        if (!stopped) failed('Camera frames are unavailable.')
-      }
+    if (stopped || !playing || configured !== revision || request || timer) return
+    if (document.hidden || !input.requestVideoFrameCallback) {
+      if (queued) return
+      const delay = document.hidden ? 250 : Math.max(0, due - performance.now())
+      timer = window.setTimeout(frame, delay)
+    } else request = input.requestVideoFrameCallback(frame)
+  }
+  function unschedule() {
+    if (request) input.cancelVideoFrameCallback(request)
+    clearTimeout(timer)
+    timer = request = 0
+    due = 0
+  }
+  function visibility() {
+    unschedule()
+    next()
+  }
+  document.addEventListener('visibilitychange', visibility)
+  async function frame() {
+    timer = request = 0
+    if (stopped || configured !== revision) return
+    if (queued) {
+      next()
+      return
     }
-    // KEEP: in a four-second synthetic run, scheduling from compute time
-    // raised image replacement throughput from 40 to 81 frames. Leave at
-    // least the previous compute time idle on slower devices.
-    const elapsed = started ? performance.now() - started : 0
-    const rest = Math.max(0, Math.min(elapsed, 180), 34 - elapsed)
-    timer = window.setTimeout(
-      () => {
-        if ('requestVideoFrameCallback' in input) request = input.requestVideoFrameCallback(frame)
-        else void frame()
-      },
-      document.hidden ? 250 : rest,
-    )
+    const now = performance.now()
+    const interval = 1000 / fps()
+    // KEEP: an interrupted camera submitted three stale frames in 820 ms
+    // while hidden (blur.spec.ts). Timer fallbacks need a fresh frame too.
+    if (
+      source.muted ||
+      input.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+      ((document.hidden || !input.requestVideoFrameCallback) && input.currentTime === lastTime)
+    ) {
+      due = now + interval
+      next()
+      return
+    }
+    const period = Math.max(interval, work * 1.6)
+    if (!document.hidden && now + interval / 3 < due) {
+      next()
+      return
+    }
+    due = Math.max(now - period / 2, Math.min(now + period / 2, due || now)) + period
+    lastTime = input.currentTime
+    started = now
+    queued = true
+    // KEEP: subscribe before dispatch. Waiting for the reply cut 60 fps to
+    // 30 on Chromium (measure:blur --peer). Skip ticks while busy.
+    next()
+    const id = revision
+    try {
+      const bitmap =
+        typeof VideoFrame === 'function'
+          ? new VideoFrame(input, { timestamp: Math.round(started * 1000) })
+          : await createImageBitmap(input)
+      if (stopped || id !== revision) {
+        bitmap.close()
+        queued = false
+        next()
+        return
+      }
+      worker.postMessage({ frame: bitmap, revision: id, blur: strength() }, [bitmap])
+    } catch {
+      if (!stopped) failed('Camera frames are unavailable.')
+    }
   }
   worker.onmessage = ({ data }) => {
     if (stopped) {
@@ -85,6 +124,11 @@ export function processVideo(
       return
     }
     queued = false
+    const cost = performance.now() - started
+    if (stream) {
+      const sample = Math.min(cost, 180)
+      work = work === 0 ? sample : work * 0.8 + sample * 0.2
+    }
     const frame: ImageBitmap = data.frame
     if (data.revision !== revision) {
       frame.close()
@@ -107,7 +151,9 @@ export function processVideo(
         return
       }
       if (!stream) {
-        stream = canvas.captureStream(effectFps)
+        // KEEP: only pace the input. A second 24 Hz clock dropped finished
+        // frames in Firefox (15 vs 24 fps in measure:blur).
+        stream = canvas.captureStream()
         const output = stream.getVideoTracks()[0]
         if (!output || output.readyState !== 'live') throw Error('No output track')
         output.onended = () => {
@@ -137,7 +183,7 @@ export function processVideo(
     setShade(shade: number) {
       worker.postMessage({ shade })
     },
-    async set(effect: Effect, blur: number, file?: File) {
+    async set(effect: Effect, file?: File) {
       const id = ++revision
       try {
         let background: ImageBitmap | undefined
@@ -149,7 +195,6 @@ export function processVideo(
         worker.postMessage(
           {
             background,
-            blur,
             aura: effect === 'Aura',
             original: effect === 'Original',
             still: motion.matches,
@@ -166,8 +211,8 @@ export function processVideo(
       stopped = true
       motion.removeEventListener('change', syncMotion)
       clearTimeout(watchdog)
-      clearTimeout(timer)
-      if (request) input.cancelVideoFrameCallback(request)
+      unschedule()
+      document.removeEventListener('visibilitychange', visibility)
       input.pause()
       input.srcObject = null
       worker.terminate()

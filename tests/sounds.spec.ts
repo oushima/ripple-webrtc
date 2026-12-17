@@ -250,6 +250,218 @@ test('muting ringing and setting zero volume keep self calls quiet without chang
   await button(p, 'Decline').click()
   expect(await p.evaluate(() => window.audioEvents.length)).toBe(0)
 })
+// Switch the standalone build to the same listening mode as Pages without
+// a trusted gesture in the receiving tab. Use the engine under test here.
+async function untouched(p: Page) {
+  await start(p)
+  for (const control of [
+    button(p, 'Settings'),
+    p.getByRole('switch', { name: 'Self-hosted signaling' }),
+    button(p, 'Done'),
+  ]) {
+    await control.evaluate((el) => (el as HTMLElement).click())
+  }
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  const digits = p.locator('.your-number span:not(.icon)')
+  await expect(digits).toHaveText(/^\d{6}$/)
+  return digits.innerText()
+}
+
+test('a fresh receiver can ring when playback is allowed without activation history', async ({
+  page: p,
+  browser,
+}) => {
+  const caller = await (await guests(browser)).newPage({ baseURL: 'http://127.0.0.1:4297' })
+  try {
+    await p.addInitScript(() =>
+      Object.defineProperty(navigator, 'userActivation', { configurable: true, value: undefined }),
+    )
+    const target = await untouched(p)
+    await start(caller)
+    await listen(caller)
+    await dial(caller, target)
+    await expect(button(p, 'Answer')).toBeVisible()
+    await loops(p, 1)
+    await button(p, 'Decline').click()
+    await loops(p, 0)
+  } finally {
+    await caller.close()
+  }
+})
+
+test('a new tap recovers a pending resume and a dismissed ring never restarts', async ({
+  page: p,
+  browser,
+}) => {
+  const caller = await (await guests(browser)).newPage({ baseURL: 'http://127.0.0.1:4297' })
+  try {
+    await p.addInitScript(() => {
+      let locked = true
+      const Base = window.AudioContext
+      window.AudioContext = class extends Base {
+        get state() {
+          return locked ? 'suspended' : super.state
+        }
+        resume() {
+          if (locked) return new Promise<void>(() => {})
+          return super.resume()
+        }
+      }
+      addEventListener('permit', () => (locked = false))
+    })
+    const code = await untouched(p)
+    await start(caller)
+    await listen(caller)
+    await dial(caller, code)
+    await expect(button(p, 'Enable sound')).toBeVisible()
+    await p.evaluate(() => dispatchEvent(new Event('permit')))
+    await button(p, 'Enable sound').click()
+    await loops(p, 1)
+    await button(p, 'Silence').click()
+    await loops(p, 0)
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(button(p, 'Play ringtone')).toBeVisible()
+    await button(p, 'Decline').click()
+    expect(await p.evaluate(() => window.audioEvents.filter((e) => e.loop).length)).toBe(1)
+  } finally {
+    await caller.close()
+  }
+})
+
+test('a rejected ringtone resumes on return without another call or two loops', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    let interrupted = false
+    const Base = window.AudioContext
+    window.AudioContext = class extends Base {
+      get state() {
+        return interrupted ? ('interrupted' as AudioContextState) : super.state
+      }
+      resume() {
+        return interrupted ? Promise.reject(Error('Interrupted')) : super.resume()
+      }
+    }
+    addEventListener('interrupt', () => (interrupted = true))
+    addEventListener('return', () => (interrupted = false))
+  })
+  await start(p)
+  const code = await listen(p)
+  await p.evaluate(() => dispatchEvent(new Event('interrupt')))
+  await dial(p, code)
+  await expect(button(p, 'Enable sound')).toBeVisible()
+  await p.evaluate(() => {
+    dispatchEvent(new Event('return'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new PageTransitionEvent('pageshow'))
+  })
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+  await loops(p, 0)
+  expect(await p.evaluate(() => window.audioEvents.filter((e) => e.loop).length)).toBe(1)
+})
+
+test('enable ringtone on the dialer checks sound before the first call without starting devices', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 568 })
+  await untouched(p)
+  await expect(button(p, 'Enable ringtone')).toBeVisible()
+  await button(p, 'Enable ringtone').click()
+  await expect(button(p, 'Enable ringtone')).not.toBeVisible()
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents.filter((e) => !e.loop && e.peak > 0).length))
+    .toBe(1)
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped)), { timeout: 4000 })
+    .toBe(true)
+  expect(
+    await p.evaluate(() => [
+      window.sources.length,
+      window.pcs.length,
+      document.documentElement.scrollWidth,
+    ]),
+  ).toEqual([0, 0, 320])
+})
+
+test('an interrupted iPhone audio session can recover while the page stays visible', async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    let interrupted = false
+    const Base = window.AudioContext
+    window.AudioContext = class extends Base {
+      get state() {
+        return interrupted ? ('interrupted' as AudioContextState) : super.state
+      }
+    }
+    for (const type of ['interrupt', 'recover'])
+      addEventListener(type, () => {
+        interrupted = type === 'interrupt'
+        window.toneContext?.dispatchEvent(new Event('statechange'))
+      })
+  })
+  await start(p)
+  await dial(p, await listen(p))
+  await loops(p, 1)
+  await p.evaluate(() => dispatchEvent(new Event('interrupt')))
+  await expect(button(p, 'Enable sound')).toBeVisible()
+  await loops(p, 0)
+  await p.evaluate(() => dispatchEvent(new Event('recover')))
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+  await loops(p, 0)
+})
+
+test('switching from an unavailable speaker retries the still incoming call', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true,
+      value: async () => {},
+    })
+    Object.defineProperty(AudioContext.prototype, 'setSinkId', {
+      configurable: true,
+      value: async (id: string) => {
+        if (id) throw Error('Disconnected')
+      },
+    })
+  })
+  await start(p)
+  const code = await listen(p)
+  await p.evaluate(
+    () =>
+      Object.defineProperty(navigator.mediaDevices, 'selectAudioOutput', {
+        configurable: true,
+        value: async () => ({ deviceId: 'headset' }),
+      }) && true,
+  )
+  await button(p, 'Settings').click()
+  await button(p, 'Audio devices').click()
+  await button(p, 'Choose audio output').click()
+  await button(p, 'Done').click()
+  await dial(p, code)
+  await expect(button(p, 'Enable sound')).toBeVisible()
+  await button(p, 'Audio devices').click()
+  await button(p, 'System default').last().click()
+  await button(p, 'Done').click()
+  await loops(p, 1)
+  await button(p, 'Decline').click()
+  await loops(p, 0)
+})
+
+test('failed dialer sound check explains the retry', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    window.AudioContext = new Proxy(window.AudioContext, {
+      construct() {
+        throw Error('Blocked')
+      },
+    })
+  })
+  await untouched(p)
+  await button(p, 'Enable ringtone').click()
+  await expect(
+    p.getByText('Sound unavailable. Check your speaker and tap Enable ringtone again.'),
+  ).toBeVisible()
+})
+
 test('blocked storage and lost audio activation keep a usable Answer and a retry', async ({
   page: p,
 }) => {

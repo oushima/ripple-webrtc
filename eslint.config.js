@@ -9,7 +9,7 @@ export default [
   ...vue.configs['flat/essential'],
   { files: ['**/*.mjs'], languageOptions: { globals: globals.node } },
   {
-    files: ['scripts/measure.mjs', 'scripts/metrics*.mjs', 'scripts/check-host.mjs'],
+    files: ['scripts/measure*.mjs', 'scripts/metrics*.mjs', 'scripts/check-host.mjs'],
     languageOptions: { globals: globals.browser },
   },
   {
