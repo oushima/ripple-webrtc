@@ -1,35 +1,45 @@
 <script setup lang="ts" vapor>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   CalendarDays,
+  Radar,
   Phone,
   Settings,
   CircleHelp,
-  Keyboard,
   Search,
   LayoutGrid,
   Bell,
   UserRound,
   UserRoundPlus,
-  Pencil,
   Copy,
   ShieldCheck,
+  LockKeyhole,
   Video,
   Link2,
   X,
-  Check,
   Menu,
+  UsersRound,
+  BookUser,
 } from 'lucide'
+import type { Nearby, Neighbour } from './nearby'
+import NearbyPanel from './NearbyPanel.vue'
 import CalendarBar from './CalendarBar.vue'
 import HomeArt from './HomeArt.vue'
+import MeetingActions from './MeetingActions.vue'
 import NewMeeting from './NewMeeting.vue'
 import Icon from './Icon.vue'
 import Popover from './Popover.vue'
+import SaveActions from './SaveActions.vue'
+import DateTimeField from './DateTimeField.vue'
 import { token, compact } from './invites'
 import { normalizeNumber } from './dial'
+import { appRoot } from './route'
 import type { Entry, useLibrary } from './library'
+export type Page = 'meetings' | 'calls' | 'contacts'
 const props = defineProps<{
   library: ReturnType<typeof useLibrary>
+  nearby: Nearby
+  lineReady: boolean
   signal: boolean
   address: string
   photo: string
@@ -37,35 +47,71 @@ const props = defineProps<{
   feedback: string
   alerts: boolean
   callback: string
-  initialCalls: boolean
+  initialPage: Page
+  expanded: boolean
 }>()
 const { entries, ready, temporary, options } = props.library
 const emit = defineEmits<{
+  near: [person: Neighbour]
   preview: []
+  digits: [code: string]
   settings: []
   profile: []
   help: []
   alerts: []
   share: []
+  manualCopy: [room: string]
+  remove: [entry: Entry]
   instant: []
   join: [text: string]
   copy: []
-  calls: [value: boolean]
+  page: [value: Page]
   access: []
+  capacity: []
 }>()
-const calls = ref(props.initialCalls)
-const query = ref(props.initialCalls ? props.callback : '')
+// Meetings, Calls (dial and camera preview) and Contacts (saved people) are separate tabs.
+const page = ref<Page>(props.initialPage)
+// Calls and Contacts share the directory layout and the "no date" entries.
+const calls = computed(() => page.value !== 'meetings')
+const contactsTab = computed(() => page.value === 'contacts')
+const finding = ref(false)
+// KEEP: "Not now" hides the notification card for this visit only (owner, 18 Dec 2026). It comes
+// back on the next load until notifications are allowed; the browser's answer ends it (alerts prop).
+const notNow = ref(false)
+// KEEP: Forward and permission help also open Preview. Stop visibility
+// on every exit, even if the Preview button wasn't the opener.
+watch([() => props.expanded, () => props.signal], ([expanded, signal]) => {
+  if (expanded || !signal) {
+    finding.value = false
+    props.nearby.stop()
+  }
+})
+// KEEP: both home fields must survive a call-screen remount (callback.spec.ts).
+const query = ref(props.callback)
+watch(
+  () => props.initialPage,
+  (value) => {
+    page.value = value
+    query.value = props.callback
+    finding.value = false
+  },
+)
+watch(query, (value) => {
+  if (page.value === 'calls') emit('digits', normalizeNumber(value))
+})
+function nearbyToggle() {
+  if (props.expanded) emit('preview')
+  finding.value = !finding.value
+}
 const draft = ref<Entry>()
 const form = ref<HTMLDialogElement>()
-const confirm = ref(false)
 const today = ref(new Date())
 const day = ref(new Date())
-const hint = ref('')
-const tab = (v: boolean) => {
-  calls.value = v
-  emit('calls', v)
-  query.value = v ? props.callback : ''
-  hint.value = ''
+const tab = (v: Page) => {
+  finding.value = false
+  page.value = v
+  emit('page', v)
+  query.value = props.callback
 }
 const dateKey = (d: Date) =>
   [
@@ -76,14 +122,15 @@ const dateKey = (d: Date) =>
 const isToday = computed(() => dateKey(day.value) === dateKey(today.value))
 const contacts = computed(() => entries.value.filter((item) => !item.date))
 const found = computed(() =>
-  calls.value
+  contactsTab.value
     ? contacts.value.filter((item) =>
         (item.title + ' ' + item.code).toLowerCase().includes(query.value.trim().toLowerCase()),
       )
-    : entries.value.filter((item) => item.date.slice(0, 10) === dateKey(day.value)),
+    : calls.value
+      ? []
+      : entries.value.filter((item) => item.date.slice(0, 10) === dateKey(day.value)),
 )
 function edit(row?: Entry) {
-  confirm.value = false
   const start = new Date()
   start.setMinutes(start.getMinutes() + 30)
   draft.value = row
@@ -106,31 +153,19 @@ function close() {
   form.value?.close()
   draft.value = undefined
 }
-async function save(remove = false) {
+async function save() {
   const v = draft.value
-  if (!v) return
-  if (remove && !confirm.value) {
-    confirm.value = true
-    return
-  }
-  if (!remove && (!v.title.trim() || (!v.date && !normalizeNumber(v.code)))) return
-  await props.library.change(
-    { ...v, title: v.title.trim(), code: v.date ? '' : normalizeNumber(v.code) },
-    remove,
-  )
+  if (!v || !v.title.trim() || (!v.date && !normalizeNumber(v.code))) return
+  await props.library.change({
+    ...v,
+    title: v.title.trim(),
+    code: v.date ? '' : normalizeNumber(v.code),
+  })
   if (v.date) day.value = new Date(v.date)
   else query.value = ''
   close()
 }
-async function copy(row: Entry) {
-  const link = location.origin + location.pathname + '#' + compact(row.id)
-  try {
-    await navigator.clipboard.writeText(link)
-    hint.value = 'Link copied'
-  } catch {
-    hint.value = link
-  }
-}
+const meetingLink = (row: Entry) => location.origin + appRoot + '#' + compact(row.id)
 function submit() {
   const q = query.value.trim()
   if (!q) return
@@ -148,12 +183,18 @@ function tick() {
 onMounted(tick)
 onUnmounted(() => clearTimeout(timer))
 function addContact() {
-  tab(true)
+  tab('contacts')
   edit()
 }
 function selectDay(d: Date) {
   day.value = d
-  hint.value = ''
+}
+// A press anywhere on the search capsule (not on its button) puts the cursor in the field.
+function focusSearch(e: PointerEvent) {
+  const form = e.currentTarget as HTMLFormElement
+  if ((e.target as Element).closest('button, input')) return
+  e.preventDefault()
+  form.querySelector('input')?.focus()
 }
 </script>
 <template>
@@ -165,27 +206,34 @@ function selectDay(d: Date) {
             ><button type="button" aria-label="Main menu" :aria-expanded="expanded" @click="toggle">
               <Icon :icon="Menu" /></button
           ></template>
-          <button type="button" role="menuitem" @click="tab(false)">
+          <button type="button" role="menuitem" @click="tab('calls')">
+            <Icon :icon="Phone" />Calls
+          </button>
+          <button type="button" role="menuitem" @click="tab('meetings')">
             <Icon :icon="CalendarDays" />Meetings
           </button>
-          <button type="button" role="menuitem" @click="tab(true)"><Icon :icon="Phone" />Calls</button>
-          <button type="button" role="menuitem" @click="emit('preview')">
-            <Icon :icon="Video" />Camera preview and dialer
+          <button type="button" role="menuitem" @click="tab('contacts')">
+            <Icon :icon="BookUser" />Contacts
+          </button>
+          <button type="button" role="menuitem" @click="emit('capacity')">
+            <Icon :icon="UsersRound" />Call size
+          </button>
+          <button type="button" role="menuitem" @click="emit('access')">
+            <Icon :icon="ShieldCheck" />Privacy
+          </button>
+          <button type="button" role="menuitem" @click="emit('help')">
+            <Icon :icon="LockKeyhole" />Permissions
           </button> </Popover
-        ><img src="/ripple.svg" width="40" height="40" alt="" />Ripple
-      </div>
-      <div class="home-join" v-if="!calls">
-        <form @submit.prevent="submit">
-          <Icon :icon="Keyboard" /><input
-            v-model="query"
-            aria-label="Enter a code or link"
-            placeholder="Enter a code or link"
-            autocomplete="off"
-            spellcheck="false"
-            maxlength="64000"
-          /><button type="submit" :disabled="!query.trim()">Join</button>
-        </form>
-        <NewMeeting @create="create" :signal="signal" />
+        ><!-- KEEP: one element on both tabs, so switching tabs never re-creates (and re-animates) the logo. -->
+        <button
+          type="button"
+          class="brand-home"
+          :aria-label="page !== 'calls' ? 'Return to home screen' : 'Ripple'"
+          :tabindex="page !== 'calls' ? undefined : -1"
+          @click="page !== 'calls' && tab('calls')"
+        >
+          <img src="/ripple.svg" width="40" height="40" alt="" />Ripple
+        </button>
       </div>
       <div class="home-actions">
         <button type="button" aria-label="Help and permissions" title="Help" @click="emit('help')">
@@ -205,19 +253,26 @@ function selectDay(d: Date) {
             >
               <Icon :icon="LayoutGrid" /></button
           ></template>
-          <button type="button" role="menuitem" @click="emit('preview')">
-            <Icon :icon="Video" />Camera preview and dialer
-          </button>
+
           <button v-if="signal" type="button" role="menuitem" @click="emit('share')">
             <Icon :icon="Link2" />Share link
           </button>
           <button type="button" role="menuitem" @click="addContact">
             <Icon :icon="UserRoundPlus" />Add contact
           </button>
+          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('capacity')">
+            <Icon :icon="UsersRound" />Call size
+          </button>
+          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('access')">
+            <Icon :icon="ShieldCheck" />Privacy
+          </button>
+          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('help')">
+            <Icon :icon="LockKeyhole" />Permissions
+          </button>
         </Popover>
         <button
           type="button"
-          aria-label="Edit display name"
+          :aria-label="expanded ? 'Your profile' : 'Edit display name'"
           title="Your profile"
           class="home-profile"
           @click="emit('profile')"
@@ -230,99 +285,147 @@ function selectDay(d: Date) {
       </div>
     </header>
     <nav class="home-tabs" aria-label="Navigation">
-      <button type="button" :aria-pressed="!calls" @click="tab(false)">
-        <span><Icon :icon="CalendarDays" /></span>Meetings
-      </button>
-      <button type="button" :aria-pressed="calls" @click="tab(true)">
+      <button type="button" :aria-pressed="page === 'calls'" @click="tab('calls')">
         <span><Icon :icon="Phone" /></span>Calls
       </button>
+      <button type="button" :aria-pressed="page === 'meetings'" @click="tab('meetings')">
+        <span><Icon :icon="CalendarDays" /></span>Meetings
+      </button>
+      <button type="button" :aria-pressed="page === 'contacts'" @click="tab('contacts')">
+        <span><Icon :icon="BookUser" /></span>Contacts
+      </button>
+      <button type="button" class="nav-bottom" @click="emit('capacity')">
+        <span><Icon :icon="UsersRound" /></span>Call size
+      </button>
+      <button type="button" class="nav-privacy" @click="emit('access')">
+        <span><Icon :icon="ShieldCheck" /></span>Privacy
+      </button>
+      <!-- Permissions (camera and microphone access) lives here, not in Settings (owner, 18 Dec 2026). -->
+      <button type="button" class="nav-privacy nav-permissions" @click="emit('help')">
+        <span><Icon :icon="LockKeyhole" /></span>Permissions
+      </button>
     </nav>
-    <div class="home-content" :key="calls ? 'calls' : 'meetings'">
+    <div class="home-content" :key="page">
       <template v-if="!calls">
         <CalendarBar :day="day" @select="selectDay" />
-        <div class="safety">
-          <Icon :icon="ShieldCheck" />
-          <div>
-            <strong>Keep your meeting private</strong
-            ><span>Anyone with the link can join. Only share it with people you trust.</span>
-          </div>
-          <button type="button" @click="emit('access')">Learn more</button>
-        </div>
       </template>
       <template v-else>
-        <div class="find-box">
-          <form @submit.prevent="submit">
-            <Icon :icon="Search" /><input
-              type="search"
+        <div class="find-box" v-if="contactsTab && (contacts.length || query)">
+          <form
+            @submit.prevent="submit"
+            @pointerdown="focusSearch"
+            class="contact-dial"
+            :class="{ number: !!normalizeNumber(query) }"
+          >
+            <Icon :icon="contactsTab ? Search : Phone" /><input
+              :type="contactsTab ? 'search' : 'text'"
               v-model="query"
-              aria-label="Search contacts or dial"
-              placeholder="Search contacts or dial"
+              :aria-label="contactsTab ? 'Search contacts' : 'Enter a Ripple code'"
+              :placeholder="contactsTab ? 'Search contacts' : 'Enter a six-digit Ripple code'"
+              :inputmode="contactsTab ? undefined : 'numeric'"
               autocomplete="off"
               maxlength="128"
             />
-            <button v-if="normalizeNumber(query)" type="submit"><Icon :icon="Phone" />Dial</button>
-            <button v-else type="button" aria-label="Add contact" title="Add contact" @click="edit()">
+            <button v-if="normalizeNumber(query)" type="submit" :disabled="!lineReady">
+              <Icon :icon="Phone" />Dial
+            </button>
+            <button
+              v-else-if="contactsTab"
+              type="button"
+              aria-label="Add contact"
+              title="Add contact"
+              @click="edit()"
+            >
               <Icon :icon="UserRoundPlus" />
             </button>
           </form>
         </div>
-        <div class="call-shortcuts">
-          <button v-if="signal" type="button" :disabled="!address" @click="emit('copy')">
+        <div class="call-shortcuts" v-if="!contactsTab">
+          <button
+            v-if="signal"
+            type="button"
+            aria-label="Copy your code"
+            class="copy-own"
+            :disabled="!address"
+            @click="emit('copy')"
+          >
             Your Ripple Code <b>{{ address || 'Connecting' }}</b><Icon :icon="Copy" />
           </button>
-          <button type="button" @click="emit('preview')"><Icon :icon="Video" />Open dialer</button>
+          <button v-if="signal" type="button" @click="emit('share')">
+            <Icon :icon="Link2" />Share link
+          </button>
+          <button v-if="signal" type="button" :aria-expanded="finding" @click="nearbyToggle">
+            <Icon :icon="Radar" />Nearby
+          </button>
         </div>
       </template>
-      <div role="status" v-if="feedback || hint || temporary" class="home-hint">
+      <Transition name="menu">
+        <NearbyPanel
+          v-if="page === 'calls' && signal && finding && !expanded"
+          :nearby="nearby"
+          :name="name"
+          :ready="lineReady"
+          @close="finding = false"
+          @dial="emit('near', $event)"
+        />
+      </Transition>
+      <div role="status" v-if="feedback || temporary" class="home-hint">
         {{
-          feedback ||
-          hint ||
-          (temporary ? 'Browser storage unavailable. Changes last for this tab only.' : '')
+          feedback || (temporary ? 'Browser storage unavailable. Changes last for this tab only.' : '')
         }}
       </div>
-      <section class="home-empty" v-if="!found.length && ready">
+      <section
+        class="home-empty"
+        v-if="!found.length && ready && !(page === 'calls' && expanded) && !(finding && signal)"
+      >
         <HomeArt :calls="calls" />
         <h1>
           {{
-            calls
+            contactsTab
               ? query
                 ? 'No matching contacts'
-                : 'Connect with someone you know'
-              : isToday
-                ? 'No meetings scheduled for today'
-                : 'No meetings scheduled for this day'
+                : 'No contacts yet'
+              : calls
+                ? normalizeNumber(query)
+                  ? 'Ready to dial?'
+                  : 'Connect with someone you know'
+                : isToday
+                  ? 'No meetings scheduled for today'
+                  : 'No meetings scheduled for this day'
           }}
         </h1>
         <p>
           {{
-            calls
-              ? 'Search by name or enter a six-digit Ripple code.'
-              : 'Schedule a meeting or enjoy the free time'
+            contactsTab
+              ? 'Save the people you call often with their Ripple code.'
+              : calls
+                ? normalizeNumber(query)
+                  ? 'Check their Ripple code before you call.'
+                  : 'Enter a six-digit Ripple code to call someone.'
+                : 'Schedule a meeting or enjoy the free time'
           }}
         </p>
         <NewMeeting v-if="!calls" @create="create" :signal="signal" />
-        <button type="button" class="new-action" v-else-if="query" @click="edit()">
+        <button type="button" class="new-action" v-else-if="contactsTab" @click="edit()">
           <Icon :icon="UserRoundPlus" />Add contact
         </button>
       </section>
-      <section v-else-if="found.length" class="agenda" aria-label="Saved on this device">
+      <section v-else-if="found.length && !finding" class="agenda" aria-label="Saved on this device">
+        <h1 class="agenda-title">{{ calls ? 'Contacts' : 'Meetings' }}</h1>
         <div class="agenda-item" v-for="item in found" :key="item.id">
           <Icon :icon="calls ? UserRound : Video" />
-          <div>
+          <div class="agenda-details">
             <strong>{{ item.title }}</strong><span>{{
               calls ? item.code : item.date.slice(11, 16)
             }}</span>
           </div>
-          <button
-            type="button"
-            title="Copy meeting link"
-            aria-label="Copy meeting link"
-            v-if="!calls"
-            @click="copy(item)"
-          >
-            <Icon :icon="hint === 'Link copied' ? Check : Copy" />
-          </button>
-          <button type="button" aria-label="Edit" @click="edit(item)"><Icon :icon="Pencil" /></button>
+          <MeetingActions
+            :item="item"
+            :link="calls ? '' : meetingLink(item)"
+            @edit="edit(item)"
+            @manual-copy="emit('manualCopy', $event)"
+            @remove="emit('remove', item)"
+          />
           <button
             class="new-action"
             type="button"
@@ -331,14 +434,15 @@ function selectDay(d: Date) {
             {{ calls ? 'Dial' : 'Join' }}
           </button>
         </div>
+        <div v-if="!calls" class="agenda-new"><NewMeeting @create="create" :signal="signal" /></div>
       </section>
     </div>
     <Transition name="menu">
-      <aside v-if="alerts && options.alerts === 'ask' && ready" class="alert-card">
+      <aside v-if="alerts && options.alerts !== 'on' && !notNow && ready" class="alert-card">
         <h2><Icon :icon="Bell" />Receive desktop notifications from Ripple</h2>
         <p>Get an alert for incoming calls while Ripple is open in another tab.</p>
         <div>
-          <button type="button" @click="options.alerts = 'later'">Not now</button
+          <button type="button" @click="notNow = true">Not now</button
           ><button type="button" @click="emit('alerts')">Allow notifications</button>
         </div>
       </aside>
@@ -358,7 +462,12 @@ function selectDay(d: Date) {
         </div>
         <label
           >{{ calls ? 'Name' : 'Meeting title'
-          }}<input required v-model="draft.title" autofocus maxlength="80"
+          }}<input
+            required
+            v-model="draft.title"
+            autofocus
+            maxlength="80"
+            :placeholder="calls ? 'Name' : 'Meeting title'"
         /></label>
         <label v-if="calls"
           >Ripple code<input
@@ -367,21 +476,23 @@ function selectDay(d: Date) {
             pattern="[0-9]{6}"
             maxlength="6"
             inputmode="numeric"
+            placeholder="6-digit code"
         /></label>
-        <label v-else>Date and time<input type="datetime-local" required v-model="draft.date" /></label>
+        <div v-else class="field-label">
+          <span>Date and time</span>
+          <DateTimeField v-model="draft.date" />
+        </div>
         <p>
           {{
             calls
               ? 'Codes can change. Check the code before calling.'
-              : 'Send the link after saving. Times use your local time zone.'
+              : signal
+                ? 'Send the link after saving, or add it to your calendar. Times use your local time zone.'
+                : 'Saved as a reminder. Meeting links need Self-hosted signaling, which you can turn on in Settings.'
           }}
           {{ temporary ? 'Storage is temporary.' : 'Saved only in this browser.' }}
         </p>
-        <div>
-          <button v-if="entries.some((i) => i.id === draft?.id)" type="button" @click="save(true)">
-            {{ confirm ? 'Confirm deletion' : 'Delete' }}</button><span></span
-          ><button type="submit" class="new-action" :disabled="!draft.title.trim()">Save</button>
-        </div>
+        <SaveActions :disabled="!draft.title.trim()" @cancel="close" />
       </form>
     </dialog>
   </div>

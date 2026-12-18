@@ -1,8 +1,9 @@
 import { validId } from './invites'
+import { appRoot } from './route'
 
-const key = 'ripple:reload:' + location.pathname
+const key = 'ripple:reload:' + appRoot
 const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN || location.origin
-export type ReturnCall = { room: string; phone: boolean; ice: boolean }
+export type ReturnCall = { room: string; phone: boolean; ice: boolean; anonymous?: boolean }
 
 // Only a reload of this tab can redeem the hint. Never persist SDP, identity,
 // device choices, messages, TURN credentials or recording permission.
@@ -30,7 +31,12 @@ export function takeCall(): ReturnCall | undefined {
     )
       return
     if (item.room !== '' && !validId(item.room)) return
-    return { room: item.room, phone: item.phone === true, ice: item.ice === true }
+    return {
+      room: item.room,
+      phone: item.phone === true,
+      ice: item.ice === true,
+      anonymous: item.anonymous === true,
+    }
   } catch {
     return
   }

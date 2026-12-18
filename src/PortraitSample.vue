@@ -37,6 +37,18 @@ const state = ref<'loading' | 'ready' | 'failed'>('loading')
 const id = nextView()
 let pending: Sample | undefined
 let busy = false
+let job: Sample | undefined
+let timer = 0
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+// The large Aura sample animates at about 24 frames a second, one frame in flight at a time,
+// and stops when hidden, with reduced motion or with another effect.
+function animate() {
+  clearTimeout(timer)
+  if (!job || !props.large || props.effect !== 'Aura' || reduced.matches || document.hidden) return
+  pending = { ...job, time: performance.timeOrigin + performance.now() }
+  send()
+  timer = window.setTimeout(animate, 42)
+}
 
 function send() {
   if (!worker || busy || !pending) return
@@ -74,7 +86,7 @@ onMounted(() => {
       state.value = 'failed'
       return
     }
-    pending = {
+    job = {
       id,
       base: new URL('.', document.baseURI).href,
       large: !!props.large,
@@ -83,10 +95,17 @@ onMounted(() => {
       blur: props.blur ?? 12,
       settings: props.settings ? { ...props.settings } : { Polish: 0, Lighting: 0, Warmth: 0 },
     }
+    pending = job
     send()
+    animate()
   })
+  document.addEventListener('visibilitychange', animate)
+  reduced.addEventListener('change', animate)
 })
 onBeforeUnmount(() => {
+  clearTimeout(timer)
+  document.removeEventListener('visibilitychange', animate)
+  reduced.removeEventListener('change', animate)
   views.delete(id)
   if (!views.size) stop(false)
 })

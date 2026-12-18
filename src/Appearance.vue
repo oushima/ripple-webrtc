@@ -52,6 +52,7 @@ function apply(v: (typeof filters)[number]) {
         max="100"
         :aria-label="key"
         :value="touch[key]"
+        :style="{ '--level': touch[key] + '%' }"
         @input="adjust(key, Number(($event.target as HTMLInputElement).value))"
       />
     </label>

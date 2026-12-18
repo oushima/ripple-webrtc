@@ -21,17 +21,25 @@ async function visit(url, name) {
   page.on('websocket', (ws) => sockets.push(new URL(ws.url())))
   const response = await page.goto(url)
   assert.equal(response.status(), 200)
-  if (await page.getByLabel('Your name').count()) await page.getByLabel('Your name').fill(name)
+  const input = page.getByRole('textbox', { name: 'Your name', exact: true })
+  if (await input.isVisible()) await input.fill(name)
+  else {
+    await btn(page, 'Edit display name').first().click()
+    await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(name)
+    await btn(page, 'Done').click()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+  }
   return page
 }
 try {
   const host = await visit(site.href, 'Sky')
-  await btn(host, 'Calls').click()
-  await btn(host, 'Open dialer').click()
   await btn(host, 'Settings').click()
   const toggle = host.getByRole('switch', { name: 'Self-hosted signaling' })
   if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
-  await btn(host, 'Done').click()
+  await btn(host, 'Close').click()
+  await expect(host.getByRole('dialog')).not.toBeVisible()
+  await btn(host, 'Create invite').waitFor()
+  const directRequests = requests.length
   const before = sockets.length
   await btn(host, 'Create invite').click()
   await host.getByLabel('Share code').waitFor()
@@ -39,11 +47,12 @@ try {
   await btn(host, 'End call').click()
   await btn(host, 'Create invite').waitFor()
   assert.equal(sockets.length, before)
-  assert.ok(requests.every((url) => url.origin === site.origin))
+  assert.ok(requests.slice(directRequests).every((url) => url.origin === site.origin))
   console.log('Direct mode made no signaling requests.')
   await btn(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
-  await btn(host, 'Done').click()
+  await btn(host, 'Close').click()
+  await expect(host.getByRole('dialog')).not.toBeVisible()
   await btn(host, 'Share link').click()
   const link = new URL(await host.getByLabel('Share code').inputValue())
   assert.equal(link.origin + link.pathname, site.href)
@@ -79,7 +88,7 @@ try {
   }
   await btn(host, 'Background').click()
   await btn(host, 'Blur').click()
-  await btn(host, 'Done').click()
+  await btn(host, 'Close').click()
   await host.locator('.local.live').waitFor()
   await expect
     .poll(() => requests.some((url) => url.pathname === site.pathname + 'model.json'))

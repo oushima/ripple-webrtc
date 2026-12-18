@@ -5,8 +5,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +36,8 @@ type client struct {
 }
 
 type event struct {
+	Area   []int           `json:"area,omitempty"`
+	Nearby []nearbyUser    `json:"nearby,omitempty"`
 	Number string          `json:"number,omitempty"`
 	Name   string          `json:"name,omitempty"`
 	Room   string          `json:"room,omitempty"`
@@ -225,16 +231,43 @@ func routes(dir, origin string) http.Handler {
 			w.Header().Set("X-Ripple-Signaling", "1")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			// The home tabs are addresses of their own (/calls, /meetings, /contacts), also under a
+			// sub-folder. They all load the app's index page.
+			if m := tabRoute.FindStringSubmatch(r.URL.Path); m != nil {
+				r2 := r.Clone(r.Context())
+				r2.URL.Path = m[1]
+				files.ServeHTTP(w, r2)
+				return
+			}
 			files.ServeHTTP(w, r)
 		})
 	}
 	return mux
 }
 
+var tabRoute = regexp.MustCompile(`^(.*/)(?:calls|meetings|contacts)$`)
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
 	dir := flag.String("dir", "../dist", "static build directory")
+	dev := flag.Bool("dev", false, "Serve Vite on a loopback port until stdin closes")
 	flag.Parse()
+	if *dev {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(listener.Addr())
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			listener.Close()
+		}()
+		server := &http.Server{Handler: routes("", ""), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Fatal(err)
+		}
+		return
+	}
 	origin := os.Getenv("RIPPLE_WEB_ORIGIN")
 	if (origin != "" || *dir == "") && !validOrigin(origin) {
 		log.Fatal("Provide one HTTPS origin in RIPPLE_WEB_ORIGIN without a path")

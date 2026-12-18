@@ -27,6 +27,13 @@ import {
   Sparkles,
   UserRound,
   Link2,
+  Trash2,
+  Activity,
+  AudioLines,
+  Grid3x3,
+  Lock,
+  HardDrive,
+  Server,
   LockKeyhole,
   PhoneOff,
   UserRoundPlus,
@@ -36,6 +43,7 @@ import {
   Check,
   SwitchCamera,
   ImagePlus,
+  Camera,
   ChevronRight,
   ChevronLeft,
   RefreshCw,
@@ -44,10 +52,13 @@ import {
   Phone,
   ArrowUpRight,
   Share2,
+  Bell,
+  Gauge,
 } from 'lucide'
 import Icon from './Icon.vue'
 import Appearance from './Appearance.vue'
 import PortraitSample, { sampleFailed } from './PortraitSample.vue'
+import BackgroundSample from './BackgroundSample.vue'
 import ReactionBar from './ReactionBar.vue'
 import PanelNav from './PanelNav.vue'
 import DeviceBar from './DeviceBar.vue'
@@ -61,32 +72,40 @@ import { usePresentation, useTimer, useShortcuts } from './session'
 import { useCaptions } from './captions'
 import Home from './Home.vue'
 import { useNotifications } from './notifications'
-import { useLibrary } from './library'
+import { useLibrary, type Entry } from './library'
 import SwitchRow from './SwitchRow.vue'
 import MicIcon from './MicIcon.vue'
 import Tile from './Tile.vue'
 import Help from './Help.vue'
 import ChatPanel from './ChatPanel.vue'
 import QualityPanel from './QualityPanel.vue'
+import CodeBoxes from './CodeBoxes.vue'
+import { settingsTabs } from './settingsTabs'
+import TakePhoto from './TakePhoto.vue'
 import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
-import { useMotion } from './motion'
+import { useMotion, usePageTheme } from './motion'
 import { useLayout, type LayoutMode } from './layout'
 import { useDevices } from './devices'
 import { supported, appleMobile } from './effects'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
 import { useDial, cleanNumber, normalizeNumber } from './dial'
+import { readTab, tabPath, appRoot, tabInPath } from './route'
 import PhoneScreen from './Phone.vue'
 import SoundPanel from './SoundPanel.vue'
 import { useSounds } from './useSounds'
 import { useModal } from './modal'
+import { useSheetSwipe } from './sheetSwipe'
+import { useCallPip, pipSupported } from './pip'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, type Invitation } from './invites'
 
 const mirrorForOthers = ref(false)
 const name = ref(''),
   nameDraft = ref(''),
+  role = ref(''),
+  roleDraft = ref(''),
   hidden = ref(document.hidden)
 const preferences = reactive(defaultQuality())
 const devices = useDevices(
@@ -103,7 +122,7 @@ const {
   processing,
   secure,
   effect,
-  touch,
+  effectsEnabled,
   blur,
   facing,
   switching,
@@ -144,10 +163,14 @@ function wrongOutput() {
 const presentation = usePresentation((message) => (warning.value = message))
 const { stream: display } = presentation
 const hand = ref(false)
+const nearbyAlias = ref('')
+const profileName = computed(() => nearbyAlias.value || name.value.trim())
 const cameraLocked = computed(() => !!display.value || presentation.pending.value)
 const me = computed(() => ({
-  name: name.value.trim(),
+  name: profileName.value,
+  role: nearbyAlias.value ? '' : role.value.trim(),
   audio: state.audio,
+  callback: settings.signal && address.value ? address.value : undefined,
   video: display.value ? ('on' as const) : state.video,
   hand: hand.value,
   presenting: !!display.value,
@@ -158,6 +181,7 @@ const call = useCall(
   () => me.value,
   (k) => (k === 'video' && display.value ? display.value.getVideoTracks()[0] : devices.track(k)),
   preferences,
+  () => !nearbyAlias.value,
 )
 watch(display, (stream) => {
   if (stream) {
@@ -192,18 +216,21 @@ const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
 watch(shade, (value) => devices.setShade(value))
 const board = ref<HTMLElement>()
+const railOpen = ref(false)
 const { mode, pins, featured, talking, inset, dock, grid, count, pin, select, freezeExit } = useLayout(
   people,
   active,
   hidden,
   board,
+  railOpen,
 )
 const darkTile = ref(false)
 const mirrorPreference = ref<boolean>()
 const mirrored = computed(
   () =>
     mirrorPreference.value ??
-    (facing.value === 'user' && (effect.value === 'Original' || effect.value === 'Blur')),
+    (facing.value === 'user' &&
+      (!effectsEnabled.value || effect.value === 'Original' || effect.value === 'Blur')),
 )
 const croppedPhoto = ref<File>()
 const profileDraft = ref('')
@@ -218,7 +245,7 @@ const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
   ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
   : location.host
 const settings = reactive({
-  signal: Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN),
+  signal: Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN || import.meta.env.RIPPLE_LOCAL_SIGNAL),
   ice: false,
   urls: '',
   user: '',
@@ -228,6 +255,7 @@ const warning = ref(''),
   error = ref(''),
   input = ref(''),
   response = ref('')
+const manualReply = ref(false)
 const destination = ref(''),
   phoneName = ref(''),
   numberCopied = ref(false)
@@ -237,12 +265,14 @@ const sharingCurrentCall = ref(false)
 const shareRoom = ref(''),
   rejoin = ref<ReturnCall>()
 const shareLink = computed(() =>
-  shareRoom.value ? location.origin + location.pathname + '#' + compact(shareRoom.value) : '',
+  shareRoom.value ? location.origin + appRoot + '#' + compact(shareRoom.value) : '',
 )
 const originalCaller = ref('')
 let phoneSession = false
 const dial = useDial(
-  (room, peer, label) => {
+  (room, peer, label, alias) => {
+    nearbyAlias.value = alias
+    destination.value = peer
     originalCaller.value = label
     phoneSession = true
     phoneName.value = peer
@@ -259,6 +289,36 @@ watch(
     if (next === 'incoming' && peer.value !== address.value) destination.value = peer.value
   },
   { flush: 'sync' },
+)
+// A dialed address comes from signaling. A single shared-link peer
+// can offer a return code, but cannot replace a number already dialed.
+let groupCall = false
+watch(
+  active,
+  (live) => {
+    if (!live) groupCall = false
+  },
+  { flush: 'sync' },
+)
+watch(address, (code) => {
+  if (code && active.value && assisted.value) call.update()
+})
+watch(
+  () => (people.value.length === 1 ? people.value[0].callback : undefined),
+  (code) => {
+    if (
+      !active.value ||
+      !assisted.value ||
+      testing.value ||
+      groupCall ||
+      !code ||
+      code === address.value
+    )
+      return
+    if (phoneSession && phoneName.value !== 'Rejoining') return
+    destination.value = code
+    if (phoneName.value === 'Rejoining') phoneName.value = code
+  },
 )
 const sound = useSounds(
   line,
@@ -303,8 +363,7 @@ const phoneState = computed(() =>
 let running = false
 function refreshLine() {
   if (!running) return
-  if (settings.signal && !rejoin.value && supportedCall)
-    dial.listen(active.value || !!incoming.value || leavingMeeting.value)
+  if (settings.signal && !rejoin.value && supportedCall) dial.listen(active.value || !!incoming.value)
   else dial.stop()
 }
 function enterDigits(e: Event) {
@@ -434,6 +493,7 @@ function resumeCall() {
     devices.close()
     rejoin.value = undefined
     phoneSession = hint.phone
+    if (hint.anonymous) nearbyAlias.value = 'Guest'
     if (hint.phone) phoneName.value = 'Rejoining'
     void join({ type: 'room', room: hint.room })
   })
@@ -446,9 +506,11 @@ function toggleMute(id: string) {
 }
 const dialog = ref<HTMLDialogElement>(),
   closing = ref(false),
+  opening = ref(false),
   copied = ref(false)
 const scroller = ref<HTMLElement>()
 const modal = useModal(dialog, scroller)
+useSheetSwipe(dialog, () => hide())
 const pane = ref<
   | 'Your name'
   | 'Edit photo'
@@ -463,11 +525,21 @@ const pane = ref<
   | 'Audio devices'
   | 'Sounds'
   | 'Share link'
+  | 'Copy meeting link'
+  | 'Delete meeting?'
+  | 'Delete contact?'
+  | 'Connection required'
   | 'Rejoin call?'
   | 'Call interrupted'
   | 'Call layout'
   | 'Call size'
+  | 'Privacy'
+  | 'Use dial'
+  | 'Take photo'
   | 'Call quality'
+  | 'Video quality'
+  | 'Audio quality'
+  | 'Live stats'
   | 'Settings'
   | 'Before you connect'
   | 'Device access'
@@ -489,11 +561,21 @@ const recordingLive = computed(() => phase.value === 'recording' || phase.value 
 const incoming = ref<Invitation>()
 const library = useLibrary()
 const prefs = library.options
-const callsPage = ref(false)
-const atHome = ref(
-  window.self === window.top &&
-    new URLSearchParams(location.search).get('view') !== 'preview' &&
-    !location.hash,
+const leavingMeeting = ref(false)
+const { tab: initialTab, legacy: initialView } = readTab()
+// Standalone direct exchange and embedded widgets can still open on the
+// media setup. Normal navigation always keeps the preview inside Calls.
+const compactView = window.self !== window.top || (!settings.signal && initialView === 'preview')
+const atHome = ref(!compactView && (!location.hash || settings.signal))
+const callsPage = ref(initialTab === 'calls')
+const contactsPage = ref(initialTab === 'contacts')
+// KEEP: the Calls tab always shows the camera preview (owner, 18 Dec 2026); there is no Hide button.
+const expanded = ref(initialTab === 'calls' && !compactView)
+// The address always names the tab: / and old ?view= addresses become /calls, /meetings or /contacts.
+if (!compactView && !location.hash && (initialView || !tabInPath))
+  history.replaceState(history.state, '', tabPath(initialTab))
+const homePage = computed(() =>
+  callsPage.value ? 'calls' : contactsPage.value ? 'contacts' : 'meetings',
 )
 const homeVisible = computed(
   () =>
@@ -504,19 +586,92 @@ const homeVisible = computed(
     !ringing.value &&
     !rejoin.value,
 )
+usePageTheme(computed(() => (phoneMode.value ? 'phone' : active.value ? 'call' : 'home')))
+// End capture even if Back was pressed during an incoming or outgoing ring.
+watch(homeVisible, (visible) => {
+  if (visible) devices.close()
+})
+const inlinePreview = computed(() => homeVisible.value && callsPage.value && expanded.value)
+const hasLiveStats = computed(() => active.value && people.value.some((person) => person.connected))
 const homeMessage = ref('')
+const connectionReason = ref('')
+const removal = ref<Entry>()
+const removing = ref(false)
+function requestRemoval(item: Entry) {
+  removal.value = item
+  show(item.date ? 'Delete meeting?' : 'Delete contact?')
+}
+async function confirmRemoval() {
+  const item = removal.value
+  if (!item || removing.value || closing.value) return
+  removing.value = true
+  try {
+    await library.change(item, true)
+    if (removal.value === item && (pane.value === 'Delete meeting?' || pane.value === 'Delete contact?'))
+      hide()
+  } finally {
+    removing.value = false
+  }
+}
+function manualCopy(room: string) {
+  if (!homeVisible.value || document.querySelector('dialog[open]')) return
+  shareRoom.value = room
+  show('Copy meeting link')
+}
+function explainConnection(reason: string) {
+  connectionReason.value = reason
+  show('Connection required')
+}
 const { canNotify, promptAlerts, notifyChoice } = useNotifications(line, hidden, prefs, homeMessage)
 const rememberName = ref(false)
-function openHome() {
-  devices.close()
-  cancelInvite()
-  warning.value = ''
-  homeMessage.value = ''
+// KEEP: the switch is a preference in its own right. An empty name used to
+// discard both opt-in and opt-out (meeting-actions.spec.ts).
+function rememberProfile(remember: boolean) {
+  rememberName.value = remember
+  prefs.keepName = remember
+  prefs.displayName = remember ? nameDraft.value.trim() : ''
+  prefs.portrait = remember ? profileDraft.value : ''
+  prefs.role = remember ? roleDraft.value.trim() : ''
+}
+function restoreScreen() {
+  if (location.hash) return
+  const { tab } = readTab()
+  if (!active.value && !ringing.value) {
+    if (dialog.value?.open) hide(true)
+    pendingCheck++
+    if (tab !== 'calls') {
+      devices.close()
+      cancelInvite()
+    }
+    warning.value = homeMessage.value = ''
+  }
   atHome.value = true
+  callsPage.value = tab === 'calls'
+  contactsPage.value = tab === 'contacts'
+  expanded.value = callsPage.value && !compactView
+  if (expanded.value) void devices.listAudio()
+}
+function openHome() {
+  if (history.state?.ripplePreview === true) {
+    history.back()
+    return
+  }
+  history.replaceState(null, '', tabPath('calls'))
+  restoreScreen()
 }
 function previewCall() {
+  if (!atHome.value || incoming.value) return
+  if (expanded.value) {
+    devices.close()
+    expanded.value = false
+    history.replaceState(null, '', tabPath('calls'))
+    return
+  }
+  if (!callsPage.value) history.pushState(null, '', tabPath('calls'))
   homeMessage.value = ''
-  atHome.value = false
+  callsPage.value = true
+  contactsPage.value = false
+  expanded.value = true
   void devices.listAudio()
 }
 async function fromHome(text: string) {
@@ -524,7 +679,7 @@ async function fromHome(text: string) {
   const digits = normalizeNumber(text)
   if (digits) {
     if (!settings.signal) {
-      homeMessage.value = 'Enable self-hosted signaling in Settings to use a code.'
+      explainConnection('Turn on Self-hosted signaling in Settings to dial a code.')
       return
     }
     if (line.value !== 'ready') {
@@ -541,7 +696,7 @@ async function fromHome(text: string) {
     if (data.type === 'answer') throw Error()
     if (id !== operation || !homeVisible.value) return
     if (data.type === 'room' && !settings.signal) {
-      homeMessage.value = 'Enable self-hosted signaling in Settings to use a shared link.'
+      explainConnection('Turn on Self-hosted signaling in Settings to use a shared link.')
       return
     }
     incoming.value = data
@@ -551,7 +706,7 @@ async function fromHome(text: string) {
 }
 function instant() {
   if (!settings.signal) {
-    previewCall()
+    if (!expanded.value) previewCall()
     void preflight(start)
     return
   }
@@ -562,6 +717,7 @@ function instant() {
 watch(library.ready, () => {
   if (prefs.keepName && !name.value && !active.value) {
     name.value = prefs.displayName.slice(0, 32)
+    role.value = (prefs.role || '').slice(0, 40)
     if (
       /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(prefs.portrait) &&
       prefs.portrait.length <= 60000
@@ -576,7 +732,7 @@ const conference = computed(() => active.value && desktop.value && !phoneMode.va
 const panelProps = computed(() => ({
   people: people.value,
   testCall: testing.value,
-  name: name.value,
+  name: profileName.value,
   hand: hand.value,
   timer: meetingTimer,
   link: meetingLink.value,
@@ -595,8 +751,107 @@ const panelProps = computed(() => ({
 }))
 const panel = ref<Panel>('')
 const settingsTab = ref('General')
-const rail = computed(() => conference.value && (pane.value === 'Chat' || pane.value === 'Background'))
+// KEEP: Settings and the pages opened from it share one fixed-size sheet with a side rail that stays
+// put; only the right side slides between pages (owner, 18 Dec 2026).
+const inSettings = computed(
+  () =>
+    pane.value === 'Settings' ||
+    trail.value.some((entry) => entry.pane === 'Settings') ||
+    (fromSettingsRail.value &&
+      [pane.value, ...trail.value.map((entry) => entry.pane)].some((name) =>
+        railPages.some(([, page]) => page === name),
+      )),
+)
+// More Settings categories (owner, 18 Dec 2026): pages that were rows under General get their own
+// place in the rail and open beside it, with no Back button. Phones keep them as General rows.
+const railPages = [
+  ['Profile', 'Your name', UserRound],
+  ['Effects', 'Background', Sparkles],
+  ['Sounds', 'Sounds', Bell],
+  ['Call quality', 'Call quality', Gauge],
+] as const
+type RailPage = (typeof railPages)[number][1]
+// One ordered list for the rail: Settings sections (tab) and pages of their own (page).
+const railOrder = [
+  'General',
+  'Profile',
+  'Audio',
+  'Video',
+  'Effects',
+  'Sounds',
+  'Captions',
+  'Translation',
+  'Reactions',
+  'Call quality',
+]
+const railItems = railOrder.map((label) => {
+  const tab = settingsTabs.find(([name]) => name === label)
+  const page = railPages.find(([name]) => name === label)
+  return tab
+    ? { label, icon: tab[1], tab: tab[0] as string, page: undefined }
+    : { label, icon: page![2], tab: undefined, page: page![1] as RailPage }
+})
+const fromSettingsRail = ref(false)
+function openSettingsPage(page: RailPage) {
+  if (pane.value === page) return
+  if (page === 'Your name') {
+    rememberName.value = prefs.keepName
+    nameDraft.value = profileName.value
+    roleDraft.value = nearbyAlias.value ? '' : role.value
+    profileDraft.value = nearbyAlias.value ? '' : call.photo.value
+  }
+  trail.value = []
+  fromSettingsRail.value = true
+  show(page, 'root')
+}
+// Effects opened from Settings slides in beside the rail as a page of Settings (with Back), instead
+// of replacing Settings with a separate sheet (owner, 18 Dec 2026).
+function openFromSettings(page: 'Background') {
+  trail.value.push({ pane: pane.value, top: scroller.value?.scrollTop ?? 0, index: -1 })
+  show(page, 'forward')
+}
+function openSettingsTab(tab: string) {
+  settingsTab.value = tab
+  if (pane.value === 'Settings') return
+  trail.value = []
+  show('Settings', 'root')
+}
+const rail = computed(
+  () =>
+    conference.value && (pane.value === 'Chat' || (pane.value === 'Background' && !inSettings.value)),
+)
 const expandedRail = computed(() => rail.value || !!panel.value)
+watch(expandedRail, (open) => (railOpen.value = open), { immediate: true, flush: 'sync' })
+// The side panel and the space reserved for it must agree: if the dialog is gone while the pane
+// is still selected, open it again instead of leaving an empty gap.
+watch(
+  [rail, () => dialog.value?.open],
+  () => {
+    void nextTick(() => {
+      if (rail.value && dialog.value && !dialog.value.open && !closing.value) modal.open(true)
+    })
+  },
+  { flush: 'post' },
+)
+const pip = useCallPip({
+  active,
+  people,
+  talking,
+  featured,
+  self: () => ({
+    stream: display.value || preview.value,
+    name: profileName.value,
+    video: !!display.value || enabled('video'),
+  }),
+  mic: () => enabled('audio'),
+  camera: () => enabled('video'),
+  toggle,
+  end: endMeeting,
+})
+function popOut() {
+  void pip.open()
+  hide()
+}
 const captions = useCaptions(people, active, prefs)
 const meetingTimer = useTimer(active, () => {
   sound.cue('receive')
@@ -617,12 +872,11 @@ const activityProps = computed(() => ({
 const clock = ref('')
 const meetingLink = computed(() =>
   active.value && assisted.value && call.rejoinRoom()
-    ? location.origin + location.pathname + '#' + compact(call.rejoinRoom())
+    ? location.origin + appRoot + '#' + compact(call.rejoinRoom())
     : '',
 )
 const readyCard = ref(false)
 const lastRoom = ref('')
-const leavingMeeting = ref(false)
 function size() {
   desktop.value = desktopQuery.matches
   if (!desktop.value) panel.value = ''
@@ -765,7 +1019,17 @@ let numberTimer = 0,
 function remember(event: MouseEvent) {
   if (!dialog.value?.open && event.target instanceof Element) previous = event.target.closest('button')
 }
+// KEEP: the leaving pane stays where it was on screen while the new one
+// slides in. It is absolutely placed in the scroller, so the scroll reset of
+// a push or pop moved it 300px in one frame at full opacity (audit motion-04).
+let swapScroll = 0
+function pinLeaving() {
+  const box = scroller.value
+  const old = box?.querySelector<HTMLElement>('.swap-leave-active')
+  if (box && old) old.style.top = box.scrollTop - Number(old.dataset.scroll ?? 0) + 'px'
+}
 function lockLeaving(el: Element) {
+  if (el instanceof HTMLElement && el.classList.contains('sheet')) el.dataset.scroll = String(swapScroll)
   if (el instanceof HTMLElement) {
     // KEEP: during the handset-to-grid transition two End buttons used to
     // be exposed at once. The display-name call test verifies a single action.
@@ -779,7 +1043,12 @@ function lockLeaving(el: Element) {
 }
 type Pane = typeof pane.value
 const trail = ref<{ pane: Pane; top: number; index: number }[]>([])
+const rootChange = ref(false)
+const canShowSample = computed(() => supported && !enabled('video') && !display.value)
 const returning = ref(false)
+watch(hasLiveStats, (available) => {
+  if (!available && pane.value === 'Live stats' && !closing.value) goBack()
+})
 function openChild(event: MouseEvent, value: Pane) {
   const panel = dialog.value!
   const rows = Array.from(panel.querySelectorAll('.sheet:not([inert]) .row'))
@@ -790,8 +1059,9 @@ function openChild(event: MouseEvent, value: Pane) {
   })
   if (value === 'Your name') {
     rememberName.value = prefs.keepName
-    nameDraft.value = name.value
-    profileDraft.value = call.photo.value
+    nameDraft.value = profileName.value
+    roleDraft.value = nearbyAlias.value ? '' : role.value
+    profileDraft.value = nearbyAlias.value ? '' : call.photo.value
   }
   if (value === 'Audio devices') void devices.listAudio()
   show(value, 'forward')
@@ -804,16 +1074,51 @@ function goBack() {
   void nextTick(() => {
     if (!dialog.value || pane.value !== entry.pane) return
     if (scroller.value) scroller.value.scrollTop = entry.top
+    pinLeaving()
     const rows = dialog.value.querySelectorAll<HTMLElement>('.sheet:not([inert]) .row')
     rows[entry.index]?.focus({ preventScroll: true })
   })
 }
-function show(value: Pane, direction?: 'forward' | 'back') {
+let openingTimer = 0
+const dialCode = ref(''),
+  dialError = ref('')
+function openDial() {
+  dialCode.value = destination.value.replace(/\D/g, '').slice(0, 6)
+  dialError.value = ''
+  show('Use dial')
+}
+function dialFromSheet() {
+  const digits = normalizeNumber(dialCode.value)
+  if (!digits) return
+  if (!settings.signal) {
+    dialError.value = 'Turn on Self-hosted signaling in Settings to dial a code.'
+    return
+  }
+  if (line.value !== 'ready') {
+    dialError.value = 'Waiting for the calling service. Try again shortly.'
+    return
+  }
+  hide(true)
+  void fromHome(digits)
+}
+function show(value: Pane, direction?: 'forward' | 'back' | 'root') {
+  if (profileTimer && pane.value === 'Your name') applyProfile()
+  if (value !== 'Your name' && value !== 'Edit photo' && value !== 'Take photo') nameAction = undefined
+  rootChange.value = direction === 'root'
+  swapScroll = scroller.value?.scrollTop ?? 0
   pickerRevision++
+  if (!direction) fromSettingsRail.value = false
   if (value !== 'Audio devices' || direction) audioAnchor.value = undefined
   if (pane.value === 'Sounds') sound.stopPreview()
   if (!direction) trail.value = []
   returning.value = direction === 'back'
+  // KEEP: when the sheet itself opens, only the sheet animates; its content arrives with it.
+  // The pane swap animation is for moving between panes inside an open sheet.
+  if (!dialog.value?.open || closing.value) {
+    opening.value = true
+    clearTimeout(openingTimer)
+    openingTimer = window.setTimeout(() => (opening.value = false), 500)
+  }
   shareRequest++
   error.value = ''
   problem.value = ''
@@ -824,7 +1129,22 @@ function show(value: Pane, direction?: 'forward' | 'back') {
   panel.value = ''
   modal.open(rail.value)
 }
-function hide(immediate = false) {
+let backgroundShownAt = 0
+function toggleBackground() {
+  // A second trigger right after opening (a double click or a repeated event) must not close it.
+  const settled = performance.now() - backgroundShownAt > 450
+  if (pane.value === 'Background' && dialog.value?.open && !closing.value) {
+    if (settled) hide()
+    return
+  }
+  backgroundShownAt = performance.now()
+  show('Background')
+}
+function hide(immediate = false, after?: () => void) {
+  if (profileTimer) applyProfile()
+  // Closing a photo editor dismisses the entire prompt too. Never retain a
+  // canceled call for the next time the person opens their profile.
+  nameAction = undefined
   pickerRevision++
   if (pane.value === 'Sounds') sound.stopPreview()
   pendingCheck++
@@ -838,6 +1158,7 @@ function hide(immediate = false) {
     audioAnchor.value = undefined
     rejoin.value = undefined
     shareRoom.value = ''
+    removal.value = undefined
     pane.value = ''
     trail.value = []
     croppedPhoto.value = undefined
@@ -849,6 +1170,7 @@ function hide(immediate = false) {
         : document.querySelector<HTMLElement>(active.value ? '.invite-control' : '.field input')
     target?.focus({ preventScroll: true })
     previous = null
+    after?.()
   })
 }
 function config() {
@@ -861,18 +1183,43 @@ function config() {
 }
 function editName() {
   rememberName.value = prefs.keepName
-  nameDraft.value = name.value
-  profileDraft.value = call.photo.value
+  nameDraft.value = profileName.value
+  roleDraft.value = nearbyAlias.value ? '' : role.value
+  profileDraft.value = nearbyAlias.value ? '' : call.photo.value
   show('Your name')
 }
-function saveName() {
+// Auto-save remains active in Settings. Done also flushes the last edit
+// before closing the form or continuing a call (owner, 18 Dec 2026).
+function applyProfile() {
+  clearTimeout(profileTimer)
+  profileTimer = 0
+  if (!nameDraft.value.trim()) return
+  nearbyAlias.value = ''
   name.value = nameDraft.value.trim()
+  role.value = roleDraft.value.trim()
   call.setPhoto(profileDraft.value)
-  prefs.keepName = rememberName.value
-  prefs.displayName = rememberName.value ? name.value : ''
-  prefs.portrait = rememberName.value ? profileDraft.value : ''
+  rememberProfile(rememberName.value)
   if (active.value) call.update()
-  hide()
+}
+let profileTimer = 0
+// Only user edits save. Filling the draft on open can otherwise persist
+// a temporary Nearby alias over the saved profile.
+function queueProfile() {
+  clearTimeout(profileTimer)
+  profileTimer = window.setTimeout(applyProfile, 250)
+}
+function updateProfilePhoto(photo: string) {
+  profileDraft.value = photo
+  queueProfile()
+}
+let nameAction: (() => void) | undefined
+function saveName() {
+  if (!nameDraft.value.trim()) return
+  const proceed = nameAction
+  if (!nearbyAlias.value || profileTimer) applyProfile()
+  hide(false, () => {
+    if (proceed && !active.value && !ringing.value) void preflight(proceed)
+  })
 }
 function save() {
   try {
@@ -889,7 +1236,7 @@ function toggle(k: MediaKind) {
   void devices.toggle(k)
 }
 function retry(k: MediaKind) {
-  if (homeVisible.value) previewCall()
+  if (homeVisible.value && !expanded.value) previewCall()
   restorePreflight()
   if (!enabled(k)) toggle(k)
 }
@@ -912,6 +1259,7 @@ function openInvite() {
     return
   }
   response.value = ''
+  manualReply.value = false
   show(answering.value ? 'Send your reply' : 'Invite someone')
   if (!output.value && !busy.value) void call.invite()
 }
@@ -924,6 +1272,9 @@ function restorePreflight() {
     returnPane = ''
   } else hide()
 }
+// Status chips under the setup buttons: green dot when allowed, red when blocked, grey otherwise.
+const accessTone = (text: string) =>
+  text === 'Allowed' ? 'good' : text === 'Blocked' || text === 'Unavailable' ? 'bad' : 'neutral'
 const access = (k: MediaKind) =>
   state[k] === 'paused'
     ? 'Paused'
@@ -939,7 +1290,27 @@ const access = (k: MediaKind) =>
               ? 'Check'
               : devices.grants[k]
 let pendingCheck = 0
-async function preflight(proceed: () => void) {
+const nameInput = ref<HTMLInputElement>()
+// KEEP: nobody enters a call without a name (owner, 18 Dec 2026). Every way into a call passes
+// through preflight; without a name it points at the name field, or opens Your name.
+function askForName(proceed: () => void) {
+  if (dialog.value?.open) hide(true)
+  const field = nameInput.value
+  if (field?.isConnected && field.offsetParent) {
+    field.focus()
+    field.reportValidity()
+  } else {
+    nameAction = proceed
+    editName()
+  }
+}
+async function preflight(proceed: () => void, source?: 'nearby') {
+  // A visible Nearby listing already has a name validated by the broker.
+  // Never ask for a personal profile just to use that temporary identity.
+  if (!profileName.value && !(source === 'nearby' && dial.nearby.stage.value === 'visible')) {
+    askForName(proceed)
+    return
+  }
   const request = ++pendingCheck
   const screen = pane.value
   await devices.permissionsReady()
@@ -1022,17 +1393,24 @@ async function join(data: Invitation) {
   const op = ++operation
   try {
     const task = call.join(data, config())
-    if (data.type === 'offer') show('Send your reply')
-    else hide()
+    hide()
     const joined = await task
     if (op !== operation) return
     if (!joined) throw Error()
     incoming.value = undefined
     input.value = ''
-    if (!answering.value) hide()
+    // A direct invitation can use a tab in the same browser. Only offer
+    // manual transfer if the other tab never acknowledged the answer.
+    if (data.type === 'offer' && answering.value) {
+      window.setTimeout(() => {
+        if (op === operation && active.value && answering.value && !dialog.value?.open)
+          show('Send your reply')
+      }, 1200)
+    }
   } catch {
     if (op !== operation) return
     phoneName.value = ''
+    nearbyAlias.value = ''
     phoneSession = false
     refreshLine()
     show('Join a call')
@@ -1079,7 +1457,8 @@ async function share() {
   const request = ++shareRequest
   error.value = ''
   try {
-    await navigator.share(shareLink.value ? { url: shareLink.value } : { text: output.value })
+    if (answering.value) await navigator.share({ text: output.value })
+    else await navigator.share({ url: shareLink.value || output.value })
   } catch (e) {
     if (op === operation && request === shareRequest && (e as Error).name !== 'AbortError')
       error.value = 'Use Copy instead.'
@@ -1105,6 +1484,13 @@ function editPhoto(image: File) {
   trail.value.push({ pane: pane.value, top: scroller.value?.scrollTop ?? 0, index: -1 })
   show('Edit photo', 'forward')
 }
+// A photo from the camera replaces the Take photo page with the photo editor, so Back and Use
+// photo return to Your name.
+function takenPhoto(image: File) {
+  editingPortrait.value = false
+  croppedPhoto.value = image
+  show('Edit photo', 'forward')
+}
 function choose(event: Event) {
   const input = event.currentTarget as HTMLInputElement
   const image = input.files?.[0]
@@ -1122,7 +1508,7 @@ async function applyPhoto(image: File, crop: Crop) {
   if (trail.value.at(-1)?.pane === 'Your name') {
     const bytes = new Uint8Array(await image.arrayBuffer())
     if (source !== croppedPhoto.value || closing.value || pane.value !== 'Edit photo') return
-    profileDraft.value = 'data:image/jpeg;base64,' + btoa(String.fromCharCode(...bytes))
+    updateProfilePhoto('data:image/jpeg;base64,' + btoa(String.fromCharCode(...bytes)))
   } else {
     if (backdrop.value) URL.revokeObjectURL(backdrop.value)
     backdrop.value = URL.createObjectURL(image)
@@ -1140,9 +1526,15 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   hide(true)
   const reload = leaveEvent?.type === 'pagehide' && !('persisted' in leaveEvent && leaveEvent.persisted)
   if (reload && active.value && hadPeers && !testing.value)
-    rememberCall({ room: call.rejoinRoom(), phone: phoneSession, ice: settings.ice })
+    rememberCall({
+      room: call.rejoinRoom(),
+      phone: phoneSession,
+      ice: settings.ice,
+      anonymous: !!nearbyAlias.value,
+    })
   else rememberCall(null)
   phoneSession = false
+  nearbyAlias.value = ''
   pendingRoom = ''
   hadPeers = false
   if (!running) dial.stop()
@@ -1180,11 +1572,14 @@ watch(
   count,
   (number) => {
     if (number > 1) hadPeers = true
-    if (number > 2) phoneSession = false
+    if (number > 2) {
+      phoneSession = false
+      groupCall = true
+    }
   },
   { flush: 'sync' },
 )
-watch([active, incoming, rejoin, leavingMeeting, () => settings.signal], refreshLine)
+watch([active, incoming, rejoin, () => settings.signal], refreshLine)
 let previewBeforeRing: { audio: boolean; video: boolean } | undefined
 // A camera change can leave the phone view while the dialed call is still connecting.
 watch([count, active, ringing], ([total], _, cleanup) => {
@@ -1241,7 +1636,6 @@ function focusParticipant(event: MouseEvent) {
 }
 function chooseLayout(view: LayoutMode) {
   select(view)
-  hide()
 }
 function leavePage(event: PageTransitionEvent) {
   running = false
@@ -1259,6 +1653,7 @@ onMounted(() => {
   if (rejoin.value) show(rejoin.value.room ? 'Rejoin call?' : 'Call interrupted')
   else if (location.hash) void loadInvite().finally(refreshLine)
   else refreshLine()
+  window.addEventListener('popstate', restoreScreen)
   window.addEventListener('hashchange', loadInvite)
   window.addEventListener('pagehide', leavePage)
   window.addEventListener('pageshow', returned)
@@ -1267,6 +1662,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (backdrop.value) URL.revokeObjectURL(backdrop.value)
+  window.removeEventListener('popstate', restoreScreen)
   window.removeEventListener('hashchange', loadInvite)
   window.removeEventListener('pagehide', leavePage)
   window.removeEventListener('pageshow', returned)
@@ -1277,8 +1673,19 @@ onUnmounted(() => {
   clearTimeout(copyTimer)
   clearTimeout(numberTimer)
 })
-function changePage(calls: boolean) {
+function changePage(next: 'meetings' | 'calls' | 'contacts') {
+  const calls = next === 'calls'
+  if (!calls) {
+    if (expanded.value) devices.close()
+    expanded.value = false
+  }
+  if (next !== homePage.value) history.pushState(null, '', tabPath(next))
   callsPage.value = calls
+  contactsPage.value = next === 'contacts'
+  if (calls && !expanded.value && !compactView) {
+    expanded.value = true
+    void devices.listAudio()
+  }
   homeMessage.value = ''
 }
 function mobileReaction(value: string) {
@@ -1302,34 +1709,48 @@ function mobileRaise() {
       calling: active,
       telephone: phoneMode,
       workspace: homeVisible,
+      'with-preview': inlinePreview,
       conference,
       'compact-call': active && !conference && !phoneMode,
-      'has-rail': expandedRail,
-      prejoin: !homeVisible && !active && !phoneMode,
+      'has-rail': expandedRail && !closing,
+      prejoin: inlinePreview || (!homeVisible && !active && !phoneMode),
     }"
   >
     <Home
       v-if="homeVisible"
       :library="library"
+      :nearby="dial.nearby"
+      :line-ready="line === 'ready'"
+      @near="
+        (person) =>
+          preflight(() => {
+            if (validConnection()) dial.dialNearby(person)
+          }, 'nearby')
+      "
       :address="address"
       :photo="call.photo.value"
       :name="name"
       :signal="settings.signal"
       :feedback="numberCopied ? 'Code copied' : homeMessage || warning || dialMessage"
       :alerts="promptAlerts"
-      :initial-calls="callsPage"
+      :initial-page="homePage"
+      :expanded="inlinePreview"
+      @digits="destination = $event"
       :callback="destination"
       @settings="openSettings()"
       @help="show('Device access')"
-      @access="show('Call size')"
+      @access="show('Privacy')"
+      @capacity="show('Call size')"
       @profile="editName"
       @share="prepareLink"
+      @manual-copy="manualCopy"
+      @remove="requestRemoval"
       @preview="previewCall"
       @join="fromHome"
       @instant="instant"
       @copy="copyNumber"
       @alerts="notifyChoice"
-      @calls="changePage"
+      @page="changePage"
     />
     <section class="left-call" v-else-if="leavingMeeting">
       <h1>You left the meeting</h1>
@@ -1346,7 +1767,7 @@ function mobileRaise() {
         aria-label="Return to home screen"
         @click="openHome"
       >
-        <img src="/ripple.svg" width="40" height="40" alt="" />Ripple
+        <Icon :icon="ChevronLeft" />Back
       </button>
       <div class="tools">
         <Transition name="pop" @before-leave="freezeControl">
@@ -1370,6 +1791,7 @@ function mobileRaise() {
             type="button"
             class="round chat-open"
             aria-label="Chat"
+            :aria-pressed="conference ? pane === 'Chat' : undefined"
             @click="show('Chat')"
           >
             <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
@@ -1421,7 +1843,7 @@ function mobileRaise() {
         Save recording
       </button></transition
     >
-    <main v-if="!homeVisible && !leavingMeeting" :inert="phoneMode">
+    <main v-if="(!homeVisible || inlinePreview) && !leavingMeeting" :inert="phoneMode">
       <h1 v-if="active" class="sr">Ripple video call</h1>
       <div class="stage" :class="{ black: darkTile, 'with-access': active && assisted && !phoneMode }">
         <div v-if="active && assisted && !phoneMode" class="call-access">
@@ -1457,8 +1879,9 @@ function mobileRaise() {
           <Tile
             local
             @retry="devices.retryCamera"
-            :display-name="name"
-            :photo="call.photo.value"
+            :display-name="profileName"
+            :role="role.trim()"
+            :photo="nearbyAlias ? '' : call.photo.value"
             @rename="editName"
             :swapping="switching"
             @swapped="devices.finishSwitch"
@@ -1545,11 +1968,11 @@ function mobileRaise() {
             type="button"
             class="round"
             :class="{
-              selected: effect !== 'Original' || touch.Lighting || touch.Polish || touch.Warmth,
+              selected: devices.mode.value !== 'raw',
             }"
             aria-label="Background"
             title="Background"
-            @click="show('Background')"
+            @click="toggleBackground()"
           >
             <Icon :icon="Sparkles" /><span class="desktop-label">Background</span>
           </button>
@@ -1591,7 +2014,7 @@ function mobileRaise() {
               >
                 <Icon :icon="EllipsisVertical" /></button
             ></template>
-            <button type="button" role="menuitem" @click="show('Background')">
+            <button type="button" role="menuitem" @click="toggleBackground()">
               <Icon :icon="Sparkles" />Backgrounds and effects
             </button>
             <button type="button" role="menuitem" @click="show('Device access')">
@@ -1606,7 +2029,7 @@ function mobileRaise() {
             :devices="devices"
             @test="sound.test"
             @speaker="chooseSpeaker"
-            @background="show('Background')"
+            @background="toggleBackground()"
           />
         </template>
       </div>
@@ -1616,19 +2039,21 @@ function mobileRaise() {
           class="setup"
           :class="{ invited: settings.signal && incoming?.type === 'room' }"
         >
-          <template v-if="settings.signal && !incoming">
-            <h1 class="number-title">Your Ripple Code</h1>
-            <button
-              type="button"
-              class="your-number"
-              :disabled="!address"
-              :aria-label="address ? 'Copy your code' : 'Connecting'"
-              @click="copyNumber"
-            >
-              <i :class="{ ready: !!address }"></i>
-              <span :key="address">{{ address || 'Connecting' }}</span>
-              <Icon :icon="numberCopied ? Check : Copy" />
-            </button>
+          <template v-if="settings.signal && !incoming && !inlinePreview">
+            <div class="my-code">
+              <h1 class="number-title">Your Ripple Code</h1>
+              <button
+                type="button"
+                class="your-number"
+                :disabled="!address"
+                :aria-label="address ? 'Copy your code' : 'Connecting'"
+                @click="copyNumber"
+              >
+                <i :class="{ ready: !!address }"></i>
+                <span :key="address">{{ address || 'Connecting' }}</span>
+                <Icon :icon="numberCopied ? Check : Copy" />
+              </button>
+            </div>
             <form class="dial-form" @submit.prevent="preflight(ring)">
               <label class="number-title" for="their-code">Their Ripple Code</label>
               <div class="field">
@@ -1672,36 +2097,58 @@ function mobileRaise() {
               </p></Transition
             >
           </template>
-          <template v-else>
+          <template v-else-if="!settings.signal || incoming">
             <h1>{{ incoming ? 'Ready to join?' : 'Direct call' }}</h1>
             <p>
               {{
                 incoming
                   ? incoming.type === 'room'
                     ? 'Enter with your current camera and mic settings.'
-                    : 'Join and send a reply to the person who invited you.'
+                    : 'Ripple will try to connect automatically in this browser.'
                   : 'Exchange connection details without a server.'
               }}
             </p>
             <form @submit.prevent="preflight(start)">
-              <label class="field" v-if="!settings.signal"
+              <label class="field" v-if="!settings.signal || incoming"
                 ><Icon :icon="UserRound" /><input
                   v-model="name"
+                  ref="nameInput"
                   aria-label="Your name"
-                  placeholder="Your name"
+                  placeholder="Your name (required)"
+                  required
                   autocomplete="off"
                   maxlength="32"
               /></label>
-              <button type="submit" class="pill primary" :disabled="!supportedCall">
+              <button
+                type="submit"
+                class="pill primary"
+                :class="{ 'enter-call': !!incoming }"
+                :disabled="!supportedCall || !profileName"
+              >
                 <Icon :icon="Video" /><span class="changed" :key="incoming ? 'join' : 'start'">{{
                   incoming ? 'Enter' : 'Create invite'
                 }}</span>
               </button>
+              <button
+                type="button"
+                v-if="!incoming"
+                class="pill secondary"
+                :disabled="!profileName"
+                @click="openDial"
+              >
+                <Icon :icon="Grid3x3" /><span>Use dial</span>
+              </button>
+              <button
+                type="button"
+                v-if="!incoming"
+                class="pill secondary"
+                :disabled="!profileName"
+                @click="show('Join a call')"
+              >
+                <Icon :icon="Link2" /><span>Use invite</span>
+              </button>
+              <button type="button" v-else class="pill secondary" @click="cancelInvite">Cancel</button>
             </form>
-            <button type="button" v-if="!incoming" class="pill secondary" @click="show('Join a call')">
-              <Icon :icon="Link2" /><span>Use invite</span>
-            </button>
-            <button type="button" v-else class="pill secondary" @click="cancelInvite">Cancel</button>
           </template>
           <button
             type="button"
@@ -1709,8 +2156,14 @@ function mobileRaise() {
             @click="show('Device access')"
             aria-label="Check camera and microphone"
           >
-            <Icon :icon="Video" /><span :key="access('video')">Camera · {{ access('video') }}</span>
-            <Icon :icon="Mic" /><span :key="access('audio')">Mic · {{ access('audio') }}</span>
+            <span
+              v-for="k in ['video', 'audio'] as const"
+              :key="k + access(k)"
+              class="status-chip"
+              :class="accessTone(access(k))"
+              :title="(k === 'video' ? 'Camera' : 'Microphone') + ': ' + access(k)"
+              ><i></i>{{ k === 'video' ? 'Camera' : 'Microphone' }}</span
+            >
           </button>
           <div class="security">
             <div class="ringer-slot">
@@ -1725,12 +2178,9 @@ function mobileRaise() {
                 >
                   <Icon :icon="Volume2" />Enable ringtone
                 </button>
-                <span v-else><Icon :icon="LockKeyhole" />Encrypted media</span>
+                <span v-else class="status-chip"><Icon :icon="LockKeyhole" />Encrypted</span>
               </Transition>
             </div>
-            <button type="button" class="capacity" @click="show('Call size')">
-              <Icon :icon="UsersRound" />Call size
-            </button>
           </div>
         </section>
       </Transition>
@@ -1773,7 +2223,7 @@ function mobileRaise() {
           v-if="presentation.supported"
           title="Background"
           aria-label="Background"
-          @click="show('Background')"
+          @click="toggleBackground()"
         >
           <Icon :icon="Sparkles" />
         </button>
@@ -1783,6 +2233,7 @@ function mobileRaise() {
         class="rail-tools"
         title="Meeting tools"
         aria-label="Meeting tools"
+        :aria-pressed="panel === 'Meeting tools'"
         @click="side('Meeting tools')"
       >
         <Icon :icon="Shapes" />
@@ -1818,6 +2269,7 @@ function mobileRaise() {
       :audio="enabled('audio')"
       :video="enabled('video')"
       :hand="hand"
+      :options-open="pane === 'Call options' && !closing"
       :presenting="!!display || presentation.pending.value"
       :sharing="presentation.supported"
       :emojis="call.emojis"
@@ -1835,7 +2287,7 @@ function mobileRaise() {
       @end="endMeeting"
       @speaker="chooseSpeaker"
       @test="sound.test"
-      @background="show('Background')"
+      @background="toggleBackground()"
       @settings="openSettings($event)"
       @caption="caption"
       @language="openSettings('Captions')"
@@ -1881,9 +2333,16 @@ function mobileRaise() {
       ref="dialog"
       :class="{
         closing,
+        opening,
         returning,
+        'info-dialog': pane === 'Call size' || pane === 'Privacy',
+        'wide-sheet': pane === 'Background',
+        'form-sheet': pane === 'Your name',
+        'sharing-dialog': pane === 'Share link',
         'audio-popover': !!audioAnchor,
         'preferences-page': pane === 'Settings',
+        'settings-frame': inSettings,
+        'root-change': rootChange,
         'meeting-panel': rail,
         'call-menu': conference && pane === 'Call options',
         'chat-rail': rail && pane === 'Chat',
@@ -1901,7 +2360,7 @@ function mobileRaise() {
           :title="'Back to ' + trail[trail.length - 1]?.pane"
           @click="goBack"
         >
-          <Icon :icon="ChevronLeft" />
+          <Icon :icon="ChevronLeft" /><span class="back-label">{{ trail[trail.length - 1]?.pane }}</span>
         </button>
         <h2 id="sheet-title" :key="pane">{{ pane }}</h2>
         <button v-if="audioAnchor" type="button" class="text route-done" @click="hide()">Done</button>
@@ -1909,16 +2368,30 @@ function mobileRaise() {
           <Icon :icon="X" />
         </button>
       </div>
-      <figure
-        v-if="pane === 'Background' && supported && !enabled('video') && !display"
-        class="sample-preview"
-      >
-        <img v-if="effect === 'Photo' && backdrop" :src="backdrop" alt="" />
-        <PortraitSample large :effect="effect" :settings="touch" :blur="blur" :shade="shade" />
-        <figcaption>Sample photo</figcaption>
-      </figure>
+      <BackgroundSample
+        v-if="pane === 'Background' && !inSettings && canShowSample"
+        :devices="devices"
+        :shade="shade"
+        :backdrop="backdrop"
+        :mirrored="mirrorForOthers"
+      />
+      <nav v-if="inSettings" class="settings-rail" aria-label="Settings sections">
+        <button
+          type="button"
+          v-for="item in railItems"
+          :key="item.label"
+          :aria-current="
+            (item.tab ? pane === 'Settings' && settingsTab === item.tab : pane === item.page)
+              ? 'page'
+              : undefined
+          "
+          @click="item.tab ? openSettingsTab(item.tab) : openSettingsPage(item.page!)"
+        >
+          <Icon :icon="item.icon" />{{ item.label }}
+        </button>
+      </nav>
       <div class="sheet-scroll" ref="scroller">
-        <Transition name="swap" @before-leave="lockLeaving">
+        <Transition name="swap" @before-leave="lockLeaving" @enter="pinLeaving">
           <div v-if="pane" :key="pane" class="sheet">
             <template v-if="pane === 'Edit photo'">
               <PhotoEditor
@@ -1933,45 +2406,89 @@ function mobileRaise() {
             </template>
             <template v-else-if="pane === 'Your name'">
               <form class="stack" @submit.prevent="saveName">
-                <div class="profile-picker">
-                  <button type="button" class="text" @click="file?.click()">
-                    <img v-if="profileDraft" :src="profileDraft" alt="Profile preview" /><Icon
-                      v-else
-                      :icon="ImagePlus"
-                    />{{ profileDraft ? 'Change photo' : 'Add photo' }}
-                  </button>
-                  <button type="button" class="text" v-if="profileDraft" @click="profileDraft = ''">
-                    Remove photo
-                  </button>
-                  <input
-                    type="file"
-                    ref="file"
-                    hidden
-                    accept="image/*"
-                    aria-label="Profile photo"
-                    @change="choose"
-                  />
+                <div class="profile-head">
+                  <div class="profile-picker">
+                    <Popover label="Profile photo" align="start">
+                      <template #trigger="{ toggle, expanded }"
+                        ><button
+                          type="button"
+                          class="photo-slot"
+                          :class="{ filled: !!profileDraft }"
+                          aria-label="Profile photo"
+                          aria-haspopup="menu"
+                          :aria-expanded="expanded"
+                          @click="toggle"
+                        >
+                          <img v-if="profileDraft" :src="profileDraft" alt="" /><Icon
+                            :icon="Camera"
+                          /></button
+                      ></template>
+                      <button type="button" role="menuitem" @click="openChild($event, 'Take photo')">
+                        <Icon :icon="Camera" />Take photo
+                      </button>
+                      <button type="button" role="menuitem" @click="file?.click()">
+                        <Icon :icon="ImagePlus" />{{ profileDraft ? 'Replace photo' : 'Choose photo' }}
+                      </button>
+                      <button
+                        v-if="profileDraft"
+                        type="button"
+                        role="menuitem"
+                        class="destructive"
+                        @click="updateProfilePhoto('')"
+                      >
+                        <Icon :icon="Trash2" />Remove photo
+                      </button>
+                    </Popover>
+                    <input
+                      type="file"
+                      ref="file"
+                      hidden
+                      accept="image/*"
+                      aria-label="Profile photo file"
+                      @change="choose"
+                    />
+                  </div>
+                  <div class="name-fields">
+                    <input
+                      class="display-name"
+                      aria-label="Display name"
+                      maxlength="32"
+                      v-model="nameDraft"
+                      @input="queueProfile"
+                      placeholder="Name (required)"
+                      required
+                      autocomplete="off"
+                      dir="auto"
+                    />
+                    <input
+                      class="display-name"
+                      aria-label="Role"
+                      maxlength="40"
+                      v-model="roleDraft"
+                      @input="queueProfile"
+                      placeholder="Role (optional)"
+                      autocomplete="off"
+                      dir="auto"
+                    />
+                  </div>
                 </div>
-                <input
-                  class="display-name"
-                  aria-label="Display name"
-                  maxlength="32"
-                  v-model="nameDraft"
-                  placeholder="Optional display name"
-                  autocomplete="off"
-                  dir="auto"
-                />
                 <p>
-                  Your name appears when you call. Leave it blank to join as a guest. Only connected
-                  participants see your profile photo.
+                  Your name appears when you call. Only connected participants see your profile photo.
                 </p>
-                <SwitchRow
-                  label="Remember me on this device"
-                  :checked="rememberName"
-                  @change="rememberName = $event"
-                />
-                <button type="submit" class="pill primary">Save</button>
+                <div class="profile-actions">
+                  <SwitchRow
+                    label="Remember me on this device"
+                    :checked="rememberName"
+                    @change="rememberProfile"
+                  />
+                  <button type="submit" class="pill primary finish-name" :disabled="!nameDraft.trim()">
+                    Done
+                  </button>
+                </div>
               </form>
+            </template>
+            <template v-else-if="pane === 'Take photo'">
+              <TakePhoto @photo="takenPhoto" />
             </template>
             <MeetingPanel
               v-else-if="
@@ -2006,6 +2523,9 @@ function mobileRaise() {
               <button type="button" v-if="canExpand" class="row" @click="fullscreen">
                 <Icon :icon="Maximize" />Full screen
               </button>
+              <button type="button" v-if="pipSupported && active" class="row" @click="popOut">
+                <Icon :icon="PictureInPicture2" />Pop out call
+              </button>
               <button type="button" v-if="!display" class="row" @click="openChild($event, 'Background')">
                 <Icon :icon="Sparkles" />Backgrounds and effects
               </button>
@@ -2013,10 +2533,10 @@ function mobileRaise() {
                 <Icon :icon="Hand" />{{ hand ? 'Lower hand' : 'Raise hand' }}
               </button>
               <button type="button" class="row" @click="openChild($event, 'Your name')">
-                Display name <Icon :icon="ChevronRight" />
+                <Icon :icon="UserRound" />Display name <Icon :icon="ChevronRight" />
               </button>
               <button type="button" class="row" @click="openChild($event, 'Audio devices')">
-                Audio devices <Icon :icon="Volume2" />
+                <Icon :icon="Volume2" />Audio devices <Icon :icon="ChevronRight" />
               </button>
               <button
                 v-if="sound.supported"
@@ -2025,14 +2545,14 @@ function mobileRaise() {
                 aria-label="Sounds"
                 @click="openChild($event, 'Sounds')"
               >
-                Sounds
+                <Icon :icon="Bell" />Sounds
                 <span :key="sound.settings.tone + sound.settings.ring">{{
                   sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
                 }}</span>
                 <Icon :icon="ChevronRight" />
               </button>
               <button type="button" class="row" @click="openChild($event, 'Call quality')">
-                Call quality <Icon :icon="ChevronRight" />
+                <Icon :icon="Gauge" />Call quality <Icon :icon="ChevronRight" />
               </button>
               <button
                 v-if="recording.supported && !testing"
@@ -2040,7 +2560,7 @@ function mobileRaise() {
                 class="row"
                 @click="openChild($event, 'Recording')"
               >
-                Record call <Icon :icon="CircleDot" />
+                <Icon :icon="CircleDot" />Record call <Icon :icon="ChevronRight" />
               </button>
               <template v-if="people.length && !testing"
                 ><h3>Sound on this device</h3>
@@ -2062,7 +2582,7 @@ function mobileRaise() {
                   microphone.
                 </p>
               </template>
-              <button type="button" class="pill primary" @click="hide()">Done</button>
+              <button type="button" class="pill primary" @click="goBack()">Done</button>
             </template>
             <template v-else-if="pane === 'Recording'">
               <Transition name="pop" mode="out-in">
@@ -2129,6 +2649,41 @@ function mobileRaise() {
               >
             </template>
             <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
+            <template v-else-if="pane === 'Connection required'">
+              <p>{{ connectionReason }}</p>
+              <div class="prompt-actions">
+                <button type="button" class="pill secondary" @click="hide()">Cancel</button>
+                <button type="button" class="pill primary" @click="openSettings()">Open Settings</button>
+              </div>
+            </template>
+            <template v-else-if="pane === 'Copy meeting link'">
+              <p>Select the link and copy it to your clipboard.</p>
+              <textarea
+                readonly
+                aria-label="Meeting link"
+                :value="shareLink"
+                @focus="($event.target as HTMLTextAreaElement).select()"
+              ></textarea>
+              <button type="button" class="pill primary" @click="hide()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Delete meeting?' || pane === 'Delete contact?'">
+              <p class="remove-summary">
+                Remove <strong>{{ removal?.title }}</strong> from this browser?
+              </p>
+              <div class="prompt-actions">
+                <button type="button" class="pill secondary" :disabled="removing" @click="hide()">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="pill confirm-remove"
+                  :disabled="removing"
+                  @click="confirmRemoval"
+                >
+                  Confirm
+                </button>
+              </div>
+            </template>
             <template v-else-if="pane === 'Share link'">
               <div class="link-note" :class="{ copied }">
                 <p :aria-hidden="copied">
@@ -2165,7 +2720,7 @@ function mobileRaise() {
                 <button v-if="!sharingCurrentCall" type="button" class="pill primary" @click="enterLink">
                   <Icon :icon="Video" /><span>Enter</span>
                 </button>
-                <button v-else type="button" class="pill primary" @click="hide()">Done</button>
+                <button v-else type="button" class="pill primary" @click="goBack()">Done</button>
               </div>
               <button
                 v-if="sharingCurrentCall && address"
@@ -2284,14 +2839,7 @@ function mobileRaise() {
               <Transition name="pop"
                 ><p v-if="routeError" class="error" role="status">{{ routeError }}</p></Transition
               >
-              <button type="button" class="row mic-action" @click="toggle('audio')">
-                <MicIcon :muted="!enabled('audio')" /><span
-                  class="changed"
-                  :key="String(enabled('audio'))"
-                  >{{ enabled('audio') ? 'Mute microphone' : 'Unmute microphone' }}</span
-                >
-              </button>
-              <button v-if="!audioAnchor" type="button" class="pill primary" @click="hide()">
+              <button v-if="!audioAnchor" type="button" class="pill primary" @click="goBack()">
                 Done
               </button>
             </template>
@@ -2325,10 +2873,18 @@ function mobileRaise() {
                   <button type="button" role="switch" :aria-checked="fill" @click="fill = !fill">
                     Fill video tiles<i></i>
                   </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    :aria-checked="preferences.receive === -1"
+                    @click="setQuality({ receive: preferences.receive === -1 ? 0 : -1 })"
+                  >
+                    Audio only<i></i>
+                  </button>
                 </div>
                 <p>
-                  Turn off Fill to see the entire frame as cameras rotate. Tap a name to mute or unmute
-                  someone on this device.
+                  Turn off Fill to see the entire frame as cameras rotate. Audio only turns off incoming
+                  video on this device. Tap a name to mute or unmute someone on this device.
                 </p>
                 <p>
                   Tap a participant to pin or unpin them. Keep up to two pinned. Choosing a layout clears
@@ -2351,7 +2907,50 @@ function mobileRaise() {
                 For example, eight people need seven connections each and 28 across the call.
               </p>
               <p>For larger groups, turn off video or effects to reduce the load.</p>
-              <button type="button" class="pill primary" @click="hide()">Done</button>
+              <button type="button" class="pill primary" @click="goBack()">Done</button>
+            </template>
+            <template v-else-if="pane === 'Use dial'">
+              <form class="stack dial-sheet" @submit.prevent="dialFromSheet">
+                <p>Enter the six-digit Ripple code of the person you want to call.</p>
+                <CodeBoxes v-model="dialCode" label="Ripple code" />
+                <Transition name="pop"
+                  ><p v-if="dialError" class="error" role="status">{{ dialError }}</p></Transition
+                >
+                <button type="submit" class="pill primary" :disabled="!normalizeNumber(dialCode)">
+                  <Icon :icon="Phone" /><span>Dial</span>
+                </button>
+              </form>
+            </template>
+            <template v-else-if="pane === 'Privacy'">
+              <ul class="privacy-points">
+                <li>
+                  <Icon :icon="Link2" /><span
+                    ><b>Links are keys</b>Anyone with a meeting link can join. Share it only with people
+                    you trust.</span
+                  >
+                </li>
+                <li>
+                  <Icon :icon="Lock" /><span
+                    ><b>Calls go person to person</b>Audio and video travel directly between participants
+                    and are encrypted. A direct connection can show your network address to the other
+                    person.</span
+                  >
+                </li>
+                <li>
+                  <Icon :icon="HardDrive" /><span
+                    ><b>Stored in this browser</b>Your contacts, meetings, name and settings stay on this
+                    device. Clearing the browser's data removes them.</span
+                  >
+                </li>
+                <li>
+                  <Icon :icon="Server" /><span
+                    ><b>Your own server, if you add one</b>Self-hosted signaling only helps people find
+                    each other and reconnect. Audio and video do not pass through it unless you set up a
+                    TURN relay.</span
+                  >
+                </li>
+              </ul>
+              <button type="button" class="pill primary" @click="goBack()">Done</button>
             </template>
             <template v-else-if="pane === 'Before you connect'">
               <p>
@@ -2365,23 +2964,49 @@ function mobileRaise() {
             </template>
             <template v-else-if="pane === 'Sounds'">
               <SoundPanel :sound="sound" />
-              <button type="button" class="pill primary" @click="hide()">Done</button>
+              <button type="button" class="pill primary" @click="goBack()">Done</button>
             </template>
             <template v-else-if="pane === 'Call quality'">
+              <!-- KEEP: only a connected peer has live measurements (meeting-actions.spec.ts). -->
+              <div class="rows">
+                <button type="button" class="row" @click="openChild($event, 'Video quality')">
+                  <Icon :icon="Video" />Video <Icon :icon="ChevronRight" />
+                </button>
+                <button type="button" class="row" @click="openChild($event, 'Audio quality')">
+                  <Icon :icon="AudioLines" />Audio <Icon :icon="ChevronRight" />
+                </button>
+                <button
+                  v-if="hasLiveStats"
+                  type="button"
+                  class="row"
+                  @click="openChild($event, 'Live stats')"
+                >
+                  <Icon :icon="Activity" />Live stats <Icon :icon="ChevronRight" />
+                </button>
+              </div>
+              <p>Set limits for video and audio.</p>
+            </template>
+            <template
+              v-else-if="pane === 'Video quality' || pane === 'Audio quality' || pane === 'Live stats'"
+            >
               <QualityPanel
+                :section="
+                  pane === 'Video quality' ? 'Video' : pane === 'Audio quality' ? 'Audio' : 'Live stats'
+                "
                 :preferences="preferences"
                 :mode="devices.mode.value"
                 :camera-rate="devices.cameraRate.value"
                 :count="people.length"
-                :active="active"
+                :active="hasLiveStats"
                 :connections="call.connections"
                 @change="setQuality"
-                @done="hide()"
+                @done="goBack()"
               />
             </template>
             <CallSettings
               v-else-if="pane === 'Settings'"
               :start="settingsTab"
+              @tab="settingsTab = $event"
               :options="prefs"
               @change="Object.assign(prefs, $event)"
               :devices="devices"
@@ -2393,33 +3018,30 @@ function mobileRaise() {
               @quality="setQuality"
               @speaker="chooseSpeaker"
               @test="sound.test"
-              @background="show('Background')"
+              @background="openFromSettings('Background')"
               @done="save"
             >
-              <button type="button" class="row" @click="openChild($event, 'Your name')">
-                Display name <Icon :icon="ChevronRight" />
+              <button type="button" class="row phone-only" @click="openChild($event, 'Your name')">
+                <Icon :icon="UserRound" />Display name <Icon :icon="ChevronRight" />
               </button>
-              <button type="button" class="row" @click="openChild($event, 'Audio devices')">
-                Audio devices <Icon :icon="Volume2" />
+              <button type="button" class="row phone-only" @click="openChild($event, 'Audio devices')">
+                <Icon :icon="Volume2" />Audio devices <Icon :icon="ChevronRight" />
               </button>
               <button
                 v-if="sound.supported"
                 type="button"
-                class="row sound-row"
+                class="row sound-row phone-only"
                 aria-label="Sounds"
                 @click="openChild($event, 'Sounds')"
               >
-                Sounds
+                <Icon :icon="Bell" />Sounds
                 <span :key="sound.settings.tone + sound.settings.ring">{{
                   sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
                 }}</span>
                 <Icon :icon="ChevronRight" />
               </button>
-              <button type="button" class="row" @click="openChild($event, 'Call quality')">
-                Call quality <Icon :icon="ChevronRight" />
-              </button>
-              <button type="button" class="row" @click="openChild($event, 'Device access')">
-                Camera and microphone <Icon :icon="ChevronRight" />
+              <button type="button" class="row phone-only" @click="openChild($event, 'Call quality')">
+                <Icon :icon="Gauge" />Call quality <Icon :icon="ChevronRight" />
               </button>
               <h3>Connection</h3>
               <p v-if="active">Leave the call to change connection settings.</p>
@@ -2433,18 +3055,30 @@ function mobileRaise() {
                   role="switch"
                   :disabled="active"
                   :aria-checked="inUseSignal"
+                  aria-label="Self-hosted signaling"
                   @click="settings.signal = !settings.signal"
                 >
-                  Self-hosted signaling <i></i>
+                  <span class="switch-text"
+                    >Self-hosted signaling<small
+                      >Use your own Ripple server to share call links, dial codes and reconnect
+                      calls.</small
+                    ></span
+                  ><i></i>
                 </button>
                 <button
                   type="button"
                   role="switch"
                   :disabled="active"
                   :aria-checked="settings.ice"
+                  aria-label="STUN or TURN"
                   @click="settings.ice = !settings.ice"
                 >
-                  STUN or TURN <i></i>
+                  <span class="switch-text"
+                    >STUN or TURN<small
+                      >Helps calls connect across different networks. TURN can relay audio and video when
+                      a direct connection fails.</small
+                    ></span
+                  ><i></i>
                 </button>
               </div>
               <Transition name="pop"
@@ -2485,22 +3119,37 @@ function mobileRaise() {
               </Transition>
             </CallSettings>
             <template v-else-if="pane === 'Background'">
+              <BackgroundSample
+                v-if="inSettings && canShowSample"
+                :devices="devices"
+                :shade="shade"
+                :backdrop="backdrop"
+                :mirrored="mirrorForOthers"
+              />
               <div class="rows">
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="mirrored"
-                  @click="mirrorPreference = !mirrored"
-                >
-                  Mirror my preview <i></i>
-                </button>
+                <SwitchRow
+                  v-if="supported"
+                  class="effects-switch"
+                  label="Effects"
+                  description="Turn off to show your unfiltered camera and real background."
+                  :checked="effectsEnabled"
+                  @change="devices.setEffectsEnabled"
+                />
+                <!-- KEEP: one mirror switch (owner, 18 Dec 2026). Your own tile mirrors on its own, as
+                     FaceTime does: the front camera with no effect or with Blur. -->
                 <button
                   type="button"
                   role="switch"
                   :aria-checked="mirrorForOthers"
+                  aria-label="Mirror for others"
                   @click="mirrorForOthers = !mirrorForOthers"
                 >
-                  Mirror for others <i></i>
+                  <span class="switch-text"
+                    >Mirror for others<small
+                      >Flips the video other people see. Text behind you will read backwards to
+                      them.</small
+                    ></span
+                  ><i></i>
                 </button>
               </div>
               <Transition name="pop" mode="out-in">
@@ -2527,76 +3176,88 @@ function mobileRaise() {
                 </figure>
                 <p v-else-if="!supported">Turn on the camera to check what others see.</p>
               </Transition>
-              <PanelNav v-if="supported" />
-              <h3 id="backdrops">Camera off</h3>
-              <div class="layout-choices">
-                <button type="button" :aria-pressed="!darkTile" @click="darkTile = false">
-                  <i class="swatch aura-swatch"></i>Animated
-                </button>
-                <button type="button" :aria-pressed="darkTile" @click="darkTile = true">
-                  <i class="swatch"></i>Black
-                </button>
-              </div>
+              <PanelNav v-if="supported && effectsEnabled" />
+              <!-- KEEP: no Camera off choice (owner, 18 Dec 2026). With the camera off the tile always
+                   shows the animated aura. -->
               <template v-if="supported"
-                ><h3>Camera on</h3>
-                <p v-if="display">Camera effects leave your shared screen unchanged.</p>
+                ><h3 id="backdrops">Camera on</h3>
+                <p v-if="!effectsEnabled">
+                  Effects are off. Your choices are saved for when you turn them back on.
+                </p>
+                <p v-else-if="display">Camera effects leave your shared screen unchanged.</p>
                 <p v-else-if="processing">Preparing your background</p>
                 <p v-else-if="enabled('video')">Effects are applied on this device.</p>
                 <p v-else-if="!sampleFailed">Try effects on the sample before turning on your camera.</p>
                 <button v-if="sampleFailed" type="button" class="text" @click="sampleFailed = false">
                   Retry sample
                 </button>
-                <div class="choices">
-                  <button
-                    type="button"
-                    v-for="option in ['Original', 'Blur', 'Aura'] as const"
-                    :key="option"
-                    :aria-pressed="effect === option"
-                    @click="devices.applyEffect(option)"
-                  >
-                    <span class="sample-thumb"><PortraitSample :effect="option" :shade="shade" /></span>
-                    {{ option }}
+                <div
+                  class="effect-options"
+                  :class="{ bypassed: !effectsEnabled }"
+                  :inert="!effectsEnabled"
+                >
+                  <div class="choices">
+                    <button
+                      type="button"
+                      v-for="option in ['Original', 'Blur', 'Aura'] as const"
+                      :key="option"
+                      :aria-pressed="effect === option"
+                      @click="devices.applyEffect(option)"
+                    >
+                      <span class="sample-thumb"
+                        ><PortraitSample :effect="option" :shade="shade"
+                      /></span>
+                      {{ option }}
+                    </button>
+                    <button
+                      type="button"
+                      :aria-pressed="effect === 'Photo'"
+                      @click="
+                        backgroundResult ? devices.applyEffect('Photo', backgroundResult) : file?.click()
+                      "
+                    >
+                      <span
+                        ><img v-if="backdrop" :src="backdrop" alt="" class="photo-thumb" /><Icon
+                          v-else
+                          :icon="ImagePlus" /></span
+                      >Photo
+                    </button>
+                  </div>
+                  <input
+                    ref="file"
+                    hidden
+                    type="file"
+                    accept="image/*"
+                    aria-label="Choose a photo"
+                    @change="choose"
+                  />
+                  <div class="dial-actions" v-if="backgroundFile">
+                    <button type="button" class="pill secondary" @click="editPhoto(backgroundFile)">
+                      Edit photo
+                    </button>
+                    <button type="button" class="pill secondary" @click="file?.click()">
+                      Change photo
+                    </button>
+                  </div>
+                  <button type="button" class="text" v-if="backgroundFile" @click="removePhoto">
+                    Remove photo
                   </button>
-                  <button
-                    type="button"
-                    :aria-pressed="effect === 'Photo'"
-                    @click="
-                      backgroundResult ? devices.applyEffect('Photo', backgroundResult) : file?.click()
-                    "
-                  >
-                    <span
-                      ><img v-if="backdrop" :src="backdrop" alt="" class="photo-thumb" /><Icon
-                        v-else
-                        :icon="ImagePlus" /></span
-                    >Photo
-                  </button>
+                  <div class="collapse" :class="{ open: effect === 'Blur' }" :inert="effect !== 'Blur'">
+                    <div class="collapse-inner">
+                      <label class="filter-slider"
+                        >Blur strength<input
+                          v-model.number="blur"
+                          type="range"
+                          min="4"
+                          max="28"
+                          :style="{ '--level': ((blur - 4) / 24) * 100 + '%' }"
+                      /></label>
+                    </div>
+                  </div>
+                  <Appearance :devices="devices" />
                 </div>
-                <input
-                  ref="file"
-                  hidden
-                  type="file"
-                  accept="image/*"
-                  aria-label="Choose a photo"
-                  @change="choose"
-                />
-                <div class="dial-actions" v-if="backgroundFile">
-                  <button type="button" class="pill secondary" @click="editPhoto(backgroundFile)">
-                    Edit photo
-                  </button>
-                  <button type="button" class="pill secondary" @click="file?.click()">
-                    Change photo
-                  </button>
-                </div>
-                <button type="button" class="text" v-if="backgroundFile" @click="removePhoto">
-                  Remove photo
-                </button>
-                <Transition name="pop"
-                  ><label v-if="effect === 'Blur'"
-                    >Blur strength<input v-model.number="blur" type="range" min="4" max="28" /></label
-                ></Transition>
-                <Appearance :devices="devices" />
               </template>
-              <button type="button" class="pill primary" @click="hide()">Done</button>
+              <button type="button" class="pill primary" @click="goBack()">Done</button>
             </template>
             <template v-else-if="pane === 'Join a call'">
               <p>
@@ -2623,11 +3284,12 @@ function mobileRaise() {
             </template>
             <template v-else-if="pane === 'Invite someone' || pane === 'Send your reply'">
               <p v-if="answering">
-                Send this reply back to your caller to finish connecting. Keep this page open.
+                Automatic connection is unavailable for this direct invite. Send your reply to the caller
+                or ask them for a shared link.
               </p>
               <p v-else>
-                Send this one-time link privately. Paste their reply below. Direct calls work best on the
-                same network.
+                Share this one-time link privately. Tabs in this browser connect automatically. For other
+                devices, use Share link with signaling on.
               </p>
               <Transition name="pop" mode="out-in" @before-leave="lockLeaving"
                 ><div v-if="busy" class="loading" role="status"><i></i>Preparing connection</div>
@@ -2657,20 +3319,32 @@ function mobileRaise() {
                     </button>
                   </div>
                   <template v-if="!answering">
-                    <textarea
-                      v-model="response"
-                      placeholder="Paste their reply"
-                      aria-label="Their reply"
-                      spellcheck="false"
-                    ></textarea>
                     <button
                       type="button"
-                      class="pill secondary"
-                      :disabled="!response.trim()"
-                      @click="submitReply"
+                      class="text"
+                      :aria-expanded="manualReply"
+                      @click="manualReply = !manualReply"
                     >
-                      Connect
+                      Use a manual reply
                     </button>
+                    <Transition name="pop">
+                      <div class="stack" v-if="manualReply">
+                        <textarea
+                          v-model="response"
+                          placeholder="Paste their reply"
+                          aria-label="Their reply"
+                          spellcheck="false"
+                        ></textarea>
+                        <button
+                          type="button"
+                          class="pill secondary"
+                          :disabled="!response.trim()"
+                          @click="submitReply"
+                        >
+                          Connect
+                        </button>
+                      </div>
+                    </Transition>
                     <button type="button" class="text" @click="replaceInvite">
                       <Icon :icon="RefreshCw" />Replace invite
                     </button>

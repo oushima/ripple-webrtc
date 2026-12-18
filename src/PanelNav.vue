@@ -19,7 +19,11 @@ function reveal(id: string) {
 }
 </script>
 <template>
-  <nav class="effects-sections" aria-label="Video effects">
+  <nav
+    class="effects-sections"
+    aria-label="Video effects"
+    :style="{ '--index': tabs.findIndex(([, id]) => id === current) }"
+  >
     <button
       type="button"
       v-for="[title, id] in tabs"

@@ -111,38 +111,42 @@
   max-width: 320px;
   font-weight: 400;
 }
+/* iOS switch geometry: 51 x 31 track, 27 px knob, 2 px inset. The knob
+   rides a snappy spring; the track colour fades. One rule for every switch. */
 .shell .preferences button[role='switch'] i,
 .shell button.option-row i {
-  width: 39px;
-  height: 24px;
-  border-radius: 20px;
-  position: relative;
-  background: var(--field);
-  box-shadow: 0 0 0 1.5px var(--muted) inset;
+  width: 51px;
+  height: 31px;
+  padding: 2px;
+  border-radius: 16px;
+  background: var(--switch-off);
+  box-shadow: none;
   flex: none;
-  transition: background-color 75ms var(--ui-ease);
+  transition: background-color 200ms ease;
 }
 .shell .preferences button[role='switch'] i:after,
 .shell button.option-row i:after {
   content: '';
-  position: absolute;
-  inset: 5px auto auto 5px;
-  width: 14px;
-  height: 14px;
-  background: var(--muted);
+  position: static;
+  width: 27px;
+  height: 27px;
+  background: #fff;
   border-radius: 50%;
-  transition: transform 75ms var(--ui-ease);
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.15),
+    0 1px 1px rgb(0 0 0 / 0.16);
+  transition: transform 300ms var(--spring-snappy);
   transform: none;
 }
 .shell .preferences button[aria-checked='true'] i,
 .shell button.option-row[aria-checked='true'] i {
-  background: var(--action);
+  background: var(--green);
   box-shadow: none;
 }
 .shell .preferences button[aria-checked='true'] i:after,
 .shell button.option-row[aria-checked='true'] i:after {
-  background: var(--surface);
-  transform: translateX(15px) scale(1.25);
+  background: #fff;
+  transform: translateX(20px);
 }
 .preferences-body .menu-anchor {
   width: min(310px, 100%);
@@ -278,7 +282,7 @@
   height: 3px;
   border-radius: 4px;
   scale: 0 1;
-  transition: scale 180ms var(--ui-ease);
+  transition: scale 300ms var(--ui-ease);
 }
 .effects-sections button[aria-pressed='true']:after {
   scale: 1;
@@ -292,6 +296,49 @@
   height: auto;
   min-height: 58px;
 }
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.shell dialog .profile-actions .option-row {
+  flex: 1 1 245px;
+  min-width: 0;
+}
+.shell dialog .profile-actions .finish-name {
+  flex: 1 0 94px;
+  width: auto;
+  min-height: 48px;
+  padding-inline: 18px;
+  background: var(--brand, #138241);
+  color: white;
+}
+.shell dialog .profile-actions .finish-name:disabled {
+  opacity: 0.55;
+}
+.shell:not(#_) dialog .sheet .rows > .effects-switch.option-row {
+  height: auto;
+  padding-block: 12px;
+}
+.shell dialog .profile-actions .option-row {
+  border-radius: 12px;
+  background: var(--field);
+  padding-block: 10px;
+}
+.effect-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity var(--short);
+}
+.effect-options.bypassed {
+  pointer-events: none;
+  opacity: 0.46;
+}
+.quality-tabs:has(> :nth-child(2):last-child) {
+  grid-template-columns: repeat(2, 1fr);
+}
 .sample-thumb,
 .sample-preview {
   position: relative;
@@ -304,6 +351,15 @@
   border-radius: 16px;
   background: var(--field);
   overflow: hidden;
+}
+/* KEEP: the Settings photo and controls belong to the same moving pane.
+   A separate grid row left the photo behind (meeting-actions.spec.ts). */
+.shell:not(#_):not(#_) dialog .sheet > .sample-preview {
+  width: 100%;
+  margin: 0;
+}
+.sample-preview.mirror :is(img, .portrait-sample) {
+  transform: scaleX(-1);
 }
 .sample-preview img,
 .portrait-sample {

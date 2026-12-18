@@ -1,6 +1,6 @@
 // Original short scores in sixteenth notes. Pitches are MIDI note numbers.
 type Note = [step: number, pitch: number, length?: number, accent?: number]
-type Voice = 'pulse' | 'strings' | 'marimba' | 'keys' | 'bell' | 'drop' | 'flute' | 'bass'
+type Voice = 'pulse' | 'strings' | 'marimba' | 'keys' | 'bell' | 'drop' | 'flute' | 'horn' | 'bass'
 type Score = {
   bpm: number
   beats: number
@@ -321,6 +321,45 @@ export const tones: Ringtone[] = [
       ],
     },
   },
+  {
+    name: 'Skyline',
+    description: 'Horns & strings',
+    file: 'skyline-b3d34a7d.mp3',
+    bytes: 328860,
+    duration: 30,
+    bpm: 128,
+    beats: 16,
+    parts: {
+      // The horn pickups on step 14 carry across the next downbeat.
+      // prettier-ignore
+      horn: [
+        [0, 62, 2.1, 0.94], [3, 67, 3.75], [7, 71, 1.55, 0.9], [10, 69, 1.6, 0.8], [12, 67, 1.45, 0.73], [14, 74, 5.25],
+        [20, 69, 2.75, 0.9], [23, 66, 4.6, 0.81],
+        [32, 59, 2, 0.91], [35, 64, 3.7], [39, 67, 1.68, 0.86], [42, 66, 1.6, 0.79], [44, 64, 1.38, 0.72], [46, 71, 5.1],
+        [52, 67, 1.6, 0.91], [54, 64, 1.6, 0.82], [56, 62, 4.6, 0.92],
+      ],
+      // prettier-ignore
+      strings: [
+        [4, 59, 2, 0.34], [4, 62, 2, 0.32], [12, 59, 1.8, 0.3], [12, 62, 1.8, 0.3],
+        [20, 57, 2, 0.32], [20, 62, 2, 0.32], [26, 74, 2, 0.57], [28, 78, 1.3, 0.61], [29, 81, 1.3, 0.46], [30, 78, 1.42, 0.48],
+        [36, 55, 2, 0.33], [36, 59, 2, 0.32], [44, 55, 1.8, 0.31], [44, 59, 1.8, 0.31],
+        [51, 60, 2, 0.36], [51, 64, 2, 0.36], [59, 69, 1.2, 0.34], [60, 74, 1.4, 0.49], [62, 78, 1.4, 0.43],
+      ],
+      // prettier-ignore
+      bass: [
+        [0, 43, 4, 0.72], [6, 50, 2.3, 0.45], [10, 43, 2.5, 0.44],
+        [16, 42, 4, 0.67], [22, 50, 2.3, 0.45], [26, 42, 2.5, 0.44],
+        [32, 40, 4, 0.72], [38, 47, 2.3, 0.45], [42, 40, 2.5, 0.44],
+        [48, 48, 5, 0.63], [56, 50, 4, 0.62],
+      ],
+      bell: [
+        [3, 79, 5, 0.18],
+        [14, 86, 6, 0.14],
+        [35, 76, 4, 0.15],
+        [46, 83, 5, 0.14],
+      ],
+    },
+  },
 ]
 export const defaultTone = tones[0]
 const cues = {
@@ -487,12 +526,21 @@ const partials: Record<Voice, number[][]> = {
     [3, 0.02, 0.72],
     [0.997, 0.035, 1],
   ],
+  horn: [
+    [1, 0.107, 1],
+    [2, 0.088, 0.94],
+    [3, 0.046, 0.83],
+    [4, 0.023, 0.75],
+    [5, 0.009, 0.61],
+  ],
   bass: [
     [1, 0.17, 1],
     [2, 0.09, 0.83],
     [3, 0.035, 0.61],
   ],
 }
+
+const attackSeconds: Partial<Record<Voice, number>> = { flute: 0.039, horn: 0.026, keys: 0.012 }
 
 export async function renderSound(sound: Sound) {
   const song: Score = typeof sound === 'string' ? cues[sound] : sound
@@ -515,10 +563,12 @@ export async function renderSound(sound: Sound) {
     drop: 0.12,
     bell: 0.22,
     flute: -0.12,
+    horn: -0.05,
     bass: 0,
   }
   for (const [instrument, notes] of Object.entries(song.parts)) {
     const voice = instrument as Voice
+    const rise = attackSeconds[voice] ?? 0.004
     const pan = audio.createStereoPanner()
     pan.pan.value = stereo[voice]
     pan.connect(dry)
@@ -527,10 +577,7 @@ export async function renderSound(sound: Sound) {
       const hz = 440 * 2 ** ((pitch - 69) / 12)
       for (const [ratio, amp, decay] of partials[voice]) {
         const end = Math.min(duration - 0.012, start + ((length * beat) / 4) * decay)
-        const attack = Math.min(
-          (end - start) / 4,
-          voice === 'flute' ? 0.039 : voice === 'keys' ? 0.012 : 0.004,
-        )
+        const attack = Math.min((end - start) / 4, rise)
         const oscillator = audio.createOscillator()
         const envelope = audio.createGain()
         const frequency = hz * ratio
@@ -546,7 +593,7 @@ export async function renderSound(sound: Sound) {
         envelope.gain.linearRampToValueAtTime(peak, start + attack)
         if (voice === 'pulse')
           envelope.gain.linearRampToValueAtTime(peak * 0.75, start + (end - start) * 0.68)
-        if (voice === 'flute')
+        if (voice === 'flute' || voice === 'horn')
           envelope.gain.linearRampToValueAtTime(peak * 0.73, start + (end - start) * 0.58)
         envelope.gain.exponentialRampToValueAtTime(0.00005, end)
         envelope.gain.linearRampToValueAtTime(0, end + 0.002)

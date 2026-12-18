@@ -10,6 +10,8 @@ export type Sample = {
   blur: number
   shade: number
   settings: Adjustments
+  /** Aura's animation clock in ms; the aura is still without it. */
+  time?: number
 }
 
 async function image(base: string, file: string) {
@@ -30,6 +32,7 @@ const thumb = new OffscreenCanvas(256, 144)
 const small = thumb.getContext('2d')!
 const aura = new OffscreenCanvas(width, height)
 let tone = -1
+let paintAura: ((time: number) => void) | undefined
 
 function render(job: Sample, photo: ImageBitmap, mask: ImageBitmap) {
   const { width: w, height: h } = canvas
@@ -43,10 +46,12 @@ function render(job: Sample, photo: ImageBitmap, mask: ImageBitmap) {
     ctx.globalCompositeOperation = 'destination-over'
     if (room) ctx.drawImage(room, 0, 0, w, h)
     if (job.effect === 'Aura') {
-      if (tone !== job.shade) {
-        painter(aura, job.shade)(0)
+      // The large sample moves like the real Aura: each request carries the clock.
+      if (tone !== job.shade || !paintAura) {
+        paintAura = painter(aura, job.shade)
         tone = job.shade
       }
+      paintAura(job.time ?? 0)
       ctx.drawImage(aura, 0, 0, w, h)
     }
     // A selected personal photo stays behind the transparent canvas in the UI.

@@ -751,7 +751,7 @@ test('six-digit codes dial across browsers and show editable names', async ({ br
       await button(p, 'Display name').click()
     } else await button(p, 'Edit display name').click()
     await p.getByLabel('Display name', { exact: true }).fill(name)
-    await button(p, 'Save').click()
+    await button(p, 'Done').click()
     await expect(p.locator('dialog')).not.toBeVisible()
   }
   try {

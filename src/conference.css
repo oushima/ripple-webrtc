@@ -9,20 +9,23 @@
 .shell.conference,
 .conference dialog,
 .shell.compact-call:not(.telephone) {
-  --page: #131314;
-  --ink: #e3e3e3;
+  /* Apple's dark system greys: black base, #1c1c1e elevated, #2c2c2e and
+     #3a3a3c fills. Secondary text #aeaeb2 is 7.6:1 on #1c1c1e. */
+  --page: #000;
+  --ink: #f5f5f7;
   --white: #fff;
-  --muted: #c4c7c5;
-  --surface: #1e1f20;
-  --field: #282a2c;
-  --hover: #414345;
-  --control: #333537;
-  --accent: #134c36;
-  --action: #8aefbd;
-  --green: #81ecac;
-  --on-green: #062917;
-  --menu-bg: #282a2c;
-  --menu-hover: #444746;
+  --muted: #aeaeb2;
+  --surface: #1c1c1e;
+  --field: #2c2c2e;
+  --hover: #3a3a3c;
+  --control: #2c2c2e;
+  --accent: var(--brand-deep);
+  --action: var(--brand-light);
+  --green: var(--brand);
+  --on-green: var(--on-brand);
+  --switch-off: rgb(120 120 128 / 0.32);
+  --menu-bg: #2c2c2e;
+  --menu-hover: #3a3a3c;
   --shadow: none;
   --letter-lift: none;
   --veil: #0005;
@@ -63,6 +66,13 @@
   margin: 0 16px 88px;
   padding: 0;
   flex: 1;
+  /* KEEP: the stage resizes with the side sheet instead of snapping when it closes. */
+  transition: margin-right var(--push-time, 300ms) var(--push-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.conference main {
+    transition: none;
+  }
 }
 .shell.conference.has-rail main {
   margin-right: 394px;
@@ -257,11 +267,16 @@
   pointer-events: none;
   z-index: 5;
 }
-.conference .room-actions button:hover,
-.shell.conference .tools button:hover,
-.rail-tools:hover,
-.rail-head button:hover {
-  background: var(--hover);
+/* Hover only where a pointer hovers, and never over a pressed control:
+   a tapped iPad kept the grey under the dark green label at 1.38:1, and the
+   tools rule leaked into the invite dialog's mint button (conf-02). */
+@media (hover: hover) {
+  .conference .room-actions button:not([aria-pressed='true']):hover,
+  .shell.conference > header .tools button:hover,
+  .rail-tools:hover,
+  .rail-head button:hover {
+    background: var(--hover);
+  }
 }
 .call-dock {
   bottom: 8px;
@@ -385,8 +400,10 @@
 .dock-tray .menu-anchor {
   flex: 1;
 }
-.dock-tray button:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .dock-tray button:hover {
+    background: var(--hover);
+  }
 }
 .reaction-strip {
   width: 100%;
@@ -404,6 +421,9 @@
 .shell .meeting-panel {
   margin: 0;
   inset: 64px 16px 88px auto;
+  /* KEEP: stays above the stage while the stage resizes under it. */
+  position: fixed;
+  z-index: 9;
   width: 360px;
   max-width: none;
   max-height: none;
@@ -447,7 +467,7 @@
   gap: 8px;
   padding: 0 16px 20px;
   overflow: auto;
-  animation: arrive 200ms var(--ui-ease);
+  animation: arrive 360ms var(--ui-ease);
 }
 .rail-body > button,
 .timer-form button,
@@ -460,10 +480,14 @@
   justify-content: flex-start;
   gap: 16px;
 }
-.rail-body > button:hover {
-  background: var(--control);
+@media (hover: hover) {
+  .rail-body > button:hover {
+    background: var(--control);
+  }
 }
-.rail-body > button span {
+/* KEEP: :not(.icon). The icon is a span too; flex: 1 stretched it to 197px
+   and pushed every Meeting tools label to the right edge (17 Dec 2026). */
+.rail-body > button span:not(.icon) {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -593,15 +617,15 @@
   height: 48px;
   min-height: 48px;
   justify-content: flex-start;
-  flex-direction: row-reverse;
+  flex-direction: row;
+  gap: 12px;
   padding: 0 12px;
 }
-.call-menu .sheet .row:has(.icon:first-child) {
-  flex-direction: row;
-}
-.call-menu .sheet .row:hover {
-  background: var(--field);
-  border-radius: 12px;
+/* Every row is icon, label, then an optional trailing chevron (conf-01). */
+@media (hover: hover) {
+  .call-menu .sheet .row:hover {
+    background: var(--field);
+  }
 }
 .call-menu .sheet-head {
   height: 44px;
@@ -714,7 +738,7 @@ button.hand-note {
 }
 .left-call button:last-child {
   background: var(--green);
-  color: #082116;
+  color: var(--on-green);
   border: 0;
 }
 .prejoin .stage {
@@ -775,11 +799,17 @@ button.hand-note {
   width: min(240px, 100%);
   margin: 16px auto 28px;
 }
+/* KEEP: the label-only grid put the visible camera and Enter group
+   16px left of Cancel. Measure both edges in callback.spec.ts. */
+.shell .setup .pill.enter-call {
+  display: flex;
+  justify-content: center;
+}
 .shell.prejoin .setup.invited .primary {
   height: 56px;
   margin: 0;
   font: 500 15px var(--ui);
-  color: #082116;
+  color: var(--on-green);
   text-shadow: none;
 }
 .shell.prejoin .setup.invited .secondary {
@@ -874,8 +904,8 @@ button.hand-note {
     border-radius: 14px;
   }
   .shell.prejoin .stage .controls .round.selected {
-    background: #8aefbd;
-    color: #062917;
+    background: var(--green);
+    color: var(--on-green);
   }
   .prejoin .desktop-label {
     display: none;
@@ -1084,8 +1114,8 @@ button.hand-note {
     color: white;
   }
   .shell.prejoin .stage .controls .round.selected {
-    background: #8aefbd;
-    color: #062917;
+    background: var(--green);
+    color: var(--on-green);
   }
   .shell.prejoin .stage .controls .round {
     gap: 0;
@@ -1253,4 +1283,13 @@ button.hand-note {
 }
 .phone-screen .reaction small {
   color: white;
+}
+
+/* KEEP: only the popover itself animates; its rows and header stay still while
+   it opens, closes and when the pane key changes. */
+.call-menu .sheet,
+.call-menu .sheet-head,
+.call-menu .sheet-head > * {
+  animation: none !important;
+  transition: none;
 }

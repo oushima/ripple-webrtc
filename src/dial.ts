@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { token, validId } from './invites'
+import { useNearby, type Neighbour } from './nearby'
 
 const numberPattern = /^\d{6}$/
 export function cleanNumber(value: string) {
@@ -13,7 +14,7 @@ export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
 
 // A line socket has no media. Only the server can pair two reserved codes.
 export function useDial(
-  join: (room: string, peer: string, label: string) => void,
+  join: (room: string, peer: string, label: string, alias: string) => void,
   feedback: (event: 'unavailable' | 'noAnswer') => void,
 ) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
@@ -32,14 +33,18 @@ export function useDial(
     request = '',
     retry = 0,
     timer = 0
+  const nearby = useNearby(transmit)
+  let selectedNearby = false
   function clear(next: typeof state.value, reason = '') {
     clearTimeout(timer)
     state.value = next
+    selectedNearby = false
     callerName.value = peer.value = request = ''
     message.value = reason
   }
   function disconnect() {
     clearTimeout(timer)
+    nearby.stop('', false)
     const prev = socket
     socket = undefined
     busyId = ''
@@ -59,12 +64,15 @@ export function useDial(
     if (wanted) timer = window.setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(4, retry++)))
   }
   function send(type: string, to?: string, name?: string, id = request) {
+    return transmit({ type, id, number: to, name })
+  }
+  function transmit(payload: object) {
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       lost()
       return false
     }
     try {
-      socket.send(JSON.stringify({ type, id, number: to, name }))
+      socket.send(JSON.stringify(payload))
       return true
     } catch {
       lost()
@@ -116,7 +124,12 @@ export function useDial(
         if (socket === ws) lost()
       }
       ws.onmessage = (e) => {
-        if (ws !== socket || typeof e.data !== 'string' || e.data.length > 1024) return
+        if (
+          ws !== socket ||
+          typeof e.data !== 'string' ||
+          e.data.length > (nearby.stage.value === 'connecting' ? 65536 : 1024)
+        )
+          return
         let m
         try {
           m = JSON.parse(e.data)
@@ -137,6 +150,10 @@ export function useDial(
           return
         }
         if (!validId(m.id)) return
+        if (m.type.startsWith('nearby')) {
+          nearby.receive(m)
+          return
+        }
         if (m.type === 'incoming' && typeof m.number === 'string' && numberPattern.test(m.number)) {
           if (occupied || state.value !== 'ready') {
             ws.send(JSON.stringify({ type: 'decline', id: m.id }))
@@ -159,15 +176,17 @@ export function useDial(
         if (
           m.type === 'answered' &&
           validId(m.room) &&
-          m.number === peer.value &&
+          typeof m.number === 'string' &&
+          numberPattern.test(m.number) &&
+          (selectedNearby || m.number === peer.value) &&
           ['ringing', 'answering'].includes(state.value)
         ) {
-          const recipient = peer.value,
+          const recipient = m.number,
             label = callerName.value
           busyId = request
           occupied = true
           clear('busy')
-          join(m.room, recipient, label)
+          join(m.room, recipient, label, typeof m.name === 'string' ? m.name.slice(0, 32) : '')
           return
         }
         const messages: Record<string, string> = {
@@ -216,6 +235,23 @@ export function useDial(
       timeout()
     }
   }
+  function dialNearby(person: Neighbour) {
+    if (
+      state.value !== 'ready' ||
+      nearby.stage.value !== 'visible' ||
+      !nearby.people.value.some((p) => p.id === person.id)
+    )
+      return
+    request = token()
+    selectedNearby = true
+    callerName.value = person.name
+    peer.value = ''
+    message.value = ''
+    if (transmit({ type: 'dial-nearby', id: request, to: person.id })) {
+      state.value = 'ringing'
+      timeout()
+    }
+  }
   function accept() {
     if (state.value === 'incoming' && send('accept')) state.value = 'answering'
   }
@@ -229,6 +265,8 @@ export function useDial(
     callerName,
     peer,
     message,
+    nearby,
+    dialNearby,
     start,
     accept,
     cancel,

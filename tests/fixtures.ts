@@ -193,6 +193,7 @@ async function direct(a: Page, b: Page) {
   await b.getByLabel('Invite link').fill(link)
   await button(b, 'Join call').click()
   const reply = await code(b)
+  await button(a, 'Use a manual reply').click()
   await a.getByLabel('Their reply').fill(reply)
   await button(a, 'Connect').click()
   await expect(a.locator('dialog')).not.toBeVisible()

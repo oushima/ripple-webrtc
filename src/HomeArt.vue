@@ -3,7 +3,9 @@ defineProps<{ calls: boolean }>()
 </script>
 
 <template>
-  <svg v-if="calls" class="home-art" width="352" height="150" viewBox="0 0 352 150" aria-hidden="true">
+  <!-- KEEP: each viewBox is cropped to the drawing (measured ink bounds), so the empty state is
+       centred on what you see, not on blank margins inside the picture (owner, 18 Dec 2026). -->
+  <svg v-if="calls" class="home-art" width="352" height="141" viewBox="0 5 352 141" aria-hidden="true">
     <image href="/calls-09c33902.webp" width="352" height="150" />
     <path
       class="greeting"
@@ -18,8 +20,8 @@ defineProps<{ calls: boolean }>()
     v-else
     class="home-art meetings-art"
     width="320"
-    height="180"
-    viewBox="0 0 320 180"
+    height="158"
+    viewBox="0 12 320 158"
     aria-hidden="true"
   >
     <image href="/meetings-cd1425dc.webp" width="320" height="180" />

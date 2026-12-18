@@ -119,7 +119,7 @@ test('profile crop uses the peer channel only and removal updates a connected pa
     await button(host, 'Flip left/right').click()
     await button(host, 'Use photo').click()
     await expect(host.getByAltText('Profile preview')).toBeVisible()
-    await button(host, 'Save').click()
+    await button(host, 'Done').click()
     const local = '.local .avatar img'
     await expect(host.locator(local)).toBeVisible()
     expect(await pixels(host, local)).toEqual([
@@ -147,7 +147,7 @@ test('profile crop uses the peer channel only and removal updates a connected pa
     expect(await guest.locator(remote).getAttribute('src')).toMatch(/^data:image\/jpeg;base64,/)
     await button(host, 'Edit display name').click()
     await button(host, 'Remove photo').click()
-    await button(host, 'Save').click()
+    await button(host, 'Done').click()
     await expect(guest.locator(remote)).toHaveCount(0)
     expect(uploads).toEqual([])
     expect(await host.evaluate(() => window.sources.length)).toBe(0)

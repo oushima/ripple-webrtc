@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import {
   X,
+  Search,
   Timer,
   Pin,
   PinOff,
@@ -69,15 +70,15 @@ async function copy() {
     </div>
     <div class="rail-body" :key="panel">
       <template v-if="panel === 'People'">
-        <button v-if="!testCall" type="button" class="panel-primary" @click="$emit('invite')">
-          <Icon :icon="UserRoundPlus" />Add people
-        </button>
-        <input
-          type="search"
-          placeholder="Search for people"
-          aria-label="Search for people"
-          v-model="filter"
-        />
+        <label class="panel-search">
+          <Icon :icon="Search" />
+          <input
+            type="search"
+            placeholder="Search for people"
+            aria-label="Search for people"
+            v-model="filter"
+          />
+        </label>
         <h3>Contributors ({{ people.length + 1 }})</h3>
         <button
           v-for="p in matches"
@@ -92,6 +93,9 @@ async function copy() {
           ><Icon v-if="p.hand" :icon="Hand" /><Icon :icon="pins.includes(p.id) ? PinOff : Pin" />
         </button>
         <button v-if="hand" type="button" @click="$emit('lower')">Lower my hand</button>
+        <button v-if="!testCall" type="button" class="panel-primary panel-foot" @click="$emit('invite')">
+          <Icon :icon="UserRoundPlus" />Add people
+        </button>
       </template>
       <template v-else-if="panel === 'Meeting tools'">
         <button type="button" v-if="recordable" @click="$emit('record')">

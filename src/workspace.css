@@ -1,24 +1,22 @@
-@font-face {
-  font-family: Google Sans;
-  src: url('/google-sans.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-}
+/* The system font (SF Pro on Apple devices) replaces Google Sans. The file
+   stays in public/ because release.mjs pins its digest. */
 :root {
-  --ui: 'Google Sans', var(--font);
+  --ui: var(--font);
   --paper: #fff;
-  --charcoal: #1f1f1f;
-  --sub: #444746;
-  --mint: #c5f3d9;
-  --pine: #095a38;
-  --glow: linear-gradient(112deg, #88db82, #36d4b8);
-  --pop-shadow: 0 2px 6px #0003, 0 1px 3px #0002;
-  --menu-ease: cubic-bezier(0.38, 1.21, 0.22, 1);
-  --row-ease: cubic-bezier(0.42, 1.67, 0.21, 0.9);
-  --ui-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --button-ease: 200ms steps(6, jump-none);
-  --soft: #eef5f1;
+  --charcoal: #121a17;
+  --sub: #4f5a55;
+  /* Tint, 17 Dec 2026: white on #0f8045 is 5.01:1 and #0b6b3a text is
+     6.61:1 on white and 5.62:1 on --mint (WCAG, computed). The old
+     #25d366 fill measured 1.98:1 under its white label. */
+  --mint: var(--brand-tint);
+  --pine: var(--brand-text);
+  --glow: var(--green);
+  --pop-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 10px 30px -6px rgb(0 0 0 / 0.18);
+  --menu-ease: var(--spring-snappy);
+  --row-ease: var(--spring-smooth);
+  --ui-ease: var(--spring-smooth);
+  --button-ease: 180ms ease-out;
+  --soft: var(--brand-wash);
   --menu-bg: var(--surface);
   --menu-hover: var(--hover);
 }
@@ -29,14 +27,27 @@
 .home * {
   box-sizing: border-box;
 }
-.home {
+.home,
+.shell.workspace,
+.shell.prejoin,
+.shell:has(.left-call) {
+  --page: var(--paper);
   --ink: var(--charcoal);
   --action: var(--pine);
   --surface: var(--paper);
   --muted: var(--sub);
-  --menu-bg: #f1f5f2;
-  --menu-hover: #e1eae4;
+  --menu-bg: var(--brand-menu);
+  --menu-hover: var(--brand-menu-hover);
   --field: var(--soft);
+  --accent: var(--mint);
+  --hover: var(--menu-hover);
+  --on-green: var(--on-brand);
+  --letter-lift: none;
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--paper);
+}
+.home {
   background: var(--paper);
   color: var(--charcoal);
   color-scheme: light;
@@ -73,12 +84,17 @@
   padding: 0 14px;
   color: var(--sub);
 }
-.home button:hover:enabled {
-  background-color: #1f1f1f0d;
+/* Hover only with a pointer that hovers: a tap left a grey tile behind on
+   phones (verify HOME-7). */
+@media (hover: hover) and (pointer: fine) {
+  .home button:hover:enabled {
+    background-color: rgb(118 118 128 / 0.12);
+  }
 }
+/* Press: a quick uniform shrink, never a shape morph (audit H9). */
 .home button:active:enabled,
 .choice-trigger:active:enabled {
-  border-radius: 12px;
+  scale: 0.96;
   transform: none;
 }
 .home-head {
@@ -119,7 +135,7 @@
 }
 .home-join form {
   gap: 16px;
-  background: #eaf1ed;
+  background: var(--brand-tint);
   border-radius: 32px;
   height: 48px;
   width: min(384px, 36vw);
@@ -150,8 +166,8 @@
 }
 .home-join form button {
   width: 64px;
-  background: var(--pine);
-  color: white;
+  background: var(--green);
+  color: var(--on-green);
 }
 .home-join form button:disabled {
   background: rgb(31 31 31/0.12);
@@ -178,7 +194,7 @@
   margin-left: 10px;
   width: 42px;
   height: 42px;
-  background: var(--glow);
+  background: var(--mint);
   color: var(--pine);
   padding: 3px;
 }
@@ -189,14 +205,14 @@
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid var(--paper);
-  background: var(--pine);
-  color: white;
+  background: var(--green);
+  color: var(--on-green);
   display: grid;
   place-items: center;
 }
 .home .new-action {
   background: var(--glow);
-  color: #082116;
+  color: var(--on-green);
   width: 89px;
   height: 48px;
   padding: 0;
@@ -249,7 +265,7 @@
 .home-content {
   max-width: min(1052px, calc(80% + 12px));
   margin: auto;
-  animation: arrive 200ms var(--ui-ease);
+  animation: arrive 360ms var(--ui-ease);
 }
 .calendar-bar {
   display: flex;
@@ -369,7 +385,7 @@
 .find-box {
   padding: 20px;
   border-radius: 28px;
-  background: #eff5f1;
+  background: var(--brand-wash);
   box-shadow: var(--pop-shadow);
 }
 .find-box form {
@@ -420,6 +436,7 @@
   overflow-wrap: anywhere;
 }
 .agenda {
+  container: agenda / inline-size;
   margin-top: 24px;
   display: grid;
   gap: 8px;
@@ -430,22 +447,120 @@
   border-radius: 20px;
   gap: 12px;
 }
-.agenda-item div {
+.agenda-details {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
 }
-.agenda-item div span {
+.agenda-details span {
   display: block;
   font-size: 14px;
   color: var(--muted);
 }
-.agenda-item button:not(.new-action) {
-  width: 40px;
-  padding: 0;
+.agenda-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.home .agenda-item .agenda-action {
+  flex: none;
+  width: auto;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  gap: 7px;
+  color: var(--action);
+  white-space: nowrap;
+}
+.home .agenda-item .agenda-action.copied {
+  background: var(--accent);
+}
+.home .agenda-item .agenda-action.delete-entry {
+  color: #c72435;
 }
 .agenda-item .icon {
   width: 20px;
+}
+.agenda-title,
+.copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* A calendar entry can be a link or a download button. Both use the same hit area. */
+.home .calendar-action .menu-list:not(#_) {
+  background: var(--surface);
+}
+.home .calendar-action .menu-list:not(#_) > :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font: 400 15px/20px var(--ui);
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+}
+.home .calendar-action .menu-list:not(#_) > :is(a, button) .icon {
+  color: var(--action);
+}
+.home .calendar-action .menu-list:not(#_) > :is(a, button):is(:hover, :focus-visible) {
+  background: #11813f;
+  color: white;
+}
+.home .calendar-action .menu-list:not(#_) > :is(a, button):is(:hover, :focus-visible) .icon {
+  color: inherit;
+}
+.remove-summary {
+  overflow-wrap: anywhere;
+}
+.prompt-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.shell dialog .prompt-actions .pill {
+  min-width: 0;
+  padding-inline: 8px;
+  font-size: 15px;
+}
+.shell dialog .prompt-actions .confirm-remove {
+  background: #d32b3b;
+  color: white;
+}
+@container agenda (max-width: 740px) {
+  .agenda-action .agenda-caption {
+    display: none;
+  }
+  .home .agenda-item .agenda-action {
+    padding: 0;
+  }
+  .agenda-actions {
+    gap: 0;
+  }
+}
+@container agenda (max-width: 420px) {
+  .agenda-item:has(.calendar-action) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .agenda-item:has(.calendar-action) > .icon {
+    display: none;
+  }
+  .agenda-item:has(.calendar-action) .agenda-details {
+    grid-column: 1 / -1;
+    padding: 6px 10px 0;
+  }
 }
 .entry-form {
   border-radius: 26px;
@@ -501,8 +616,8 @@
   color: inherit;
 }
 .alert-card div button:last-child {
-  background: var(--pine);
-  color: white;
+  background: var(--green);
+  color: var(--on-green);
 }
 .menu-anchor {
   display: inline-flex;
@@ -518,7 +633,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   min-width: min(260px, calc(100vw - 16px));
-  max-width: min(340px, calc(100vw - 16px));
+  max-width: min(340px, calc(100vw - 24px));
   background: var(--menu-bg);
   color: var(--ink);
   border-radius: 12px;
@@ -527,8 +642,8 @@
   font: 400 14px/20px var(--ui);
   text-align: left;
 }
-.menu-list > button,
-.home .menu-list > button {
+.menu-list > :is(button, a),
+.home .menu-list > :is(button, a) {
   width: 100%;
   height: auto;
   min-height: 48px;
@@ -559,14 +674,14 @@
 .menu-enter-active,
 .menu-leave-active {
   transition:
-    opacity 30ms linear,
-    transform 200ms var(--menu-ease);
+    opacity 120ms linear,
+    transform 380ms var(--menu-ease);
 }
 .menu-leave-active {
   pointer-events: none;
   transition:
-    opacity 115ms,
-    transform 130ms var(--ui-ease);
+    opacity 160ms ease-in,
+    transform 240ms var(--ui-ease);
 }
 .menu-enter-from,
 .menu-leave-to {
@@ -990,5 +1105,805 @@
 @media (max-height: 550px), (max-width: 980px) {
   .home .alert-card {
     display: none;
+  }
+}
+/* Safari fills the safe areas from the root canvas, including while a
+   native popover is in the top layer and while a dialog locks scrolling. */
+html[data-screen='home'],
+html[data-screen='home'] body {
+  background: var(--paper);
+  color-scheme: light;
+}
+html[data-screen='phone'],
+html[data-screen='phone'] body {
+  background: #09634a;
+  color-scheme: dark;
+}
+html[data-screen='call'],
+html[data-screen='call'] body {
+  background: #000;
+  color-scheme: dark;
+}
+.shell.prejoin,
+.shell.workspace {
+  font-family: var(--ui);
+  background: var(--paper);
+}
+.shell.prejoin .setup .number-title {
+  font: 500 14px/20px var(--ui);
+}
+.shell.prejoin .dial-actions .pill {
+  font: 500 15px var(--ui);
+  height: 48px;
+  min-height: 44px;
+}
+.shell.prejoin .dial-form .primary:disabled {
+  background: var(--field);
+  color: #717b75;
+  opacity: 1;
+}
+.shell.prejoin .setup:not(.invited) > form:not(.dial-form) .primary {
+  color: var(--on-green);
+  text-shadow: none;
+}
+@media (prefers-contrast: more) {
+  .shell.prejoin .setup:not(.invited) > form:not(.dial-form) .primary {
+    background: var(--green);
+    text-shadow: none;
+  }
+}
+.shell:is(.workspace, .prejoin) dialog:not(.audio-popover) {
+  font-family: var(--ui);
+  background: var(--paper);
+  color: var(--charcoal);
+  box-shadow: 0 12px 38px #0002;
+}
+.shell:is(.workspace, .prejoin) dialog::backdrop {
+  background: rgb(0 0 0/0.32);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.shell:is(.workspace, .prejoin) dialog .sheet-head h2 {
+  font: 400 22px/28px var(--ui);
+  letter-spacing: normal;
+}
+.shell:is(.workspace, .prejoin) dialog .sheet-head .round {
+  background: none;
+  color: var(--sub);
+}
+.shell:is(.workspace, .prejoin) dialog .sheet-head .round:hover {
+  background: var(--field);
+}
+.shell:is(.workspace, .prejoin) dialog .sheet > p {
+  font: 400 14px/20px var(--ui);
+}
+.shell dialog.info-dialog {
+  border-radius: 28px;
+  width: min(480px, calc(100% - 32px));
+}
+.info-dialog .sheet-head {
+  padding: 16px 14px 0 24px;
+}
+.info-dialog .sheet {
+  padding: 8px 14px 14px;
+  gap: 14px;
+}
+.shell dialog.info-dialog .pill {
+  align-self: flex-end;
+  height: 40px;
+  min-height: 40px;
+  width: auto;
+  padding: 0 24px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 500 14px var(--ui);
+  margin: 8px 0 0;
+}
+.home-menu .menu-list {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 18px;
+}
+.home .home-menu .menu-list > button {
+  padding-inline: 14px 22px;
+  gap: 14px;
+}
+.menu-list::backdrop {
+  background: transparent;
+}
+.home-menu .menu-list::backdrop {
+  background: rgb(20 30 25/0.075);
+  pointer-events: none;
+}
+.menu-list {
+  min-width: min(260px, calc(100vw - 24px));
+}
+.picker-enter-active {
+  animation: unfold 380ms var(--menu-ease) both;
+}
+.picker-leave-active {
+  animation: fold 240ms var(--ui-ease) both;
+  pointer-events: none;
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fold {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+.home button[aria-expanded='true']:not(.new-action),
+.home-tabs button[aria-pressed='true'] span:not(.icon) {
+  background: var(--mint);
+  color: var(--pine);
+}
+.home-tabs button[aria-pressed='true'] > span,
+.week-strip button[aria-pressed='true'] {
+  animation: select-day 380ms var(--menu-ease);
+}
+@keyframes select-day {
+  from {
+    transform: scale(0.88);
+  }
+  to {
+    transform: none;
+  }
+}
+.home :is(.find-box, .calendar-bar, .safety, .agenda, .home-empty) {
+  animation: section-in 380ms var(--ui-ease) both;
+}
+.home :is(.safety, .agenda) {
+  animation-delay: 35ms;
+}
+.home .home-empty {
+  animation-delay: 60ms;
+}
+@keyframes section-in {
+  from {
+    opacity: 0;
+    translate: 0 9px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.home-art .steam {
+  animation: steam 6s ease-in-out 2;
+  transform-origin: 110px 98px;
+}
+.home-art .sun {
+  animation: levitate 5s ease-in-out 2;
+}
+.home-art .wave {
+  animation: wave 6.8s ease-in-out 2;
+  transform-origin: 160px 51px;
+}
+.home-art .wave-lines {
+  /* KEEP: two runs, then still. Infinite loops cost 60 style and layout
+     passes a second on an idle home page (audit H14, 17 Dec 2026). */
+  animation: hello 6.8s ease-in-out 2;
+}
+@keyframes steam {
+  0%,
+  100% {
+    opacity: 0.68;
+    transform: skewX(2deg);
+  }
+  50% {
+    opacity: 1;
+    transform: skewX(-5deg) translateY(-4px);
+  }
+}
+@keyframes levitate {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+}
+@keyframes wave {
+  0%,
+  26%,
+  100% {
+    transform: none;
+  }
+  6%,
+  17% {
+    transform: rotate(-7deg);
+  }
+  12%,
+  22% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes hello {
+  0%,
+  24%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  18% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell .home *,
+  .shell .picker-enter-active,
+  .shell .picker-leave-active {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.shell.prejoin .wordmark {
+  display: flex;
+  align-items: center;
+  font: 500 16px/24px var(--ui);
+  color: var(--pine);
+  background: var(--soft);
+  border-radius: 24px;
+  padding: 0 16px 0 10px;
+  gap: 4px;
+  height: 40px;
+  min-height: 40px;
+}
+.shell.prejoin header {
+  min-height: 44px;
+}
+.shell.prejoin .setup:has(.dial-form) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  max-width: 448px;
+}
+.my-code {
+  padding: 10px 12px 6px;
+  border-radius: 22px;
+  background: var(--soft);
+}
+.shell.prejoin .my-code .number-title {
+  color: var(--pine);
+  margin: 0;
+}
+.shell.prejoin .my-code .your-number {
+  min-height: 40px;
+  margin: 2px auto;
+}
+.shell.prejoin .my-code .your-number > i.ready::after {
+  background: var(--green);
+}
+.shell.prejoin .my-code .your-number > .icon {
+  color: var(--pine);
+}
+.shell.prejoin .dial-form .field {
+  background: var(--soft);
+  border-radius: 28px;
+}
+.shell.prejoin .dial-form input:not(:placeholder-shown),
+.shell.prejoin .your-number:not(:disabled) > span:not(.icon),
+.shell.prejoin .your-number {
+  font-family: var(--ui);
+  font-size: clamp(23px, 6.6vw, 28px);
+  font-weight: 550;
+  letter-spacing: 0.13em;
+  text-indent: 0.13em;
+}
+.shell.prejoin .dial-form input {
+  font-family: var(--ui);
+  font-size: 16px;
+}
+.shell.prejoin .dial-form .number-title {
+  color: var(--sub);
+}
+.shell.prejoin .dial-form .primary:enabled {
+  background: var(--glow);
+}
+.shell.prejoin .dial-form .secondary {
+  background: var(--mint);
+  color: var(--pine);
+}
+.shell.prejoin .dial-actions .pill {
+  height: 48px;
+  min-height: 48px;
+  border-radius: 24px;
+  font-weight: 550;
+}
+.shell.prejoin .setup:has(.dial-form) :is(.preflight, .security) {
+  margin: 0;
+  align-self: center;
+  gap: 10px;
+}
+.shell.prejoin .setup:has(.dial-form) .preflight {
+  margin-bottom: -14px;
+}
+.shell.prejoin .stage .controls .off {
+  border-radius: 14px;
+}
+.shell.prejoin .setup,
+.shell.prejoin .stage {
+  animation: section-in 380ms var(--ui-ease);
+}
+.shell.prejoin .setup {
+  animation-delay: 40ms;
+}
+.week-strip button[aria-pressed] {
+  animation: week-slide 420ms var(--ui-ease) both;
+}
+/* KEEP: start opaque. Starting at 0.3 blinked the whole row for a frame
+   when the old week was replaced (audit motion-05, 17 Dec 2026). */
+@keyframes week-slide {
+  from {
+    opacity: 0.6;
+    translate: var(--week-shift) 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.home-tabs button[aria-pressed='true'] > span {
+  animation: select-day 380ms var(--menu-ease);
+}
+.home .home-actions button,
+.shell.prejoin .wordmark,
+.home .new-action,
+.home .menu-anchor > button {
+  transition:
+    background-color 0.15s,
+    border-radius var(--button-ease),
+    scale 380ms var(--menu-ease);
+}
+.home .home-actions button:active,
+.home .new-action:active,
+.home .menu-anchor > button:active,
+.shell.prejoin .wordmark:active {
+  scale: 0.95;
+  transition-duration: 85ms;
+}
+@media (max-width: 760px) {
+  .shell.prejoin {
+    padding: max(10px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .shell.prejoin main {
+    align-content: start;
+    padding-block: 16px;
+    gap: 20px;
+  }
+  .shell.prejoin .setup:has(.dial-form) {
+    gap: 12px;
+  }
+  .shell.prejoin .setup:has(.dial-form) .preflight {
+    margin-bottom: -12px;
+  }
+  .shell.prejoin .dial-form .number-title {
+    margin-bottom: 6px;
+  }
+  .shell.prejoin .dial-form .field input {
+    height: 48px;
+  }
+  .shell.prejoin .my-code {
+    padding-block: 7px 4px;
+  }
+}
+@media (max-height: 700px) and (max-width: 760px) {
+  .shell.prejoin main {
+    gap: 12px;
+    padding-block: 10px;
+  }
+  .shell.prejoin .setup:has(.dial-form) {
+    gap: 8px;
+  }
+  .shell.prejoin .dial-actions {
+    margin-top: 8px;
+  }
+  .shell.prejoin .setup:has(.dial-form) :is(.preflight, .security) {
+    min-height: 32px;
+  }
+}
+@media (max-width: 360px) {
+  .shell.prejoin .dial-actions .pill {
+    font-size: 14px;
+    padding-inline: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.prejoin .stage,
+  .shell.prejoin .setup,
+  .home .week-strip button[aria-pressed],
+  .home .home-tabs button[aria-pressed='true'] > span {
+    animation: none !important;
+  }
+}
+
+.near-panel {
+  margin: 18px auto 0;
+  background: var(--soft);
+  border-radius: 26px;
+  padding: 20px;
+  max-width: 560px;
+  transform-origin: top;
+}
+.near-title,
+.near-progress,
+.home .neighbour {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.near-title > .icon {
+  color: var(--pine);
+}
+.home .near-title h1 {
+  flex: 1;
+  font-size: 22px;
+}
+.home .near-title button {
+  padding: 0;
+  width: 40px;
+}
+.near-panel p,
+.near-panel label {
+  font: 400 14px/20px var(--ui);
+}
+.near-panel form {
+  display: grid;
+  gap: 16px;
+  margin-top: 8px;
+}
+.near-panel label {
+  font-weight: 500;
+  display: grid;
+  gap: 6px;
+}
+.home .near-panel input {
+  background: var(--paper);
+  height: 48px;
+  padding-inline: 16px;
+  font-size: 16px;
+}
+.home .near-panel .new-action {
+  width: auto;
+  padding-inline: 20px;
+  justify-self: end;
+}
+.home .near-panel .new-action:disabled {
+  background: var(--menu-hover);
+  color: var(--sub);
+}
+.near-progress {
+  margin-block: 8px 14px;
+  font-size: 14px;
+}
+.near-progress span:first-child {
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.near-progress span:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+}
+.near-progress button {
+  background: var(--paper);
+}
+.home .neighbour {
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  padding: 8px 16px 8px 12px;
+  color: var(--pine);
+  background: var(--paper);
+  border-radius: 16px;
+  margin-top: 6px;
+}
+.home .neighbour > span:not(.icon) {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--mint);
+  display: grid;
+  place-items: center;
+}
+.neighbour bdi {
+  flex: 1;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 16px;
+}
+.near-panel > p[role='status'] {
+  margin-top: 14px;
+}
+@media (max-width: 620px) {
+  .call-shortcuts button {
+    padding: 0 10px;
+  }
+  .call-shortcuts > button:first-child {
+    width: 100%;
+  }
+  .near-panel {
+    margin-top: 8px;
+    padding: 14px 16px;
+  }
+  .home .near-panel .new-action {
+    width: 100%;
+  }
+  .near-progress {
+    gap: 6px;
+  }
+}
+.home .home-brand .back-home {
+  height: 40px;
+  padding-inline: 8px 14px;
+  color: var(--pine);
+  background: var(--soft);
+  font-size: 15px;
+  gap: 4px;
+}
+.home .contact-dial.number input {
+  font-size: 21px;
+  font-weight: 550;
+  letter-spacing: 0.13em;
+  font-variant-numeric: tabular-nums;
+}
+.home .contact-dial button[type='submit'] {
+  padding: 0 16px;
+  background: var(--glow);
+  color: var(--on-green);
+}
+.home .contact-dial button[type='submit']:hover {
+  background-color: var(--mint);
+}
+.home .call-shortcuts {
+  gap: 8px;
+}
+.home .call-shortcuts button {
+  background: var(--soft);
+  padding: 0 14px;
+}
+.home .call-shortcuts button:hover,
+.home .call-shortcuts [aria-expanded='true'] {
+  background: var(--mint);
+}
+.home .call-shortcuts .copy-own {
+  background: none;
+  padding-inline: 8px;
+}
+.home .copy-own b {
+  font-size: 16px;
+}
+.shell.workspace.with-preview {
+  max-width: none;
+  padding: 0;
+  display: block;
+}
+.with-preview .home.directory {
+  min-height: 0;
+  padding-bottom: 0;
+}
+.shell.workspace.with-preview main {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  width: min(720px, calc(100% - 32px));
+  padding: 16px 0 32px;
+  margin-inline: auto;
+}
+.shell.workspace.with-preview .stage {
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+  flex: none;
+}
+.shell.workspace.with-preview .setup {
+  max-width: 440px;
+}
+.shell.workspace.with-preview .setup .preflight {
+  margin: 0 auto;
+}
+.shell.workspace.with-preview .board {
+  height: auto;
+  max-height: none;
+  aspect-ratio: 16/9;
+}
+@media (min-width: 801px) {
+  .shell.workspace.with-preview {
+    padding: 0 0 0 104px;
+  }
+  .with-preview .home.directory {
+    padding-left: 0;
+  }
+}
+@media (max-width: 620px) {
+  .home .call-shortcuts {
+    gap: 6px;
+    max-width: 100%;
+  }
+  .home .call-shortcuts button {
+    font-size: 13px;
+    gap: 5px;
+    padding: 0 11px;
+  }
+  .home .call-shortcuts .copy-own {
+    font-size: 14px;
+  }
+  .home .contact-dial.number input {
+    font-size: 18px;
+  }
+  .home .contact-dial button[type='submit'] {
+    padding: 0 10px;
+  }
+  .home .contact-dial {
+    gap: 8px;
+    padding: 0 8px 0 12px;
+  }
+}
+@media (max-width: 377px) {
+  .home .call-shortcuts button {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .home .call-shortcuts .icon {
+    width: 16px;
+    height: 16px;
+  }
+  .home .contact-dial input {
+    font-size: 16px;
+  }
+}
+@media (max-height: 500px) {
+  .shell.workspace.with-preview main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(225px, 39%);
+    align-items: center;
+  }
+  .shell.workspace.with-preview .board {
+    height: auto;
+    aspect-ratio: 16/9;
+  }
+}
+@media (min-width: 520px) and (max-height: 500px) {
+  .shell.workspace.with-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    gap: 14px;
+    padding: 70px 16px 16px;
+  }
+  .with-preview .home.directory {
+    padding: 0;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .with-preview .home.directory .home-content {
+    width: 100%;
+    max-width: none;
+    padding-top: 0;
+  }
+  .with-preview .home .home-tabs {
+    display: none;
+  }
+  .with-preview .home .find-box {
+    padding: 6px;
+    border-radius: 26px;
+  }
+  .with-preview .home .find-box form {
+    padding: 0 10px;
+    height: 44px;
+    gap: 6px;
+  }
+  .with-preview .home .call-shortcuts {
+    gap: 4px;
+  }
+  .with-preview .home .call-shortcuts button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+  .shell.workspace.with-preview main {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    gap: 8px;
+  }
+  .shell.workspace.with-preview main .stage {
+    aspect-ratio: 16/9;
+    min-height: 148px;
+    height: auto;
+  }
+  .shell.workspace.with-preview main .stage .board {
+    height: 100%;
+    aspect-ratio: auto;
+  }
+  .shell.workspace.with-preview .setup {
+    width: 100%;
+  }
+  .shell.workspace.with-preview .setup .security {
+    margin: 0;
+  }
+  .shell.workspace.with-preview main .stage .controls {
+    bottom: 8px;
+  }
+}
+.calls-heading {
+  font: 400 22px/28px var(--ui);
+}
+.home .contact-dial.number button:disabled {
+  background: var(--soft);
+  color: var(--sub);
+}
+@media (max-width: 360px) {
+  .home .calls-heading {
+    font-size: 16px;
+  }
+  .home .home-brand .back-home {
+    padding-inline: 4px 8px;
+    gap: 0;
+  }
+}
+/* KEEP: changing type metrics on entry to the dark stage made the
+   invitation 6px taller during dismissal (dial.spec.ts). */
+.shell dialog.sharing-dialog .sheet-head h2 {
+  font: 400 22px/28px var(--ui);
+  letter-spacing: normal;
+}
+.shell dialog.sharing-dialog .link-note p {
+  font: 400 14px/20px var(--ui);
+}
+.shell dialog.sharing-dialog .share-actions .pill {
+  height: 54px;
+}
+@media (max-width: 760px) and (max-height: 740px) {
+  .home:not(.directory) .home-empty {
+    padding-top: 20px;
+  }
+  .home:not(.directory) .home-art {
+    max-width: min(65%, 228px);
+  }
+  .home:not(.directory) .home-empty h1 {
+    font-size: clamp(23px, 6.6vw, 27px);
+    line-height: 1.16;
+    margin-top: 8px;
+  }
+  .home:not(.directory) .home-empty p {
+    margin: 10px 0 12px;
+    font-size: 15px;
+  }
+  .home:not(.directory) .home-empty .new-action {
+    height: 48px;
+  }
+}
+@media (min-width: 361px) and (max-width: 760px) and (min-height: 741px) {
+  .home:not(.directory) .home-art {
+    max-width: min(80%, 275px);
+  }
+  .home:not(.directory) .home-empty {
+    padding-top: 24px;
   }
 }

@@ -187,7 +187,14 @@ async function apply() {
     </div>
     <label class="filter-slider"
       >Zoom <span>{{ Math.round(zoom * 100) }}%</span
-      ><input aria-label="Zoom" type="range" min="1" max="5" step=".01" v-model.number="zoom"
+      ><input
+        aria-label="Zoom"
+        type="range"
+        min="1"
+        max="5"
+        step=".01"
+        v-model.number="zoom"
+        :style="{ '--level': ((zoom - 1) / 4) * 100 + '%' }"
     /></label>
     <div class="crop-tools">
       <button type="button" @click="rotate"><Icon :icon="RotateCw" />Rotate</button>

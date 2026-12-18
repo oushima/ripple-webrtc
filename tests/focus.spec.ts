@@ -15,10 +15,10 @@ test('display name and dialer preserve field color on autofill', async ({ page, 
       const { nodeId } = await c.send('DOM.querySelector', { nodeId: root.root.nodeId, selector })
       await c.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['autofill'] })
       expect(await input.evaluate((el) => el.matches(':autofill'))).toBe(true)
-      await expect(input).toHaveCSS('box-shadow', /rgb\(35, 48, 42\).*inset/)
+      await expect(input).toHaveCSS('box-shadow', /rgb\(238, 245, 241\).*inset/)
       await c.detach()
     }
-    await expect(input).toHaveCSS('color', 'rgb(247, 248, 251)')
+    await expect(input).toHaveCSS('color', 'rgb(31, 31, 31)')
   }
   await verify('.field input[aria-label="Your name"]')
   await button(page, 'Edit display name').click()

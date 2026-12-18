@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +184,40 @@ func TestSlowClientIsCancelled(t *testing.T) {
 	c.enqueue(event{Type: "joined"})
 	if ctx.Err() == nil {
 		t.Fatal("saturated queue did not disconnect")
+	}
+}
+
+// The home tabs are addresses of their own; each, also under a sub-folder, serves the app page.
+func TestTabRoutesServeTheAppPage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html>ripple"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app", "index.html"), []byte("<!doctype html>ripple"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(routes(dir, ""))
+	defer s.Close()
+	for _, path := range []string{"/calls", "/meetings", "/contacts", "/app/calls"} {
+		res, err := http.Get(s.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "ripple") {
+			t.Fatalf("%s: status %d", path, res.StatusCode)
+		}
+	}
+	res, err := http.Get(s.URL + "/callsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("/callsx: status %d, want 404", res.StatusCode)
 	}
 }

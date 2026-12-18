@@ -39,10 +39,12 @@ func label(name string) string {
 type directory struct {
 	sync.Mutex
 	entries map[string]*line
+	visible map[string]*listing
 	recent  [64]reservation
 	cursor  int
 }
 type reservation struct {
+	nextSearch  time.Time
 	number, key string
 	last        [4]time.Time
 	attempts    int
@@ -50,15 +52,17 @@ type reservation struct {
 	received    int
 }
 type line struct {
+	listing *listing
 	*client
 	reservation
 	call *ring
 	busy string
 }
 type ring struct {
-	caller, callee *line
-	id, prompt     string
-	timer          *time.Timer
+	caller, callee           *line
+	callerAlias, calleeAlias string
+	id, prompt               string
+	timer                    *time.Timer
 }
 
 func (d *directory) register(c *client, key, previous string) *line {
@@ -78,6 +82,7 @@ func (d *directory) register(c *client, key, previous string) *line {
 	// the tab with the private key, including its rate limits (TestLineRecovery).
 	if valid.MatchString(key) && len(previous) == 6 {
 		if old := d.entries[previous]; old != nil && old.key == key {
+			d.conceal(old)
 			old.call.finish("cancelled")
 			old.cancel()
 			return attach(old.reservation)
@@ -122,18 +127,21 @@ func (r *ring) finish(reason string) {
 	r.timer.Stop()
 	r.caller.call = nil
 	r.callee.call = nil
-	var room string
+	var room, callerCode, calleeCode, callerName, calleeName string
 	if reason == "answered" {
 		r.caller.busy, r.callee.busy = r.id, r.prompt
 		room = randomID()
+		callerCode, calleeCode = r.caller.id, r.callee.id
+		callerName, calleeName = r.callerAlias, r.calleeAlias
 	}
-	r.caller.enqueue(event{Type: reason, ID: r.id, Number: r.callee.id, Room: room})
-	r.callee.enqueue(event{Type: reason, ID: r.prompt, Number: r.caller.id, Room: room})
+	r.caller.enqueue(event{Type: reason, ID: r.id, Number: calleeCode, Name: callerName, Room: room})
+	r.callee.enqueue(event{Type: reason, ID: r.prompt, Number: callerCode, Name: calleeName, Room: room})
 }
 func (d *directory) unregister(l *line) {
 	d.Lock()
 	defer d.Unlock()
 	if d.entries[l.id] == l {
+		d.conceal(l)
 		delete(d.entries, l.id)
 		d.recent[d.cursor%len(d.recent)] = l.reservation
 		d.cursor++
@@ -146,6 +154,12 @@ func (d *directory) handle(l *line, m event) {
 	if d.entries[l.id] != l {
 		return
 	}
+	if m.Type == "hide" {
+		if l.listing != nil && l.listing.request == m.ID {
+			d.conceal(l)
+		}
+		return
+	}
 	// KEEP: a hangup only frees the sender's current call. A stale release
 	// must not reopen a later call (TestSameCodeAfterHangup).
 	if l.busy != "" {
@@ -155,6 +169,7 @@ func (d *directory) handle(l *line, m event) {
 		return
 	}
 	if m.Type == "busy" {
+		d.conceal(l)
 		l.call.finish("unavailable")
 		l.busy = m.ID
 		return
@@ -182,7 +197,11 @@ func (d *directory) handle(l *line, m event) {
 		}
 		return
 	}
-	if m.Type != "dial" {
+	if m.Type == "discover" {
+		d.discover(l, m)
+		return
+	}
+	if m.Type != "dial" && m.Type != "dial-nearby" {
 		return
 	}
 	now := time.Now()
@@ -194,17 +213,29 @@ func (d *directory) handle(l *line, m event) {
 	l.last[i] = now
 	l.attempts++
 	next := d.entries[m.Number]
+	if m.Type == "dial-nearby" {
+		next = d.nearbyTarget(l, m.To)
+		if l.listing != nil {
+			m.Name = l.listing.user.Name
+		}
+	}
 	if next == nil || next == l || next.call != nil || next.busy != "" || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
 		l.enqueue(event{Type: "unavailable", ID: m.ID})
 		return
 	}
+	r := &ring{caller: l, callee: next, id: m.ID, prompt: randomID()}
+	if m.Type == "dial-nearby" {
+		r.callerAlias = l.listing.user.Name
+		r.calleeAlias = next.listing.user.Name
+	}
+	d.conceal(l)
+	d.conceal(next)
 	next.incoming[next.received%len(next.incoming)] = now
 	next.received++
-	r := &ring{caller: l, callee: next, id: m.ID, prompt: randomID()}
 	l.call = r
 	next.call = r
 	r.timer = time.AfterFunc(45*time.Second, func() { d.Lock(); defer d.Unlock(); r.finish("expired") })
-	l.enqueue(event{Type: "ringing", ID: m.ID, Number: next.id})
+	l.enqueue(event{Type: "ringing", ID: m.ID})
 	next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: label(m.Name)})
 }
 func (d *directory) listen(parent context.Context, conn *websocket.Conn, key, previous string) {

@@ -8,7 +8,8 @@ export function defaultQuality() {
     fps: 0,
     receiveFps: 0,
     upload: 0,
-    audio: 48000,
+    // 0 is Auto: the microphone bitrate follows the size of the call (audioAuto below).
+    audio: 0,
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
@@ -16,6 +17,8 @@ export function defaultQuality() {
 }
 export type Quality = ReturnType<typeof defaultQuality>
 const defaults = defaultQuality()
+// Auto microphone bitrate: 64 kbps one to one, 48 kbps up to four others, 32 kbps beyond that.
+export const audioAuto = (peers: number) => (peers <= 1 ? 64000 : peers <= 4 ? 48000 : 32000)
 
 // KEEP: constrain the shared source before duplicating frames. The 16-way
 // synthetic mesh saturated this Mac scaling full-size video in each sender.
@@ -115,7 +118,7 @@ export function monitor(
       const target =
         track.kind === 'video'
           ? videoLimits(peers, settings, requested, level, track.getSettings(), receiverFps)
-          : { maxBitrate: Math.min(settings.audio, level ? 24000 : Infinity) }
+          : { maxBitrate: Math.min(settings.audio || audioAuto(peers), level ? 24000 : Infinity) }
       const video = track.kind === 'video'
       const preference = requested > 0 || settings.send > 0 ? 'maintain-resolution' : 'balanced'
       // KEEP: a rejected 60 fps configuration must not suppress a later 5 fps

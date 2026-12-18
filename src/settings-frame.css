@@ -1,0 +1,245 @@
+/* ---------- Settings frame (18 Dec 2026) ----------
+   KEEP: Settings and every page opened from it share one sheet of a fixed size (no width or height
+   jumps). The side rail sits outside the sliding content, so moving into a nested page or back
+   slides only the right side (owner, 18 Dec 2026). Phones keep the pill tabs inside the page. */
+.settings-rail {
+  display: none;
+}
+@media (min-width: 761px) {
+  .shell:not(#_):not(#_) dialog.settings-frame[open] {
+    --sidebar-w: 236px;
+    --sidebar-bg: #e5e5ea;
+    display: grid;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: min(820px, calc(100% - 48px));
+    height: min(640px, calc(100dvh - 48px));
+    max-height: none;
+    background: linear-gradient(
+      to right,
+      var(--sidebar-bg) var(--sidebar-w),
+      var(--sheet-bg, var(--surface)) var(--sidebar-w)
+    );
+  }
+  .shell:not(#_):is(.conference, .compact-call:not(.telephone)) dialog.settings-frame,
+  .conference:not(#_) dialog.settings-frame {
+    --sidebar-bg: #232325;
+  }
+  .shell:not(#_) dialog.settings-frame > .settings-rail {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 64px 12px 16px;
+  }
+  .shell:not(#_) dialog.settings-frame > .settings-rail > button {
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: none;
+    color: var(--ink);
+    font: 500 15px/20px var(--font);
+  }
+  .shell:not(#_) dialog.settings-frame > .settings-rail > button .icon {
+    width: 20px;
+    height: 20px;
+    color: var(--action);
+  }
+  @media (hover: hover) {
+    .shell:not(#_) dialog.settings-frame > .settings-rail > button:not([aria-current]):hover {
+      background: rgb(118 118 128 / 0.12);
+    }
+  }
+  .shell:not(#_) dialog.settings-frame > .settings-rail > button[aria-current='page'] {
+    background: var(--green);
+    color: var(--on-green);
+  }
+  .shell:not(#_) dialog.settings-frame > .settings-rail > button[aria-current='page'] .icon {
+    color: var(--on-green);
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head {
+    grid-column: 2;
+    grid-row: 1;
+    padding-left: 12px;
+    background: transparent;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-scroll {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: hidden auto;
+  }
+  /* Inside the frame the rail replaces the sidebar that Settings draws in its own content. */
+  .shell:not(#_) dialog.settings-frame .preferences {
+    padding-inline: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell:not(#_) dialog.settings-frame .preferences > .preferences-nav {
+    display: none;
+  }
+  /* Nested pages get the same side padding as the Settings pages. */
+  .shell:not(#_) dialog.settings-frame .sheet {
+    padding-inline: 24px 28px;
+  }
+  .shell:not(#_) dialog.settings-frame .preferences-body {
+    padding-inline: 0;
+  }
+}
+
+/* KEEP: switching a rail item fades the whole page. Only nested pushes
+   and Back have a direction (owner, 18 Dec 2026, meeting-actions.spec.ts). */
+@media (min-width: 761px) {
+  .shell:not(#_):not(#_) dialog.settings-frame[open] {
+    animation: settings-crossfade 200ms ease-out;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame.closing[open] {
+    animation: settings-out 180ms ease-in both;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet-scroll > .swap-enter-active {
+    animation: settings-page-in 260ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet-scroll > .swap-leave-active {
+    top: 0;
+    animation: settings-page-out 200ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  .shell:not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-enter-active {
+    animation-name: settings-page-back-in;
+  }
+  .shell:not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-leave-active {
+    animation-name: settings-page-back-out;
+  }
+  .shell:not(#_) dialog.settings-frame.root-change .sheet-scroll > .swap-enter-active {
+    animation: settings-crossfade 180ms ease-out both;
+  }
+  .shell:not(#_) dialog.settings-frame.root-change .sheet-scroll > .swap-leave-active {
+    animation: settings-crossfade 130ms ease-in reverse both;
+  }
+  /* Call quality inside the frame: each label sits above its control, so the controls fit. */
+  .shell:not(#_) dialog.settings-frame .quality > [role='group'] {
+    display: grid;
+    gap: 8px;
+  }
+  .shell:not(#_) dialog.settings-frame .quality-choices button {
+    padding: 0 6px;
+  }
+}
+@keyframes settings-crossfade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes settings-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes settings-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes settings-page-out {
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@keyframes settings-page-back-in {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+@keyframes settings-page-back-out {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@media (min-width: 761px) {
+  /* Opening Settings fades the sheet only. the first page does not also slide in, and the header
+     and rail never run their own little entrance. */
+  .shell:not(#_):not(#_) dialog.settings-frame.opening .sheet-scroll > .swap-enter-active,
+  .shell:not(#_):not(#_) dialog.settings-frame :is(.sheet-head, .settings-rail) * {
+    animation: none;
+  }
+}
+@media (min-width: 761px) {
+  .shell:not(#_):not(#_) dialog.settings-frame :is(.preferences-body, small, .changed, [role='status']) {
+    animation: none;
+  }
+  .shell:not(#_):not(#_)
+    dialog.settings-frame:not(.opening)
+    .sheet:not(.swap-enter-active)
+    .preferences-body {
+    animation: settings-crossfade 180ms ease-out both;
+  }
+}
+
+@media (min-width: 761px) {
+  .shell:not(#_) dialog.settings-frame .sheet-head {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    background: transparent;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet-head h2 {
+    grid-column: 2;
+    text-align: center;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet-head > .round:last-child {
+    grid-column: 3;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet > .pill.primary:last-child,
+  .shell:not(#_) dialog.settings-frame .preferences-body > .rail-duplicate {
+    display: none;
+  }
+}
+/* KEEP: Settings used to put the close center 40px down but 30px in.
+   Match the 26px corner with a 36px circle inside a 44px target
+   (meeting-actions.spec.ts). */
+.shell:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) > .sheet-head,
+dialog.entry-form:not(#_):not(#_) form > div:first-child {
+  min-height: 60px;
+  height: auto;
+  padding-block: 4px 12px;
+}
+.shell:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) > .sheet-head {
+  position: relative;
+  padding-inline: 8px;
+}
+.shell:not(#_):not(#_)
+  dialog:not(.audio-popover, .meeting-panel, .call-menu)
+  > .sheet-head
+  > .round[aria-label='Close'],
+dialog.entry-form:not(#_):not(#_) form > div:first-child button[aria-label='Close'] {
+  position: absolute;
+  grid-area: auto;
+  inset: 4px 4px auto auto;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 4px;
+  background-clip: content-box;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell dialog.settings-frame .sheet-scroll * {
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -48,6 +48,7 @@ const locked = new Map([
     'public/night-train-e0344b71.mp3',
     'e0344b71b5103f4ac5b16af0bb56b53a8470088fa489ac92642fbb776c0122ce',
   ],
+  ['public/skyline-b3d34a7d.mp3', 'b3d34a7da3649e6789c409be678b1d1124f1c45e2f388dced5bc675263482bf6'],
   ['src/faces.svg', '5316158c7735cda2bb27ff33bfc109157cc9b0ddca82e3b2436e020a113be0b7'],
   ['public/NOTICE.txt', '169dc7e9f620f8edcca1be25e4b86d278a6aecf5422328c3961c830c06e7bfc5'],
   ['public/allow.png', 'd6cf4c22f492d50b8ad21eb79ddb58f2c17ec940078681a9f1bc322ede8bc833'],
@@ -60,7 +61,7 @@ const reject = (message) => {
   throw Error(message)
 }
 const allowed =
-  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
+  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main|nearby)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
 const sensitive =
   /(?:\/(?:Users|home|var\/folders)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/]|-----BEGIN [\w ]*PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^/\s]*:[^/\s]*@)/i
 function inspect(name, bytes) {
@@ -206,14 +207,18 @@ function siteFiles(source) {
   function visit(folder) {
     for (const entry of readdirSync(join('dist', folder), { withFileTypes: true })) {
       const name = folder + entry.name
-      if (entry.isDirectory() && name === 'assets') {
-        visit('assets/')
+      if (entry.isDirectory() && ['assets', 'calls', 'meetings', 'contacts'].includes(name)) {
+        visit(name + '/')
         continue
       }
       if (!entry.isFile()) reject('Only regular site files are permitted')
       const bytes = readFileSync(join('dist', name))
       const original = source.get('public/' + name)
-      if (original) {
+      if (/^(calls|meetings|contacts)\/index\.html$/.test(name)) {
+        const html = readFileSync('dist/index.html', 'utf8')
+        if (bytes.toString() !== html.replace('<head>', '<head><base href="../">'))
+          reject('Unexpected tab page')
+      } else if (original) {
         if (!original.equals(bytes)) reject('Unreviewed public asset')
       } else if (/^assets\/tfjs-backend-wasm(?:-simd|-threaded-simd)?-[\w-]{8}\.wasm$/.test(name)) {
         const module = entry.name.slice(0, -14) + '.wasm'
@@ -339,9 +344,16 @@ function deploy(files, app, origin) {
     reject('Pass the Fly app name and one HTTPS Pages origin')
   temporary((dir) => {
     const context = new Map(
-      ['Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'main.go', 'lines.go', 'fly.toml'].map(
-        (name) => [name, files.get('signal/' + name)],
-      ),
+      [
+        'Dockerfile',
+        '.dockerignore',
+        'go.mod',
+        'go.sum',
+        'main.go',
+        'lines.go',
+        'nearby.go',
+        'fly.toml',
+      ].map((name) => [name, files.get('signal/' + name)]),
     )
     extract(context, dir)
     execFileSync(

@@ -1,0 +1,3913 @@
+/* Apple redesign layer (17 December 2026). Loaded after every other sheet
+   (main.ts). Sources: Apple HIG sheets, buttons, layout, materials and
+   motion pages; WWDC23 10158 for springs. Compact width = the app's own
+   phone breakpoint, the inverse of desktopQuery in App.vue. */
+
+/* ---------- Sheets ---------- */
+/* :not(#_) lifts this layer above the older .shell:is(...) dialog rules. */
+.shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu),
+dialog.entry-form:not(#_) {
+  --sheet-bg: #f2f2f7;
+  --row: #fff;
+  --field: #fff;
+  background: var(--sheet-bg);
+  border-radius: 26px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.05),
+    0 24px 60px -12px rgb(0 0 0 / 0.28);
+}
+.shell:not(#_):is(.conference, .compact-call:not(.telephone))
+  dialog:not(.audio-popover, .meeting-panel, .call-menu),
+.conference:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) {
+  --sheet-bg: #1c1c1e;
+  --row: #2c2c2e;
+  --field: #2c2c2e;
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  .shell:not(#_, .workspace, .prejoin) dialog:not(.audio-popover, .meeting-panel, .call-menu) {
+    --sheet-bg: #1c1c1e;
+    --row: #2c2c2e;
+    --field: #2c2c2e;
+  }
+}
+.shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu)::backdrop,
+dialog.entry-form:not(#_)::backdrop {
+  background: rgb(0 0 0 / 0.3);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Header: back or empty leading slot, centred title, close trailing. */
+.shell dialog .sheet-head,
+.shell dialog .sheet-head.nested {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 10px 12px 6px;
+  background: var(--sheet-bg, var(--surface));
+  text-align: center;
+}
+.shell dialog .sheet-head > h2 {
+  grid-column: 2;
+  font: 600 17px/22px var(--font);
+  letter-spacing: -0.01em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shell dialog .sheet-head > .round:not(.back),
+.shell dialog .sheet-head > .route-done {
+  grid-column: 3;
+  justify-self: end;
+}
+.shell dialog .sheet-head > .back {
+  grid-column: 1;
+}
+.shell dialog .sheet-head .round {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+.shell dialog .sheet-head .round::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: rgb(120 120 128 / 0.16);
+  transition: background-color 150ms ease;
+}
+.shell dialog .sheet-head .round .icon {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.6;
+}
+.shell dialog .sheet-head .round:hover::before {
+  background: rgb(120 120 128 / 0.24);
+}
+.shell:is(.conference, .compact-call) dialog .sheet-head .round::before {
+  background: rgb(120 120 128 / 0.32);
+}
+
+/* Inset grouped rows: white cells on the grouped background. */
+.shell dialog .sheet {
+  gap: 12px;
+}
+.shell dialog .sheet .row,
+.shell dialog .sheet .rows,
+.shell dialog .sheet .field,
+.shell dialog .sheet textarea {
+  background: var(--row);
+  border-radius: 12px;
+}
+.shell dialog .sheet .row {
+  min-height: 50px;
+  padding: 10px 16px;
+  font: 400 17px/22px var(--font);
+  justify-content: flex-start;
+  gap: 14px;
+  color: var(--ink);
+}
+/* Rows keep icon leading and label next to it whatever the markup order. */
+.shell dialog .sheet .row > .icon {
+  order: -1;
+  width: 22px;
+  height: 22px;
+  color: var(--action);
+}
+.shell dialog .sheet .row > span:not(.icon) {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+/* A disclosure chevron stays trailing, small and grey, as in iOS lists. */
+.shell dialog .sheet .row > .icon:has(path[d='m9 18 6-6-6-6']),
+.shell .preferences .icon:has(path[d='m9 18 6-6-6-6']) {
+  order: 2;
+  margin-inline-start: auto;
+  width: 18px;
+  height: 18px;
+  color: rgb(120 120 128 / 0.7);
+}
+.shell dialog .sheet .row > span:not(.icon) + .icon:has(path[d='m9 18 6-6-6-6']) {
+  margin-inline-start: 0;
+}
+.shell dialog .sheet .rows button {
+  min-height: 50px;
+  font-size: 17px;
+}
+
+/* One primary button style in every sheet: full width, 50px capsule. */
+.shell dialog .sheet .pill,
+.shell dialog.info-dialog .pill {
+  align-self: stretch;
+  width: 100%;
+  min-height: 50px;
+  height: 50px;
+  padding: 0 20px;
+  border-radius: 25px;
+  font: 600 17px/22px var(--font);
+  margin: 4px 0 0;
+}
+.shell dialog .sheet .pill.primary,
+.shell dialog.info-dialog .pill {
+  background: var(--green);
+  color: var(--on-green);
+}
+.shell dialog .sheet .pill.secondary {
+  background: var(--accent);
+  color: var(--action);
+}
+.shell dialog .sheet .pill:disabled {
+  background: rgb(120 120 128 / 0.16);
+  color: var(--muted);
+}
+
+@media (max-width: 767px), (max-height: 499px) {
+  /* Bottom sheet: floats 8px above the screen edge, slides up on a smooth
+     spring and leaves the way it came. */
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu),
+  dialog.entry-form {
+    inset: auto 0 0;
+    margin: 0 auto calc(8px + env(safe-area-inset-bottom));
+    width: min(100% - 16px, 560px);
+    max-width: none;
+    max-height: calc(100dvh - max(env(safe-area-inset-top), 10px) - 26px);
+    border-radius: 34px;
+    transform-origin: 50% 100%;
+  }
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu)[open],
+  dialog.entry-form[open] {
+    animation: sheet-present 520ms var(--spring-smooth);
+  }
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu).closing,
+  dialog.entry-form.closing {
+    animation: sheet-dismiss 300ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu)::before {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 5px;
+    margin-left: -18px;
+    border-radius: 3px;
+    background: rgb(120 120 128 / 0.4);
+  }
+  .shell .preferences-page {
+    height: calc(100dvh - max(env(safe-area-inset-top), 10px) - 26px);
+  }
+  @keyframes sheet-dismiss {
+    to {
+      transform: translateY(calc(100% + 24px));
+    }
+  }
+}
+@keyframes sheet-present {
+  from {
+    transform: translateY(calc(100% + 24px));
+  }
+}
+@media (min-width: 768px) and (min-height: 500px) {
+  /* Form sheet on iPad and Mac: centred, scales up slightly while fading in. */
+  /* KEEP: one rule for every form sheet, Settings included, and never while
+     closing. Excluding Settings restarted the entrance (opacity 1 to 0 in one
+     frame) on every push from it; without :not(.closing) the entrance beat
+     sheet-dismiss and the sheet vanished after modal.ts's 550 ms fallback
+     (verify sheets-02 and sheets-03, 18 Dec 2026). */
+  .shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu)[open]:not(.closing) {
+    animation: form-present 440ms var(--spring-snappy);
+  }
+  .shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu).closing {
+    animation: sheet-dismiss 220ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu, .preferences-page) {
+    width: min(480px, calc(100% - 48px));
+  }
+}
+@keyframes form-present {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@media (min-width: 768px) and (min-height: 500px) {
+  /* The exit mirrors the entrance. [open] outranked .closing, so the sheet
+     used to vanish when the fallback timer fired. Same keyframe name so the
+     modal helper still waits for it. */
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu, .preferences-page).closing[open] {
+    animation: sheet-dismiss 260ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  @keyframes sheet-dismiss {
+    to {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell dialog[open],
+  dialog.entry-form[open] {
+    animation: fade 200ms ease !important;
+  }
+}
+
+/* ---------- Call controls (FaceTime) ---------- */
+/* Glass circles over video; a control that is "off" turns solid white with
+   a dark glyph, as FaceTime shows a muted microphone. */
+.stage .controls .round:not(.end),
+.shell.compact-call .controls .round:not(.end) {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgb(60 60 67 / 0.42);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  color: #fff;
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.35);
+}
+.stage .controls .round.off,
+.shell.compact-call .controls .round.off,
+.shell.prejoin .stage .controls .round.off,
+.shell.prejoin .stage .controls .round.selected {
+  background: #fff;
+  color: #1c1c1e;
+  border-radius: 50%;
+}
+.stage .controls .round.end,
+.shell.compact-call .controls .round.end {
+  width: 64px;
+  height: 52px;
+  border-radius: 26px;
+  background: #ff3b30;
+  color: #fff;
+}
+.stage .controls .round .icon,
+.shell.compact-call .controls .round .icon {
+  width: 24px;
+  height: 24px;
+}
+@media (max-width: 700px) {
+  .shell.prejoin .stage .controls .round:not(.off, .selected) {
+    background: rgb(60 60 67 / 0.42);
+    color: #fff;
+    border-radius: 50%;
+  }
+  .shell.prejoin .stage .controls .off {
+    border-radius: 50%;
+  }
+}
+
+/* ---------- Settings (iOS Settings / macOS System Settings) ---------- */
+.shell .preferences-page .preferences-body {
+  font: 400 15px/20px var(--font);
+}
+.shell .preferences-page .preferences-body > h3,
+.shell .preferences-page .preferences-body > span {
+  font: 600 13px/18px var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  padding: 8px 16px 0;
+}
+.shell .preferences .row,
+.shell .preferences .option-row,
+.shell .preferences .rows {
+  background: var(--row);
+  border-radius: 12px;
+  min-height: 50px;
+  padding: 11px 16px;
+  font: 400 17px/22px var(--font);
+  color: var(--ink);
+}
+.shell .preferences .option-row small,
+.shell .preferences-body p {
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+.shell .preferences .row .icon:not(:has(.lucide-chevron-right)) {
+  color: var(--action);
+}
+.shell .preferences .row:hover,
+.shell .preferences .option-row:hover {
+  background: var(--row);
+}
+@media (hover: hover) {
+  .shell .preferences .row:hover,
+  .shell .preferences .option-row:hover {
+    filter: brightness(0.97);
+  }
+}
+/* Sidebar on wide screens, like System Settings. */
+.shell .preferences-nav button {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 10px;
+  border-radius: 8px;
+  font: 500 15px/20px var(--font);
+  color: var(--ink);
+}
+.shell .preferences-nav button .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--action);
+}
+.shell .preferences-nav button[aria-selected='true'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+.shell .preferences-nav button[aria-selected='true'] .icon {
+  color: var(--on-green);
+}
+.shell .preferences-nav {
+  gap: 2px;
+  padding: 0 0 0 12px;
+}
+@media (max-width: 760px) {
+  /* One scrolling row of capsules instead of two rows of three. */
+  .shell .preferences-nav,
+  .shell .preferences-page .preferences-nav {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 2px 16px 10px;
+    background: var(--sheet-bg);
+    scrollbar-width: none;
+  }
+  .shell .preferences-nav button {
+    flex: none;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: 17px;
+    background: var(--row);
+    font: 500 15px/20px var(--font);
+  }
+  .shell .preferences-nav button .icon {
+    display: none;
+  }
+  .shell .preferences-page .preferences-body {
+    padding: 0 16px 24px;
+  }
+}
+
+/* Settings rows sit in the grouped list; the switch rows inside .rows lose
+   their own inset so every row lines up. */
+.shell .preferences .rows {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.shell .preferences .rows > button,
+.shell .preferences .rows > .option-row {
+  background: none;
+  min-height: 50px;
+  padding: 11px 16px;
+  border-radius: 0;
+}
+.shell .preferences .rows > * + * {
+  box-shadow: inset 0 0.5px 0 rgb(60 60 67 / 0.18);
+}
+
+/* ---------- Home ---------- */
+.home:not(#_) {
+  font-family: var(--font);
+}
+.home:not(#_) .home-brand {
+  font: 700 22px/28px var(--font);
+  letter-spacing: -0.02em;
+}
+/* Join field: iOS search field. */
+.home:not(#_) .home-join form {
+  background: rgb(118 118 128 / 0.12);
+  border-radius: 22px;
+  height: 44px;
+  gap: 8px;
+  padding: 0 5px 0 16px;
+}
+.home:not(#_) .home-join form .icon {
+  color: rgb(60 60 67 / 0.6);
+  width: 20px;
+  height: 20px;
+}
+.home:not(#_) .home-join input {
+  font: 400 17px/22px var(--font);
+}
+.home:not(#_) .home-join input::placeholder {
+  color: rgb(60 60 67 / 0.6);
+}
+.home:not(#_) .home-join form button {
+  height: 34px;
+  min-height: 34px;
+  width: auto;
+  padding: 0 14px;
+  border-radius: 17px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 15px/20px var(--font);
+}
+.home:not(#_) .home-join form button:disabled {
+  background: transparent;
+  color: rgb(60 60 67 / 0.3);
+}
+.home:not(#_) .new-action {
+  height: 44px;
+  border-radius: 22px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 15px/20px var(--font);
+}
+.home:not(#_) .home-actions > button,
+.home:not(#_) .home-actions .menu-anchor > button {
+  color: var(--pine);
+}
+.home:not(#_) .home-profile {
+  background: var(--mint);
+}
+/* Calendar strip: today and the chosen day in a filled circle. */
+.home:not(#_) .current-day {
+  font: 700 22px/28px var(--font);
+  letter-spacing: -0.01em;
+}
+.home:not(#_) .week-strip button {
+  border-radius: 14px;
+  font: 400 17px/22px var(--font);
+  gap: 2px;
+}
+.home:not(#_) .week-strip button > span:not(.icon) {
+  font: 600 11px/13px var(--font);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.home:not(#_) .week-strip button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 600;
+}
+.home:not(#_) .week-strip button[aria-pressed='true'] > span:not(.icon) {
+  color: var(--on-green);
+  opacity: 0.85;
+}
+/* Privacy note: a quiet tinted card with a text button. */
+.home:not(#_) .safety {
+  background: var(--mint);
+  border-radius: 16px;
+  min-height: 0;
+  padding: 12px 12px 12px 16px;
+  gap: 12px;
+  font: 400 15px/20px var(--font);
+  color: var(--ink);
+}
+.home:not(#_) .safety > .icon {
+  color: var(--pine);
+  width: 28px;
+  height: 28px;
+}
+.home:not(#_) .safety strong {
+  font-weight: 600;
+}
+.home:not(#_) .safety span {
+  color: var(--sub);
+}
+.home:not(#_) .safety button {
+  border: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 17px;
+  background: rgb(255 255 255 / 0.75);
+  color: var(--pine);
+  font: 600 15px/20px var(--font);
+}
+/* Empty state. */
+.home:not(#_) .home-empty h1 {
+  font: 700 28px/34px var(--font);
+  letter-spacing: -0.02em;
+}
+.home:not(#_) .home-empty p {
+  font: 400 17px/22px var(--font);
+  color: var(--sub);
+}
+.home:not(#_) .home-empty .new-action,
+.home:not(#_) .home-empty > button,
+.home:not(#_) .home-empty .menu-anchor > button {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 24px;
+  border-radius: 25px;
+  font: 600 17px/22px var(--font);
+}
+@media (max-width: 800px) {
+  /* Floating glass tab bar replaces the menu button, as iOS apps navigate. */
+  .home:not(#_) .home-menu.menu-anchor {
+    display: none;
+  }
+  .home:not(#_) {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .home:not(#_) .home-tabs {
+    display: flex;
+    position: fixed;
+    top: auto;
+    left: 50%;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    translate: -50% 0;
+    width: auto;
+    z-index: 6;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 32px;
+    background: rgb(255 255 255 / 0.72);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.08),
+      0 8px 24px rgb(0 0 0 / 0.12),
+      inset 0 0.5px 0 rgb(255 255 255 / 0.6);
+  }
+  .home:not(#_) .home-tabs > button {
+    width: 96px;
+    height: 54px;
+    min-height: 54px;
+    gap: 2px;
+    border-radius: 27px;
+    font: 600 11px/13px var(--font);
+    color: var(--ink);
+    transition: background-color 200ms ease;
+  }
+  .home:not(#_) .home-tabs > button > span,
+  .home:not(#_) .home-tabs button[aria-pressed='true'] > span,
+  .home:not(#_) .home-tabs button:hover span:not(.icon) {
+    background: none;
+    width: auto;
+    height: auto;
+  }
+  .home:not(#_) .home-tabs button[aria-pressed='true'] {
+    background: rgb(118 118 128 / 0.12);
+    color: var(--pine);
+  }
+  .home:not(#_) .home-brand {
+    padding-left: 4px;
+  }
+}
+
+/* ---------- Camera preview (pre-join) ---------- */
+.shell.prejoin:not(#_) .setup h1:not(.number-title) {
+  font: 700 28px/34px var(--font);
+  letter-spacing: -0.02em;
+}
+.shell.prejoin:not(#_) .setup > p {
+  font: 400 15px/20px var(--font);
+  color: var(--sub);
+}
+/* Fields: iOS text field fill and radius. The text stays centred: the
+   owner pinned that (tests/options.spec.ts, setup alignment). */
+.shell:not(#_) .field {
+  border-radius: 12px;
+  background: rgb(118 118 128 / 0.12);
+}
+.shell:not(#_) .field input:not([type='range'], [hidden]) {
+  height: 50px;
+  padding: 0 48px;
+  font: 400 17px/22px var(--font);
+}
+.shell:not(#_) .field > .icon {
+  inset-inline-start: 16px;
+  width: 20px;
+  height: 20px;
+  color: rgb(60 60 67 / 0.6);
+}
+.shell.compact-call:not(#_) .field > .icon,
+.shell.conference:not(#_) .field > .icon {
+  color: rgb(235 235 245 / 0.6);
+}
+/* The one call to action and its companion: 50px capsules, one height. */
+.shell.prejoin:not(#_) .setup .pill {
+  min-height: 50px;
+  height: 50px;
+  border-radius: 25px;
+  font: 600 17px/22px var(--font);
+}
+.shell.prejoin:not(#_) .setup > form,
+.shell.prejoin:not(#_) .setup > .pill {
+  width: min(100%, 380px);
+  margin-inline: auto;
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) {
+  width: min(100%, 380px);
+}
+.shell.prejoin:not(#_) .setup > form:not(.dial-form) .primary {
+  margin: 12px 0 10px;
+}
+.shell.prejoin:not(#_) .dial-form .dial-actions .pill {
+  margin: 0;
+}
+/* Device menus: grey capsules. Below 761px only the icon and chevron show,
+   because a device name cannot fit a third of a phone without an ellipsis. */
+.shell.prejoin:not(#_) .device-bar {
+  height: 36px;
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger,
+.shell.prejoin:not(#_) .device-bar .effects-link {
+  height: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 18px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  font: 500 13px/18px var(--font);
+  padding: 0 12px;
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger .icon,
+.shell.prejoin:not(#_) .device-bar .effects-link .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--pine);
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger .icon:last-child {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .shell.prejoin:not(#_) .device-bar .choice-trigger {
+    justify-content: center;
+    gap: 6px;
+  }
+  .shell.prejoin:not(#_) .device-bar .choice-trigger > span:not(.icon) {
+    display: none;
+  }
+}
+/* Preview tile: the aura stays; corners follow iOS cards. */
+.shell.prejoin:not(#_) .stage {
+  border-radius: 24px;
+}
+.shell.prejoin:not(#_) .preflight,
+.shell.prejoin:not(#_) .security {
+  font: 400 13px/18px var(--font);
+}
+
+/* ---------- Desktop and tablet call (FaceTime for Mac and iPad) ---------- */
+/* One glass capsule floats over the video. Buttons are 44px circles; a
+   stopped microphone or camera turns white with a dark glyph; End is a red
+   capsule. Toggled tools take the tint. No shape morph on press. */
+.shell:not(#_) .call-dock {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  padding: 8px;
+  border-radius: 32px;
+  background: rgb(40 40 44 / 0.62);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.18),
+    0 12px 32px rgb(0 0 0 / 0.35);
+}
+.shell:not(#_) .call-dock .dock-row.controls {
+  gap: 8px;
+}
+.shell:not(#_) .call-dock .dock-row button {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    scale 300ms var(--spring-snappy);
+}
+@media (hover: hover) {
+  .shell:not(#_) .call-dock .dock-row button:not([aria-pressed='true'], [aria-expanded='true']):hover {
+    background: rgb(255 255 255 / 0.2);
+  }
+}
+.shell:not(#_) .call-dock .dock-row button:active {
+  border-radius: 22px;
+  scale: 0.94;
+}
+.shell:not(#_) .call-dock .split-control {
+  background: rgb(255 255 255 / 0.12);
+  border-radius: 22px;
+}
+.shell:not(#_) .call-dock .split-control button:first-child {
+  width: 30px;
+  background: none;
+}
+.shell:not(#_) .call-dock .split-control button:last-child {
+  width: 44px;
+}
+.shell:not(#_) .call-dock .split-control.stopped {
+  background: rgb(255 255 255 / 0.12);
+}
+.shell:not(#_) .call-dock .split-control.stopped button:first-child {
+  color: #fff;
+}
+.shell:not(#_) .call-dock .split-control.stopped button:last-child {
+  border-radius: 22px;
+  background: #fff;
+  color: #1c1c1e;
+}
+.shell:not(#_) .call-dock .dock-row .dock-more {
+  width: 32px;
+  background: none;
+}
+.shell:not(#_) .call-dock .dock-row .dock-end {
+  width: 64px;
+  background: #ff3b30;
+  color: #fff;
+}
+.shell:not(#_) .call-dock .dock-row .dock-end:hover {
+  background: #ff5147;
+}
+.shell:not(#_) .call-dock .dock-row button:is([aria-expanded='true'], [aria-pressed='true']),
+.shell:not(#_) .room-actions [aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+  border-radius: 22px;
+}
+.shell:not(#_) .call-dock .icon {
+  width: 22px;
+  height: 22px;
+}
+/* Top bar and the trailing tool group share the dock's glass. */
+.shell.conference:not(#_) .room-actions button,
+.shell.conference:not(#_) .tools .layout-button {
+  height: 36px;
+  min-height: 36px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+.shell.conference:not(#_)::after {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  height: 60px;
+  border-radius: 30px;
+  background: rgb(40 40 44 / 0.62);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.18);
+}
+.shell.conference:not(#_) .meeting-clock {
+  font: 600 15px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+/* Side panel: inspector on the grouped dark background. */
+.shell:not(#_) .meeting-panel {
+  background: #1c1c1e;
+  border-radius: 20px;
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+.shell:not(#_) .meeting-panel .rail-head h2 {
+  font: 600 17px/22px var(--font);
+}
+.shell:not(#_) .rail-body > button,
+.shell:not(#_) .timer-form button {
+  height: 50px;
+  border-radius: 12px;
+  background: #2c2c2e;
+  font: 400 17px/22px var(--font);
+  gap: 12px;
+}
+.shell:not(#_) .rail-body > button .icon {
+  color: var(--action);
+}
+.shell:not(#_) .rail-body .panel-primary {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 600;
+  border-radius: 25px;
+}
+.shell:not(#_) .rail-body .panel-primary .icon {
+  color: var(--on-green);
+}
+.shell:not(#_) .rail-body input,
+.shell:not(#_) .meeting-invite input {
+  border-radius: 10px;
+  background: rgb(118 118 128 / 0.24);
+  font: 400 15px/20px var(--font);
+}
+/* Video tiles: continuous corners and a quiet name capsule. */
+.shell:not(#_) .tile {
+  border-radius: 20px;
+}
+
+/* Reactions: one row of equal cells, no orphan on a second line. */
+.shell:not(#_) dialog .reaction-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  grid-auto-flow: column;
+  gap: 2px;
+}
+.shell:not(#_) dialog .reaction-strip button {
+  min-width: 0;
+  width: auto;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 24px;
+}
+
+/* ---------- Menus and popovers ---------- */
+/* Regular material, concentric row highlight (outer 16 = row 10 + inset 6),
+   grows out of its trigger on a snappy spring. */
+.menu-list:not(#_) {
+  padding: 6px;
+  border-radius: 16px;
+  background: rgb(250 250 252 / 0.82);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 12px 40px -8px rgb(0 0 0 / 0.25);
+  font: 400 17px/22px var(--font);
+  color: var(--ink);
+}
+.shell:is(.conference, .compact-call) .menu-list:not(#_),
+.call-dock .menu-list:not(#_) {
+  background: rgb(44 44 46 / 0.82);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.1),
+    0 12px 40px -8px rgb(0 0 0 / 0.5);
+}
+.menu-list:not(#_) > button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  gap: 12px;
+  font: 400 17px/22px var(--font);
+  color: inherit;
+}
+.menu-list:not(#_) > button .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--action);
+}
+.menu-list:not(#_) > button[aria-checked] .icon:first-child {
+  color: var(--action);
+}
+.menu-list:not(#_) > button:hover:enabled,
+.menu-list:not(#_) > button[aria-checked='true'] {
+  border-radius: 10px;
+  background: rgb(118 118 128 / 0.12);
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-list:not(#_) {
+    border-radius: 12px;
+    padding: 5px;
+    font-size: 14px;
+  }
+  .menu-list:not(#_) > button {
+    min-height: 30px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 14px;
+    line-height: 18px;
+  }
+  .menu-list:not(#_) > button:hover:enabled {
+    background: var(--green);
+    color: var(--on-green);
+  }
+  .menu-list:not(#_) > button:hover:enabled .icon {
+    color: var(--on-green);
+  }
+}
+.menu-enter-from:not(#_),
+.menu-leave-to:not(#_) {
+  transform: scale(0.9);
+  opacity: 0;
+}
+
+/* Invite and join fields: whole lines, one height, no resize grabber (sheets-09). */
+.shell:not(#_) .invite-ready textarea[readonly] {
+  line-height: 20px;
+  height: 84px;
+  min-height: 84px;
+  padding: 0 14px;
+  border-block: 12px solid transparent;
+  word-break: break-all;
+}
+.shell:not(#_) .sheet textarea:not([readonly]) {
+  resize: none;
+  min-height: 84px;
+  font: 400 17px/22px var(--font);
+  padding: 12px 14px;
+}
+
+/* The desktop Call options popover keeps compact Mac menu rows. */
+.shell:not(#_) dialog.call-menu .sheet .row {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: none;
+  font: 400 14px/20px var(--font);
+  gap: 10px;
+}
+.shell:not(#_) dialog.call-menu .sheet .row > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* Preview tile corners: the name tag and the device status share the
+   leading column, so the status never sits under the options button
+   (it covered it by 32x32 px in WebKit with access blocked). */
+.shell.prejoin:not(#_) .tile.local .tag {
+  top: 12px;
+  left: 12px;
+}
+.shell.prejoin:not(#_) .tile.local .status {
+  inset: 52px auto auto 12px;
+  max-width: calc(100% - 24px);
+  text-align: start;
+  font: 500 13px/18px var(--font);
+  padding: 6px 12px;
+}
+.shell.prejoin:not(#_) .preview-options {
+  top: 12px;
+  right: 12px;
+}
+.shell.prejoin:not(#_) .preview-options > button {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  background: rgb(60 60 67 / 0.42);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  color: #fff;
+}
+/* One glass fill for every preview control at every width (the 701 to
+   760 px band showed the old green Background button). */
+.shell:not(#_) .stage .controls .round:not(.end, .off, .selected) {
+  background: rgb(60 60 67 / 0.42);
+  color: #fff;
+  border-radius: 50%;
+}
+
+/* Notification offer: a glass card in the free bottom corner. It shows only
+   where that corner is empty (it covered the empty-state title at 1000x620);
+   Settings > Desktop notifications offers the same switch at every size. */
+.home:not(#_) .alert-card {
+  border-radius: 20px;
+  background: rgb(255 255 255 / 0.8);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 16px 40px -10px rgb(0 0 0 / 0.25);
+  font-family: var(--font);
+}
+.home:not(#_) .alert-card h2 {
+  font: 600 15px/20px var(--font);
+}
+.home:not(#_) .alert-card p {
+  font: 400 13px/18px var(--font);
+  color: var(--sub);
+}
+.home:not(#_) .alert-card div button {
+  height: 34px;
+  min-height: 34px;
+  border-radius: 17px;
+  padding: 0 14px;
+  font: 600 15px/20px var(--font);
+}
+@media (max-width: 1279px), (max-height: 759px) {
+  .home:not(#_) .alert-card {
+    display: none;
+  }
+}
+
+/* ---------- Call polish from the audit ---------- */
+/* The page colour cross-fades when a call starts or ends instead of cutting
+   from black to white in one frame (conf-04, PC-1). */
+.shell {
+  transition:
+    background-color 250ms ease-out,
+    color 250ms ease-out;
+}
+/* Side panel toggles show their open panel in the tint (conf-12). */
+.shell.conference:not(#_) .rail-tools[aria-pressed='true'],
+.shell.conference:not(#_) .tools .chat-open[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+/* Meeting details button: 40px target, clock digits do not shift it. */
+.shell.conference:not(#_) .meeting-clock button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.shell.conference:not(#_) .meeting-clock {
+  gap: 6px;
+}
+/* Side panels slide in from the trailing edge, as an inspector does. */
+/* KEEP: transform, not translate. The build's minifier folds translate into
+   transform, so a transition on translate never ran and the panel moved
+   376 px in one frame (verify CALL-04, 18 Dec 2026). */
+.shell.conference:not(#_) aside.meeting-panel.menu-enter-active {
+  transition:
+    transform var(--push-time, 300ms) var(--push-ease, ease),
+    opacity 150ms ease-out;
+}
+.shell.conference:not(#_) aside.meeting-panel.menu-leave-active {
+  transition:
+    transform var(--push-time, 300ms) var(--push-ease, ease),
+    opacity 200ms ease-in;
+}
+.shell.conference:not(#_) aside.meeting-panel.menu-enter-from,
+.shell.conference:not(#_) aside.meeting-panel.menu-leave-to {
+  transform: translateX(calc(100% + 16px));
+  opacity: 1;
+}
+/* Dark segmented controls: a lighter thumb carries the selection (conf-15). */
+.conference:not(#_) :is(.quality-tabs, .quality-choices) [aria-pressed='true'] {
+  background: #636366;
+  color: #fff;
+  box-shadow: none;
+}
+@media (max-height: 520px) {
+  .shell:not(#_) .chat-empty svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.conference:not(#_) aside.meeting-panel.menu-enter-from,
+  .shell.conference:not(#_) aside.meeting-panel.menu-leave-to {
+    transform: none;
+    opacity: 0;
+  }
+}
+
+/* Segmented control (iOS): grey track, white thumb that slides on a snappy
+   spring to the chosen segment. Replaces two underlines that shrank and grew
+   in place (motion-14, sheets-10). */
+.shell:not(#_) .effects-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 2px;
+  margin: 0 0 4px;
+  border-radius: 9px;
+  background: rgb(118 118 128 / 0.12);
+  box-shadow: 0 0 0 6px var(--sheet-bg, var(--surface));
+  isolation: isolate;
+}
+.shell:not(#_) .effects-sections::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc((100% - 4px) / 3);
+  z-index: -1;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.12),
+    0 3px 1px rgb(0 0 0 / 0.04);
+  translate: calc(var(--index, 0) * 100%) 0;
+  transition: translate 420ms var(--spring-snappy);
+}
+.shell:is(.conference, .compact-call):not(#_) .effects-sections::before {
+  background: #636366;
+}
+.shell:not(#_) .effects-sections button {
+  min-height: 32px;
+  height: 32px;
+  border-radius: 7px;
+  font: 500 13px/18px var(--font);
+  color: var(--ink);
+  background: none;
+}
+.shell:not(#_) .effects-sections button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.shell:not(#_) .effects-sections button::after {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell:not(#_) .effects-sections::before {
+    transition: none;
+  }
+}
+.shell:not(#_) dialog.call-menu .sheet .row > .icon:has(path[d='m9 18 6-6-6-6']) {
+  margin-inline-start: auto;
+}
+
+/* Volume, appearance and zoom sliders: iOS slider, a 4px track filled in the tint and a white
+   28px knob. Other sliders keep the native control, which Safari draws in
+   the system style with the green accent. */
+.shell:not(#_) :is(.sound-slider, .filter-slider) input[type='range'] {
+  height: 28px;
+  background: linear-gradient(to right, var(--green) var(--level), rgb(120 120 128 / 0.2) var(--level))
+    center/100% 4px no-repeat;
+  border-radius: 2px;
+}
+.shell:not(#_) :is(.sound-slider, .filter-slider) input::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  background: #fff;
+  box-shadow:
+    0 0.5px 4px rgb(0 0 0 / 0.12),
+    0 6px 13px rgb(0 0 0 / 0.12);
+}
+.shell:not(#_) :is(.sound-slider, .filter-slider) input::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  background: #fff;
+  box-shadow:
+    0 0.5px 4px rgb(0 0 0 / 0.12),
+    0 6px 13px rgb(0 0 0 / 0.12);
+}
+
+/* Short landscape phones: 44px controls so the bar clears the tile. */
+@media (max-height: 500px) {
+  .shell.compact-call:not(#_) .controls .round:not(.end),
+  .shell:not(#_) .stage .controls .round:not(.end) {
+    width: 44px;
+    height: 44px;
+  }
+  .shell.compact-call:not(#_) .controls .round.end,
+  .shell:not(#_) .stage .controls .round.end {
+    width: 56px;
+    height: 44px;
+  }
+}
+
+/* ---------- Where am I: the back button names the page it returns to ---------- */
+/* As in iOS navigation bars: "< Call options". Title stays centred because
+   both side columns share the leftover width. */
+/* KEEP: the leading column is at least as wide as the whole back label.
+   minmax(44px, 1fr) cut "Settings" to "Setting" and "Call options" to
+   "Call optio" at 375 to 390 px (verify sheets-04). The title may sit a few
+   pixels off centre on the narrowest phones instead. */
+.shell:not(#_) dialog .sheet-head.nested {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(44px, 1fr);
+}
+.shell:not(#_) dialog .sheet-head > .back {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  min-width: 44px;
+  padding: 0 10px 0 4px;
+  gap: 2px;
+  border-radius: 22px;
+  color: var(--action);
+  font: 400 17px/22px var(--font);
+}
+.shell:not(#_) dialog .sheet-head > .back::before {
+  display: none;
+}
+.shell:not(#_) dialog .sheet-head > .back .icon {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.4;
+  color: var(--action);
+}
+.shell:not(#_) dialog .sheet-head > .back .back-label {
+  flex: none;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .shell:not(#_) dialog .sheet-head > .back:hover {
+    background: rgb(118 118 128 / 0.12);
+  }
+}
+@media (max-width: 359px) {
+  /* Narrow phones: the parent name hides before it would need an ellipsis. */
+  .shell:not(#_) dialog .sheet-head > .back .back-label {
+    display: none;
+  }
+  .shell:not(#_) dialog .sheet-head > .back {
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* ---------- Call quality: one line per setting ---------- */
+/* Every choice set is a single-row segmented control, so the pane no longer
+   stacks 3 x 2 grids. On iPad and Mac the label sits beside its control in a
+   wider sheet, as in macOS settings. */
+.shell:not(#_) .quality-tabs,
+.shell:not(#_) .quality-choices,
+.shell:not(#_) .quality-choices.pairs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgb(118 118 128 / 0.12);
+}
+.shell:is(.conference, .compact-call):not(#_) :is(.quality-tabs, .quality-choices) {
+  background: rgb(118 118 128 / 0.24);
+}
+.shell:not(#_) :is(.quality-tabs, .quality-choices) button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 2px;
+  border-radius: 7px;
+  font: 500 13px/18px var(--font);
+  color: var(--ink);
+  white-space: nowrap;
+  box-shadow: none;
+}
+.shell:not(#_) :is(.quality-tabs, .quality-choices) [aria-pressed='true'] {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.12),
+    0 3px 1px rgb(0 0 0 / 0.04);
+}
+.shell:is(.conference, .compact-call):not(#_)
+  :is(.quality-tabs, .quality-choices)
+  [aria-pressed='true'] {
+  background: #636366;
+  color: #fff;
+}
+.shell:not(#_) .quality-tabs {
+  margin-bottom: 4px;
+}
+.shell:not(#_) .quality.stack {
+  gap: 14px;
+}
+.shell:not(#_) .quality-head {
+  min-height: 32px;
+}
+.shell:not(#_) .quality-head h3 {
+  font: 600 15px/20px var(--font);
+}
+.shell:not(#_) .quality-head button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  font: 500 13px/18px var(--font);
+}
+.shell:not(#_) .quality [role='group'] .quality-choices {
+  margin-top: 6px;
+}
+.shell:not(#_) .sheet .quality p {
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+@media (min-width: 768px) and (min-height: 500px) {
+  /* Only the live pane counts; the leaving pane kept the width for a frame. */
+  .shell:not(#_) dialog:has(> .sheet-scroll > .sheet:not([inert]) .quality-tabs) {
+    width: min(680px, calc(100% - 48px));
+  }
+  .shell:not(#_) .quality-tabs {
+    width: min(100%, 360px);
+    justify-self: center;
+    margin-inline: auto;
+  }
+  .shell:not(#_) .quality [role='group']:has(> .quality-head) {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--row, var(--field));
+  }
+  .shell:not(#_) .quality [role='group'] > .quality-head + .quality-choices {
+    margin-top: 0;
+  }
+  .shell:not(#_) .quality-head {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+}
+
+/* KEEP: the preview controls are true circles. The older Meet-style 56x48
+   pill rules in conference.css (also the .off and .selected corners) lose here. */
+.shell.prejoin:not(#_) .stage .controls .round:not(.end) {
+  width: 52px;
+  height: 52px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (max-height: 500px) {
+  .shell.prejoin:not(#_) .stage .controls .round:not(.end) {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* The name field is a 50px capsule like the buttons, and the two buttons share
+   one row beneath it. */
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) > .field {
+  grid-column: 1 / -1;
+  border-radius: 25px;
+}
+.shell.prejoin:not(#_)
+  .setup:not(.invited)
+  > form:not(.dial-form)
+  .field
+  input:not([type='range'], [hidden]) {
+  height: 50px;
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill {
+  margin: 0;
+  padding-inline: 12px;
+  min-width: 0;
+  width: 100%;
+}
+
+/* Today keeps the tint on its number when another day is chosen, as in
+   Apple's Calendar (audit H11). */
+.home:not(#_) .week-strip button[aria-current='date']:not([aria-pressed='true']),
+.home:not(#_) .month-grid button[aria-current='date']:not([aria-pressed='true']),
+.home:not(#_) [aria-current='date']:not([aria-pressed='true']) {
+  color: var(--pine);
+  font-weight: 700;
+}
+.home:not(#_) .week-strip button[aria-current='date']:not([aria-pressed='true']) > span {
+  color: var(--pine);
+}
+/* Touch: header and calendar buttons reach 44px (audit H10). */
+@media (pointer: coarse) {
+  .home:not(#_) .home-actions > button,
+  .home:not(#_) .home-actions > .menu-anchor > button,
+  .home:not(#_) .current-day > .menu-anchor > button,
+  .home:not(#_) .week-strip > button:first-child,
+  .home:not(#_) .week-strip > button:last-child {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .home:not(#_) .home-actions {
+    gap: 0;
+  }
+}
+
+/* Calls search: one flat capsule field, not a card holding a second capsule.
+   The shortcuts sit under it as quiet capsules. */
+.home:not(#_) .find-box {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.home:not(#_) .find-box form {
+  height: 50px;
+  border-radius: 25px;
+  background: rgb(118 118 128 / 0.12);
+  padding: 0 6px 0 16px;
+  gap: 10px;
+}
+.home:not(#_) .find-box form > .icon {
+  color: rgb(60 60 67 / 0.6);
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.home:not(#_) .find-box input {
+  font: 400 17px/22px var(--font);
+}
+.home:not(#_) .find-box form button {
+  height: 38px;
+  min-height: 38px;
+  width: auto;
+  min-width: 38px;
+  border-radius: 19px;
+  background: none;
+  color: var(--pine);
+}
+.home:not(#_) .find-box form button[type='submit'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+.home:not(#_) .call-shortcuts button {
+  height: 36px;
+  min-height: 36px;
+  border-radius: 18px;
+  background: rgb(118 118 128 / 0.12);
+  font: 500 15px/20px var(--font);
+}
+
+/* The share button beside "Copy invite link" is a filled circle as tall as the pill. */
+.shell:not(#_) .invite-ready .tools .round {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(118 118 128 / 0.24);
+  color: inherit;
+}
+.shell:not(#_) .invite-ready .tools .round .icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* KEEP: label and icon are centred on the capsule's own height (the grid rows
+   used to stretch and leave the text off-centre). */
+.shell.prejoin:not(#_) .setup .pill {
+  align-items: center;
+  align-content: center;
+  padding-block: 0;
+  line-height: 22px;
+}
+.shell.prejoin:not(#_) .setup .pill > span {
+  display: block;
+  line-height: 22px;
+}
+
+/* Dock trays float as their own glass capsule above the dock, so the dock
+   keeps its height when a tray opens (it grew 72 to 120 px in one frame,
+   audit conf-14). */
+.shell:not(#_) .call-dock .dock-tray {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  height: auto;
+  padding: 8px;
+  border-radius: 26px;
+  background: rgb(40 40 44 / 0.62);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.18),
+    0 12px 32px rgb(0 0 0 / 0.35);
+  transform-origin: 50% 100%;
+}
+.shell:not(#_) .call-dock .dock-tray :is(.choice-trigger, .device-bar > button, .caption-tray button) {
+  height: 36px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  font: 500 13px/18px var(--font);
+}
+/* The desktop Call options popover is a Mac menu: glass, 14px corners. */
+.shell.conference:not(#_) dialog.call-menu {
+  border-radius: 14px;
+  background: rgb(44 44 46 / 0.86);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.12),
+    0 16px 40px -8px rgb(0 0 0 / 0.55);
+}
+.shell.conference:not(#_) dialog.call-menu .sheet-head {
+  background: transparent;
+  min-height: 44px;
+}
+.shell.conference:not(#_) dialog.call-menu .sheet-head > h2 {
+  font: 600 13px/18px var(--font);
+  color: var(--muted);
+}
+
+/* KEEP: in the side-by-side pair the icon and label are centred together in the capsule
+   (the three-column grid centred only the label and pushed the icon left). */
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill:has(> .icon) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-inline: 12px;
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill > .icon {
+  flex: none;
+}
+
+/* Microphone level row inside the microphone menu: not selectable, a dark bar
+   moves inside a light track while you speak. */
+.mic-meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 12px 12px 8px;
+  border-top: 1px solid rgb(60 60 67 / 0.18);
+  color: var(--muted, #6b7570);
+  cursor: default;
+}
+.mic-meter .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.mic-meter-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(118 118 128 / 0.2);
+  overflow: hidden;
+}
+.mic-meter-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pine);
+  transform-origin: left;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+/* One trailing edge in the call: the top buttons and the bottom tool group
+   end at 16px like the video and the side panel (they ended at 12, a 4px
+   step, audit conf-07). */
+.shell.conference:not(#_) .room-actions {
+  right: 16px;
+}
+.shell.conference:not(#_)::after {
+  right: 16px;
+}
+.shell.conference:not(#_) .tools .round {
+  right: 24px;
+}
+.shell.conference:not(#_) .rail-tools {
+  right: 72px;
+}
+.shell.conference:not(#_) .tools .chat-open {
+  right: 120px;
+}
+
+/* A separator sets extra actions (such as Test speakers) apart from the device list. */
+.menu-list [role='menuitemradio'] + [role='menuitem'] {
+  position: relative;
+  margin-top: 9px;
+}
+.menu-list [role='menuitemradio'] + [role='menuitem']::before {
+  content: '';
+  position: absolute;
+  inset: -5px 12px auto;
+  height: 1px;
+  background: rgb(60 60 67 / 0.18);
+  pointer-events: none;
+}
+
+/* The chevron's hover is its own small capsule with a gap to the main button, so the
+   two never press against each other. */
+.shell:not(#_) .call-dock .split-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 4px 0;
+}
+.shell:not(#_) .call-dock .split-control button:first-child {
+  width: 30px;
+  height: 36px;
+  border-radius: 18px;
+}
+.shell:not(#_) .call-dock .split-control button:first-child:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+/* The Invite capsule is exactly as tall as the dock and shares its bottom edge. */
+.shell.conference:not(#_) .call-dock .manual-invite {
+  top: 4px;
+  bottom: 4px;
+  height: auto;
+  padding: 0 20px;
+  gap: 10px;
+  border-radius: 30px;
+  background: rgb(40 40 44 / 0.62);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.18),
+    0 12px 32px rgb(0 0 0 / 0.35);
+  color: #fff;
+}
+@media (max-width: 963px) {
+  .shell.conference:not(#_) .call-dock .manual-invite {
+    width: 60px;
+    padding: 0;
+  }
+}
+
+/* Many reactions: the call dock tray scrolls sideways in one row; dialogs wrap. */
+.shell:not(#_) .call-dock .reaction-strip {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.shell:not(#_) .call-dock .reaction-strip button {
+  flex: none;
+  scroll-snap-align: start;
+}
+.shell:not(#_) dialog .reaction-strip {
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  grid-auto-flow: row;
+}
+
+/* "Use invite" sits first, "Create invite" second. */
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill.secondary {
+  order: -1;
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) > .field {
+  order: -2;
+}
+
+/* Copy invite link and Share: same 50px height, clear gap between them. */
+.shell:not(#_) .invite-ready .tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shell:not(#_) .invite-ready .tools .pill {
+  height: 50px;
+  min-height: 50px;
+  flex: 1;
+  width: auto;
+  border-radius: 25px;
+  padding-block: 0;
+  align-items: center;
+}
+.shell:not(#_) .invite-ready .tools .round {
+  height: 50px;
+  width: 50px;
+}
+.shell:not(#_) .invite-ready .tools :is(.pill, .round) {
+  margin: 0;
+  align-self: center;
+}
+
+/* Icon and label sit together in the middle of every capsule. */
+.shell:not(#_) dialog .pill:has(> .icon),
+.shell:not(#_) .invite-ready .tools .pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* The invite code stays in the page (tests, screen readers) but is not shown. */
+.invite-ready textarea[aria-label='Share code'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Empty profile slot: a round, tappable placeholder with an image icon. */
+.profile-picker {
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.profile-picker .photo-slot {
+  width: 96px;
+  height: 96px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgb(118 118 128 / 0.24);
+  color: var(--muted);
+  transition:
+    background-color 160ms ease,
+    scale 300ms var(--spring-snappy);
+}
+.profile-picker .photo-slot:hover {
+  background: rgb(118 118 128 / 0.34);
+}
+.profile-picker .photo-slot:active {
+  scale: 0.96;
+}
+.profile-picker .photo-slot .icon {
+  width: 34px;
+  height: 34px;
+}
+.profile-picker .photo-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Name and role sit side by side; the role shows as a small subtitle on the tile. */
+.name-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.name-fields input {
+  min-width: 0;
+}
+.tag small {
+  font: 400 12px/16px var(--font);
+  opacity: 0.8;
+  margin-inline-start: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 14ch;
+}
+
+/* Photo editor actions: the same 24px from the left, right and bottom edges. */
+.sheet > .photo-editor ~ .dial-actions {
+  margin-bottom: 12px;
+}
+
+/* The hint row has the same space above and below it. */
+.photo-editor .filter-head {
+  margin-top: 6px;
+}
+
+/* The More button turns green while its menu is open, like the other toggles, and keeps its width and shape. */
+.shell:not(#_) .call-dock .dock-row .dock-more[aria-expanded='true'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+/* The chevron keeps its narrow shape and is as tall (44px) as its neighbour. */
+.shell:not(#_) .call-dock .split-control button:first-child {
+  width: 30px;
+  height: 44px;
+  border-radius: 22px;
+}
+/* The split control is a 52px capsule with 4px around both buttons, so nothing touches its edge. */
+.shell:not(#_) .call-dock .split-control {
+  padding: 4px;
+  gap: 4px;
+  height: 52px;
+  border-radius: 26px;
+}
+/* The chevron's outer corners are concentric with the capsule (26px outer, 4px inset = 22px). */
+.shell:not(#_) .call-dock .split-control button:first-child {
+  border-radius: 22px 8px 8px 22px;
+}
+/* A fully rounded pill on both sides: 40px wide so the 22px outer corners fit without being clipped. */
+.shell:not(#_) .call-dock .split-control button:first-child {
+  width: 40px;
+  border-radius: 22px;
+}
+
+/* Every dock button, More included, fades into its selected state the same way. */
+.shell:not(#_) .call-dock .dock-row button,
+.shell:not(#_) .call-dock .dock-row .dock-more {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-radius 200ms ease,
+    scale 300ms var(--spring-snappy);
+}
+
+/* Invite is built like the dock: a dark glass capsule with a lighter capsule inset 8px
+   that appears only on hover and press. */
+.shell.conference:not(#_) .call-dock .manual-invite {
+  position: absolute;
+  isolation: isolate;
+}
+.shell.conference:not(#_) .call-dock .manual-invite::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  z-index: -1;
+  border-radius: 24px;
+  background: transparent;
+  transition: background-color 160ms ease;
+}
+@media (hover: hover) {
+  .shell.conference:not(#_) .call-dock .manual-invite:hover {
+    background: rgb(40 40 44 / 0.62);
+  }
+  .shell.conference:not(#_) .call-dock .manual-invite:hover::before {
+    background: rgb(255 255 255 / 0.2);
+  }
+}
+.shell.conference:not(#_) .call-dock .manual-invite:active::before {
+  background: rgb(255 255 255 / 0.26);
+}
+
+/* Segments size to their label so "Audio only" never touches its neighbour or the edge. */
+.shell:not(#_) .quality-choices,
+.shell:not(#_) .quality-choices.pairs {
+  grid-auto-columns: minmax(max-content, 1fr);
+}
+.shell:not(#_) .quality-choices button {
+  padding: 0 12px;
+}
+
+/* Space between a quality heading and its control. */
+.shell:not(#_) .quality > div > h3 {
+  margin: 0 0 10px;
+}
+
+/* The side panel pushes the call view: it slides in while the view shrinks, and slides out while the
+   view grows back. Both use the same time and curve (the view's margin transition is in conference.css). */
+:root {
+  --push-time: 300ms;
+  --push-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+.shell.conference:not(#_) dialog.meeting-panel[open] {
+  animation: panel-in var(--push-time) var(--push-ease) both;
+}
+.shell.conference:not(#_) dialog.meeting-panel.closing[open] {
+  animation: panel-out var(--push-time) var(--push-ease) both;
+}
+@keyframes panel-in {
+  from {
+    transform: translateX(calc(100% + 24px));
+  }
+}
+@keyframes panel-out {
+  to {
+    transform: translateX(calc(100% + 24px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.conference:not(#_) dialog.meeting-panel[open],
+  .shell.conference:not(#_) dialog.meeting-panel.closing[open] {
+    animation: none;
+  }
+}
+
+/* One focus ring on a text field: the field's, not the input's as well. */
+[data-keyboard] .field input:not(#_):is(:focus, :focus-visible) {
+  outline: none;
+}
+
+/* KEEP: the sticky section tabs stay above the content that scrolls under them, also while a smooth
+   scroll is interrupted by another click. Without their own layer and a higher z-index, the tiles
+   were drawn over the tabs in WebKit. */
+.shell:not(#_) .effects-sections {
+  z-index: 10;
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.shell:not(#_) .filter-slider input[type='range'] {
+  display: block;
+  width: 100%;
+  appearance: none;
+  border: 0;
+  margin-top: 6px;
+}
+.shell:not(#_) .filter-slider input::-webkit-slider-thumb {
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+}
+.shell:not(#_) .filter-slider input::-moz-range-thumb {
+  border: 0;
+  border-radius: 50%;
+}
+
+/* Dropdown fields (meeting language, caption options, translate): the same iOS field as the text inputs,
+   not a bare outlined box. */
+.shell:not(#_) .choice-trigger:not(.compact) {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 14px 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  font: 400 17px/22px var(--font);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.shell:is(.conference, .compact-call):not(#_) .choice-trigger:not(.compact) {
+  background: rgb(118 118 128 / 0.24);
+}
+@media (hover: hover) {
+  .shell:not(#_) .choice-trigger:not(.compact):hover {
+    background: rgb(118 118 128 / 0.2);
+  }
+  .shell:is(.conference, .compact-call):not(#_) .choice-trigger:not(.compact):hover {
+    background: rgb(118 118 128 / 0.32);
+  }
+}
+.shell:not(#_) .choice-trigger:not(.compact)[aria-expanded='true'] {
+  background: var(--accent);
+  color: var(--action);
+}
+.shell:not(#_) .choice-trigger:not(.compact) .icon:last-child {
+  color: var(--muted);
+}
+.shell:not(#_) .caption-options > div > span {
+  display: block;
+  margin: 0 0 6px 4px;
+  font: 500 13px/18px var(--font);
+  color: var(--muted);
+}
+
+/* Ringtones sit in a grid of cards that uses the width instead of one long column. */
+.shell:not(#_) .tone-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+}
+.shell:not(#_) .tone {
+  grid-template-columns: minmax(0, 1fr) 40px;
+  border-radius: 12px;
+  padding: 2px 6px 2px 0;
+}
+.shell:not(#_) .tone-choice {
+  min-height: 52px;
+  padding: 6px 4px 6px 8px;
+  gap: 6px;
+}
+.shell:not(#_) .tone-choice small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shell:not(#_) .tone-choice > span:last-child {
+  min-width: 0;
+}
+.shell:not(#_) .preview-tone {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+}
+.shell:not(#_) .tone-meter {
+  right: 54px;
+}
+
+/* KEEP: the section tabs are opaque. Their grey track is a see-through tint, so tiles scrolling under
+   the sticky bar showed through it (the "Backgrounds / Filters / Appearance" bug). The tint is now laid
+   over the sheet colour. */
+.shell:not(#_) .effects-sections {
+  background:
+    linear-gradient(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.12)), var(--sheet-bg, var(--surface));
+}
+.shell:is(.conference, .compact-call):not(#_) .effects-sections {
+  background:
+    linear-gradient(rgb(118 118 128 / 0.24), rgb(118 118 128 / 0.24)), var(--sheet-bg, var(--surface));
+}
+
+/* KEEP: the camera-off background fades in and out with the same time and curve. Going back to Animated
+   replayed a short "fade" keyframe on top of the opacity transition, which read as a flash while the
+   Black change eased out. One transition now drives both directions. */
+.tile .aura,
+.tile .grain {
+  animation: none;
+  transition: opacity 450ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* A row that morphs in and out: it grows to its height while it fades in, and shrinks while it fades out,
+   so what is below it moves with it instead of jumping. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -12px;
+  opacity: 0;
+  transition:
+    grid-template-rows 360ms var(--spring-smooth),
+    margin-top 360ms var(--spring-smooth),
+    opacity 240ms ease;
+}
+.collapse.open {
+  grid-template-rows: 1fr;
+  margin-top: 0;
+  opacity: 1;
+}
+.collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .collapse {
+    transition: none;
+  }
+}
+
+/* "Add people" sits at the bottom of the People panel, below the list. */
+.meeting-panel .rail-body {
+  flex: 1;
+  min-height: 0;
+}
+.meeting-panel .rail-body .panel-foot {
+  margin-top: auto;
+  flex: none;
+}
+
+/* Search field with its magnifier inside it. */
+.panel-search {
+  position: relative;
+  display: block;
+}
+.panel-search .icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.shell:not(#_) .rail-body .panel-search input {
+  padding-inline-start: 38px;
+}
+
+/* On Calls the logo and name look exactly as on Meetings; pressing them returns home. */
+.home .brand-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+
+/* Home illustrations: the wave and the steam pivot around the new figures. */
+.home-art .wave {
+  transform-origin: 214px 104px;
+}
+.home-art .steam {
+  transform-origin: 238px 122px;
+}
+
+/* Opening a sheet animates the sheet, not the text inside it. */
+dialog.opening .sheet-scroll > .swap-enter-active,
+dialog.opening .sheet-head h2 {
+  animation: none;
+}
+
+/* ---------- Fixes from the redesign verification (18 Dec 2026) ---------- */
+/* A pane pushed from Settings keeps the Settings width on iPad and Mac, so
+   the sheet does not snap from 800 to 480 px and back (sheets-02). */
+@media (min-width: 768px) and (min-height: 500px) {
+  .shell:not(#_)
+    dialog:has(> .sheet-head > .back[title='Back to Settings']):not(.meeting-panel, .call-menu) {
+    width: min(800px, calc(100% - 32px));
+  }
+}
+/* The preview form fades in once: the older section-in keyframes ran on top
+   of the Vue entrance and dropped it back to opacity 0.03 (CALL-07). */
+.shell.prejoin:not(#_) .setup.pop-enter-active {
+  animation: none;
+}
+/* Dock trays size to their content, so device names show whole (CALL-12). */
+.shell:not(#_) .call-dock .dock-tray {
+  left: 50%;
+  right: auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100vw - 32px);
+  translate: -50% 0;
+}
+.shell:not(#_) .dock-tray .device-bar > button:not(.gear) {
+  flex: none;
+}
+.shell:not(#_) .dock-tray .menu-anchor {
+  flex: 1 1 auto;
+  min-width: max-content;
+}
+.shell:not(#_) .dock-tray .choice-trigger span {
+  text-overflow: clip;
+}
+/* Error text on the dark call surfaces: iOS dark red, 4.99:1 on #1c1c1e
+   (the light-mode red measured 2.82:1 there, CALL-13). */
+.shell:is(.conference, .compact-call):not(#_) .error {
+  color: #ff453a;
+}
+/* Preview inside Home on phones: no empty band above the tile, and the last
+   row clears the floating tab bar so Call size can be tapped (PRE-3). */
+@media (max-width: 800px) {
+  .shell.with-preview:not(#_) .home {
+    padding-bottom: 0;
+  }
+  .shell.workspace.with-preview:not(#_) main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- Camera preview fixes from the redesign verification (18 Dec 2026) ---------- */
+/* Validated by injection in Chromium and WebKit on the frozen build; ids refer to
+   the verification report (PRE-1 two columns on desktop, PRE-5 status never
+   covers the avatar, PRE-6 no ellipsis, PRE-7 44px hit areas, PRE-9 no flash,
+   PRE-10 the owner's pinned 32px tablet pickers, PRE-16 to 18 alignment). */
+/* PRE-1 inline preview at regular width: tile and form side by side */
+@media (min-width: 1024px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+    align-items: center;
+    column-gap: 48px;
+    width: min(1180px, calc(100% - 64px));
+  }
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) > .setup {
+    max-width: none;
+    width: 100%;
+  }
+}
+/* PRE-16 the preview column lines up with the search card (.directory .home-content is min(720px, 92%)) */
+.shell.workspace.with-preview:not(#_) main {
+  width: min(720px, 92%);
+}
+/* PRE-17 inline landscape: the form moves into the right column under the search card */
+@media (min-width: 520px) and (max-height: 500px) {
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) {
+    display: contents;
+  }
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) > .stage {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+  }
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) > .setup {
+    grid-column: 2;
+    grid-row: 2;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_) main:has(> .setup > form) > .setup > :is(h1, p) {
+    display: none;
+  }
+}
+/* PRE-18 standalone landscape fits 390px without scrolling */
+@media (max-height: 500px) {
+  .shell.prejoin:not(#_):not(.workspace) .setup:not(.invited) > p {
+    display: none;
+  }
+}
+/* PRE-8 glass over the light aura: the name tag's dim (5:1) */
+.shell.prejoin:not(#_) .preview-options > button,
+.shell.prejoin:not(#_) .stage .controls .round:not(.end, .off, .selected) {
+  background: rgb(0 15 10 / 0.58);
+}
+/* PRE-10 the owner's pinned tablet geometry: 32px device pickers */
+.shell.prejoin:not(#_) .device-bar {
+  height: 32px;
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger,
+.shell.prejoin:not(#_) .device-bar .effects-link {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 16px;
+}
+/* PRE-7 44px touch hit areas without changing the visuals */
+@media (pointer: coarse) {
+  .shell.prejoin:not(#_) .device-bar .choice-trigger,
+  .shell.prejoin:not(#_) .device-bar .effects-link,
+  .shell.prejoin:not(#_) .preview-options > button,
+  .shell:not(#_) header .wordmark,
+  .shell:not(#_) .home-head .back-home,
+  .shell.prejoin:not(#_) .your-number {
+    position: relative;
+  }
+  .shell.prejoin:not(#_) .device-bar .choice-trigger::after,
+  .shell.prejoin:not(#_) .device-bar .effects-link::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  .shell.prejoin:not(#_) .tile.local .tag::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+  .shell.prejoin:not(#_) .preview-options > button::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+  .shell:not(#_) header .wordmark::after,
+  .shell:not(#_) .home-head .back-home::after,
+  .shell.prejoin:not(#_) .your-number::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0;
+  }
+}
+@media (pointer: coarse) and (min-height: 501px) {
+  .shell.prejoin:not(#_) .setup .preflight {
+    min-height: 44px;
+  }
+  .shell.prejoin:not(#_) .setup:has(.dial-form) .preflight {
+    margin-bottom: 0;
+  }
+}
+/* PRE-9 the setup column does not flash before its delayed entry */
+.shell.prejoin:not(#_) .setup {
+  animation-fill-mode: backwards;
+}
+/* PRE-6 device names never end in an ellipsis */
+@container (max-width: 699px) {
+  .shell.prejoin:not(#_) .device-bar .choice-trigger {
+    justify-content: center;
+    gap: 6px;
+  }
+  .shell.prejoin:not(#_) .device-bar .choice-trigger > span:not(.icon) {
+    display: none;
+  }
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger.name-hidden {
+  justify-content: center;
+  gap: 6px;
+}
+.shell.prejoin:not(#_) .device-bar .choice-trigger.name-hidden > span:not(.icon) {
+  display: none;
+}
+/* PRE-5 the device status never covers the avatar */
+.shell.prejoin:not(#_) .tile.local .status {
+  inset: auto 0 calc(12px + 52px + 12px);
+  margin-inline: auto;
+  width: fit-content;
+}
+@container (max-height: 279px) {
+  .shell.prejoin:not(#_) .tile.local:has(> .status) .avatar {
+    opacity: 0;
+  }
+  .shell.prejoin:not(#_) .tile.local .status {
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+  }
+}
+/* PRE-11 invited Cancel: tinted capsule like every other secondary, at the reference size */
+.shell.prejoin:not(#_) .setup.invited .secondary {
+  border: 0;
+  background: var(--accent);
+  color: var(--pine);
+}
+/* PRE-13 one type style across the security row */
+.shell.prejoin:not(#_) .setup .security .capacity {
+  font: 600 13px/18px var(--font);
+}
+
+/* KEEP: the Calls search field is one capsule. The input fills its whole height, draws no native
+   search chrome (Safari's inner rounded box and cancel button) and no ring of its own; the capsule
+   carries the single keyboard ring. A press anywhere on the capsule focuses it (Home.vue focusSearch). */
+.home:not(#_) .find-box form {
+  cursor: text;
+}
+.home:not(#_) .find-box input {
+  appearance: none;
+  -webkit-appearance: none;
+  align-self: stretch;
+  height: auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+  outline: none;
+}
+.home:not(#_) .find-box input::-webkit-search-decoration,
+.home:not(#_) .find-box input::-webkit-search-cancel-button,
+.home:not(#_) .find-box input::-webkit-search-results-button {
+  -webkit-appearance: none;
+  display: none;
+}
+[data-keyboard] .home:not(#_) .find-box input:is(:focus, :focus-visible) {
+  outline: none;
+}
+[data-keyboard] .home:not(#_) .find-box form:has(input:focus-visible) {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+.home:not(#_) .find-box form button {
+  cursor: pointer;
+}
+
+/* ---------- Home on Mac: a sidebar, not a navigation rail ---------- */
+/* Icon beside label in 32px rows, as Finder and System Settings list their
+   sections; the content column starts after it (verify HOME-3). */
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .home:not(#_) {
+    padding-left: 232px;
+  }
+  .home:not(#_) .home-tabs {
+    top: 76px;
+    left: 12px;
+    width: 208px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .home:not(#_) .home-tabs > button {
+    flex-direction: row;
+    justify-content: flex-start;
+    width: 100%;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 10px;
+    gap: 8px;
+    border-radius: 8px;
+    font: 500 13px/16px var(--font);
+    color: var(--ink);
+  }
+  .home:not(#_) .home-tabs button > span:not(.icon),
+  .home:not(#_) .home-tabs button[aria-pressed='true'] > span:not(.icon),
+  .home:not(#_) .home-tabs button:hover span:not(.icon) {
+    width: auto;
+    height: auto;
+    background: none;
+    animation: none;
+  }
+  .home:not(#_) .home-tabs .icon {
+    width: 18px;
+    height: 18px;
+    color: var(--pine);
+  }
+  .home:not(#_) .home-tabs button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    color: var(--pine);
+  }
+  .home:not(#_) .home-content {
+    max-width: 1040px;
+    /* KEEP: centred in the space beside the sidebar on every tab (owner, 18 Dec 2026). */
+    margin-inline: auto;
+  }
+}
+/* Phone header keeps its row when switching tabs (it moved 8px, HOME-6). */
+@media (max-width: 800px) {
+  .home:not(#_) .home-head {
+    align-content: flex-start;
+  }
+}
+/* Audio devices: the microphone action is a labelled action, leading and
+   tinted, not a grey trailing value (sheets-09). */
+.shell:not(#_) dialog .sheet .row.mic-action > span {
+  margin-inline-start: 0;
+  color: var(--action);
+}
+/* The page colour fades as one surface when a call ends (CALL-06). */
+.shell.with-preview:not(#_) .home.directory {
+  background: none;
+}
+/* iPad in a call: 44px targets on every top and side control (CALL-09). */
+@media (pointer: coarse) {
+  .shell.conference:not(#_) :is(.room-actions button, .tools .layout-button) {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: 22px;
+  }
+  .shell.conference:not(#_) :is(.tools .round, .rail-tools) {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .shell.conference:not(#_) .meeting-clock button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Contact and meeting forms: white fields on the grey sheet, as iOS grouped forms, with a clear
+   shape and one focus ring. The old fill (--soft) was nearly the sheet colour, so fields vanished. */
+dialog.entry-form:not(#_) label {
+  display: grid;
+  gap: 6px;
+  font: 500 13px/18px var(--font);
+  color: var(--muted);
+}
+dialog.entry-form:not(#_) input {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  box-shadow: 0 0 0 0.5px rgb(60 60 67 / 0.18);
+  color: var(--ink);
+  font: 400 17px/22px var(--font);
+}
+dialog.entry-form:not(#_) input::placeholder {
+  color: rgb(60 60 67 / 0.45);
+}
+dialog.entry-form:not(#_) input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--action);
+}
+
+/* A switch row with a plain-language line under its title. */
+.switch-text {
+  display: grid;
+  gap: 2px;
+  text-align: start;
+  margin-inline-end: auto;
+  padding-block: 4px;
+}
+.switch-text small {
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+.shell:not(#_) .rows [role='switch']:has(.switch-text) {
+  height: auto;
+  min-height: 60px;
+  padding-block: 8px;
+  gap: 12px;
+}
+.shell:not(#_) .rows [role='switch']:has(.switch-text) > i {
+  flex: none;
+}
+
+/* An open dropdown field keeps its grey fill and gets a clear accent ring, so its shape stays visible
+   (the pale green fill disappeared on the grey sheet). */
+.shell:not(#_) .choice-trigger:not(.compact)[aria-expanded='true'] {
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--action);
+}
+.shell:is(.conference, .compact-call):not(#_) .choice-trigger:not(.compact)[aria-expanded='true'] {
+  background: rgb(118 118 128 / 0.24);
+}
+
+/* The grabber is real: the header drags the phone sheet down (sheetSwipe.ts). */
+@media (max-width: 767px), (max-height: 499px) {
+  .shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) .sheet-head {
+    touch-action: none;
+  }
+}
+.shell:not(#_) .switch-text small {
+  margin: 0;
+  padding: 0;
+}
+
+/* KEEP: caption text sits in the vertical middle of its black box. A plain inline background follows
+   the font's ascent and descent, which left more black above the letters than below. The box is now
+   trimmed to the letters (cap height to baseline) with equal padding above and below. */
+.caption-sample span,
+.spoken span {
+  display: inline-block;
+  line-height: 1.2;
+  padding: 0.2em 0.45em;
+  border-radius: 0.3em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .caption-sample span,
+  .spoken span {
+    text-box: trim-both cap alphabetic;
+    padding: 0.32em 0.45em;
+  }
+}
+
+/* The Meetings, Calls and Contacts empty state sits in the middle of the free space below the search field,
+   both ways, instead of hanging from a fixed top offset. (.home's own bottom padding already
+   clears the floating tab bar on phones.) */
+.home:not(#_):has(> .home-content > .home-empty) {
+  display: flex;
+  flex-direction: column;
+}
+.home:not(#_) > .home-content:has(> .home-empty) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.home.directory:not(#_) > .home-content:has(> .home-empty) {
+  width: min(720px, 92%);
+  margin-inline: auto;
+}
+.home:not(#_) .home-content > .home-empty {
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  padding-top: 24px;
+  padding-bottom: 0;
+}
+
+/* Calls with the camera preview on a wide screen: the search field and the preview share one column,
+   centred in the space beside the sidebar, and the preview sits in the middle of the height below
+   the search field. The Mac sidebar used to push only the search field right (232px on .home), so the
+   two did not line up. */
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .shell.workspace.with-preview:not(#_) {
+    padding-left: 232px;
+  }
+  .shell.with-preview:not(#_) .home.directory {
+    padding-left: 0;
+  }
+}
+@media (min-width: 1024px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  .shell.workspace.with-preview:not(#_) > .home {
+    flex: none;
+  }
+  .shell.with-preview:not(#_) .home.directory .home-content {
+    width: min(1180px, calc(100% - 64px));
+    max-width: none;
+    margin-inline: auto;
+  }
+  .shell.workspace.with-preview:not(#_) > main {
+    margin-block: auto;
+  }
+}
+
+/* Privacy: four short points, each an icon, a bold line and one or two sentences. */
+.privacy-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.privacy-points li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.privacy-points .icon {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  color: var(--action);
+}
+.privacy-points span {
+  font: 400 15px/21px var(--font);
+  color: var(--muted);
+}
+.privacy-points b {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Preview device pickers: two per row, so names are not cut short. */
+.shell.prejoin:not(#_) .stage ~ .device-bar,
+.shell.with-preview:not(#_) .device-bar:not(.stacked) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  height: auto;
+}
+.shell.prejoin:not(#_) .device-bar:not(.stacked) .menu-anchor {
+  width: 100%;
+  min-width: 0;
+}
+.shell.prejoin:not(#_) .stage ~ .device-bar,
+.shell.with-preview:not(#_) .device-bar:not(.stacked) {
+  grid-auto-flow: row;
+}
+/* The preview avatar sits in the true middle of the tile (it was lifted by 36% of its height). */
+.shell.prejoin:not(#_) .stage .avatar {
+  translate: 0 0;
+}
+
+/* Direct call setup: the name field, then Dial, Use invite and Create invite stacked, all one width. */
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) > :is(.field, .pill) {
+  grid-column: 1;
+  width: 100%;
+}
+/* Dial sheet: the code is typed large and spaced, like a phone keypad readout. */
+.dial-sheet .field input {
+  font-size: 24px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* KEEP: the preview's mute, camera and effects buttons sit 16px inside the bottom of the video tile.
+   They are positioned from the bottom of the stage, which also holds the device pickers; with the
+   pickers in two rows (72px) plus the 20px stage gap, the old 68px offset pushed them half out of
+   the tile and over the pickers. */
+.shell.prejoin:not(#_) .stage:has(> .device-bar:not(.stacked)) > .controls {
+  bottom: calc(72px + 20px + 16px);
+}
+
+/* Device access rows: the name on the left, its status on the right. */
+.access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+}
+.access-row small {
+  margin-inline-start: auto;
+  font: 400 17px/22px var(--font);
+  color: var(--muted);
+}
+
+/* Dial code: six boxes, a paste and a clear button. */
+.code-entry {
+  display: grid;
+  gap: 10px;
+}
+.code-boxes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  cursor: text;
+}
+.code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  font-size: 16px;
+  caret-color: transparent;
+}
+.code-box {
+  display: grid;
+  place-items: center;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--field);
+  box-shadow: 0 0 0 0.5px rgb(60 60 67 / 0.18);
+  font: 600 26px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  transition: box-shadow 160ms ease;
+}
+.code-box.current {
+  box-shadow: 0 0 0 2px var(--action);
+}
+.code-boxes:not(.focused) .code-box.filled:last-of-type,
+.code-box.filled {
+  box-shadow: 0 0 0 0.5px rgb(60 60 67 / 0.3);
+}
+.code-actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+.code-actions .text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--action);
+  font: 500 15px/20px var(--font);
+}
+.code-actions .text:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.code-actions .icon {
+  width: 18px;
+  height: 18px;
+}
+.code-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* A microphone or camera that is off is red with a white glyph (owner, 18 Dec 2026), in the
+   preview, on the phone call screen and in the call dock. */
+.shell:not(#_) :is(.stage, .compact-call) .controls .round.off,
+.shell:not(#_) .call-dock .split-control.stopped button:last-child {
+  background: #ff3b30;
+  color: #fff;
+}
+@media (hover: hover) {
+  .shell:not(#_) :is(.stage, .compact-call) .controls .round.off:hover,
+  .shell:not(#_) .call-dock .split-control.stopped button:last-child:hover {
+    background: #ff5147;
+  }
+}
+/* On a phone the preview tile is short, so the centred avatar collided with the device status and
+   the buttons; there it keeps its lift above the controls. */
+@media (max-width: 800px) {
+  .shell.prejoin:not(#_) .stage .avatar {
+    translate: 0 -36%;
+  }
+}
+
+/* Device access rows: device icon and name on the left, a coloured status on the right.
+   Allowed = green check, Blocked = red cross, Not set = grey. Only rows that are not allowed
+   can be tapped, to ask again. */
+.shell:not(#_) .access-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  text-align: start;
+  justify-content: stretch;
+  font: 400 17px/22px var(--font);
+  color: var(--ink);
+  background: none;
+}
+.shell:not(#_) .access-row .access-kind {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+.shell:not(#_) .access-row .access-name {
+  justify-self: start;
+}
+.shell:not(#_) .access-row .access-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 15px/20px var(--font);
+}
+.shell:not(#_) .access-row .access-state .icon {
+  width: 18px;
+  height: 18px;
+}
+.shell:not(#_) .access-row.allowed .access-state {
+  color: var(--action);
+}
+.shell:not(#_) .access-row.blocked .access-state {
+  color: #d70015;
+}
+.shell:not(#_) .access-row.unset .access-state {
+  color: var(--muted);
+}
+.shell:is(.conference, .compact-call):not(#_) .access-row.blocked .access-state {
+  color: #ff453a;
+}
+.shell:not(#_) button.access-row {
+  cursor: pointer;
+}
+
+/* Paste and Clear: two equal grey capsules under the code boxes. */
+.shell:not(#_) .code-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.shell:not(#_) .code-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--action);
+  font: 600 15px/20px var(--font);
+  transition:
+    background-color 160ms ease,
+    opacity 160ms ease;
+}
+@media (hover: hover) {
+  .shell:not(#_) .code-action:hover:enabled {
+    background: rgb(118 118 128 / 0.2);
+  }
+}
+.shell:not(#_) .code-action:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.shell:not(#_) .code-action .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* With no search field above it, the empty state uses the full height (no top padding). */
+.home.directory:not(#_) > .home-content:has(> .home-empty:first-child) {
+  padding-top: 0;
+}
+
+/* KEEP: a disabled button is grey with grey text, as iOS draws it. The disabled Create invite kept a
+   white label on a pale mint fill and could not be seen at all (owner, 18 Dec 2026). */
+.shell:not(#_) .pill:disabled,
+.shell:not(#_) .pill.primary:disabled,
+.shell:not(#_) .pill.secondary:disabled {
+  background: rgb(118 118 128 / 0.12);
+  color: rgb(60 60 67 / 0.45);
+  text-shadow: none;
+  box-shadow: none;
+  opacity: 1;
+  cursor: default;
+}
+.shell:is(.conference, .compact-call):not(#_) .pill:disabled,
+.shell:is(.conference, .compact-call):not(#_) dialog .pill:disabled {
+  background: rgb(118 118 128 / 0.24);
+  color: rgb(235 235 245 / 0.3);
+}
+
+/* Phones: with two pickers per row there is room, so the device names and Effects show again
+   (they were hidden when all four had to share one row). */
+@media (max-width: 760px) {
+  .shell.prejoin:not(#_) .stage .device-bar .effects-link {
+    display: inline-flex;
+  }
+  .shell.prejoin:not(#_) .stage .device-bar .choice-trigger {
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0 10px 0 12px;
+  }
+  .shell.prejoin:not(#_) .stage .device-bar .choice-trigger > span:not(.icon) {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+  }
+}
+
+/* KEEP: the preview's "Camera blocked, Mic blocked" label sits exactly halfway between the avatar
+   and the buttons (the buttons are 16px inside the tile and 52px tall, so their top is 68px up).
+   Uses anchor positioning; browsers without it keep the old place. */
+@supports (anchor-name: --a) {
+  .shell.prejoin:not(#_) .stage .tile .avatar {
+    anchor-name: --preview-avatar;
+  }
+  .shell.prejoin:not(#_) .stage:has(> .device-bar:not(.stacked)) .tile .status {
+    top: calc((anchor(--preview-avatar bottom) + 100% - 68px) / 2);
+    bottom: auto;
+    translate: 0 -50%;
+  }
+}
+
+/* The Background sheet is wider on iPad and Mac so its tiles and sliders are not squeezed. */
+@media (min-width: 768px) and (min-height: 500px) {
+  .shell:not(#_) dialog.wide-sheet {
+    width: min(640px, calc(100% - 48px));
+  }
+}
+/* KEEP: with the status label showing, the tile stacks avatar, label and buttons with equal 10px
+   gaps: the avatar's bottom edge sits 10 + 30 (label) + 10 px above the buttons (68px up), and the
+   label is centred between them (anchor rule above). Measured on a 201px phone tile it overlapped
+   both when the avatar was centred or lifted by a percentage. Without the label the avatar is centred. */
+.shell.prejoin:not(#_) .stage:has(> .device-bar:not(.stacked)) .tile:has(> .status) .avatar {
+  inset: auto 0 calc(68px + 50px);
+  margin: 0 auto;
+  translate: none;
+}
+/* Phones use a 12px gap between the tile and the pickers (20px on wider screens), so the buttons
+   need a smaller offset to stay 16px inside the tile. */
+@media (max-width: 760px) {
+  .shell.prejoin:not(#_) .stage:has(> .device-bar:not(.stacked)) > .controls {
+    bottom: calc(72px + 12px + 16px);
+  }
+}
+
+/* Privacy sits at the bottom of the side menu (sidebar on Mac, icon rail on iPad). Phones use the
+   floating tab bar for the three tabs only; there Privacy opens from "Learn more" on Meetings. */
+@media (min-width: 801px) {
+  .home:not(#_) .home-tabs {
+    position: fixed;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+  }
+  .home:not(#_) .home-tabs > .nav-bottom {
+    margin-top: auto;
+  }
+}
+@media (max-width: 800px) {
+  .home:not(#_) .home-tabs > :is(.nav-bottom, .nav-privacy) {
+    display: none;
+  }
+}
+
+/* The header's join field and New button sit over the middle of the content column, not the
+   middle of the window (they were half a sidebar off: 52px at 900px wide). */
+@media (min-width: 801px) {
+  .home:not(#_) {
+    --side: 104px;
+  }
+  .home:not(#_) .home-join {
+    translate: calc(var(--side) / 2) 0;
+  }
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .home:not(#_) {
+    --side: 232px;
+  }
+}
+
+/* Device access status as a pill: green "Allowed", red "Blocked", grey "Not set". */
+.shell:not(#_) .access-row .access-state {
+  height: 28px;
+  padding: 0 12px 0 8px;
+  border-radius: 14px;
+  font: 600 13px/18px var(--font);
+}
+.shell:not(#_) .access-row .access-state .icon {
+  width: 16px;
+  height: 16px;
+}
+.shell:not(#_) .access-row.allowed .access-state {
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--brand-text);
+}
+.shell:not(#_) .access-row.blocked .access-state {
+  background: rgb(255 59 48 / 0.12);
+  color: #d70015;
+}
+.shell:not(#_) .access-row.unset .access-state {
+  background: rgb(118 118 128 / 0.12);
+  color: var(--muted);
+}
+.shell:is(.conference, .compact-call):not(#_) .access-row.allowed .access-state {
+  color: var(--brand-light);
+}
+.shell:is(.conference, .compact-call):not(#_) .access-row.blocked .access-state {
+  background: rgb(255 69 58 / 0.18);
+  color: #ff453a;
+}
+
+/* The Background preview (sample photo or your own camera) is as wide as the sheet's content, at
+   16:9, with no extra bands at the sides. */
+.shell:not(#_) dialog .sample-preview {
+  /* Same 24px side inset as everything else in the sheet: not edge to edge. */
+  width: calc(100% - 48px);
+  margin: 0 auto 12px;
+}
+.shell:not(#_) dialog .outgoing-preview canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+/* The sample photo flips with "Mirror for others", like the live camera preview does. */
+.sample-preview :is(img, .portrait-sample) {
+  transition:
+    transform 300ms var(--spring-smooth),
+    opacity 160ms ease-out;
+}
+.sample-preview.mirror :is(img, .portrait-sample) {
+  transform: scaleX(-1);
+}
+
+/* KEEP: the chosen effect or filter is plain to see: a 3px green ring around its picture and a bold
+   green name. The pale mint fill behind the whole tile was barely visible (owner, 18 Dec 2026). */
+.shell:not(#_) dialog .choices button[aria-pressed='true'] {
+  background: none;
+  color: var(--brand-text);
+  font-weight: 700;
+}
+.shell:not(#_) dialog .choices button > span:first-child {
+  transition: box-shadow 200ms ease;
+}
+.shell:not(#_) dialog .choices button[aria-pressed='true'] > span:first-child {
+  box-shadow:
+    0 0 0 2px var(--sheet-bg, #f2f2f7),
+    0 0 0 5px var(--brand);
+}
+
+/* KEEP: menu rows are block-level, so a menu is as wide as its longest row. As inline-flex boxes
+   their widths were added up as if on one line (544px for three short rows), so every menu ran
+   to its 340px maximum with empty space on the right (owner, 18 Dec 2026). */
+.menu-list:not(#_) > button {
+  display: flex;
+  width: 100%;
+}
+.menu-list:not(#_) {
+  min-width: min(180px, calc(100vw - 24px));
+}
+
+/* Cancel and Save side by side (SaveActions.vue), equal widths, used by every saving sheet. */
+.save-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+.save-actions .pill {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+dialog.entry-form .save-actions {
+  flex: 1;
+}
+dialog.entry-form .save-actions .pill {
+  height: 48px;
+  min-height: 48px;
+  border-radius: 24px;
+  font: 600 16px/20px var(--font);
+}
+dialog.entry-form .save-actions .pill.primary {
+  background: var(--green);
+  color: var(--on-green);
+}
+dialog.entry-form .save-actions .pill.secondary {
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+}
+dialog.entry-form .save-actions .pill:disabled {
+  background: rgb(118 118 128 / 0.12);
+  color: rgb(60 60 67 / 0.45);
+}
+
+/* Name and role, one under the other. */
+.shell:not(#_) .name-fields {
+  grid-template-columns: 1fr;
+}
+/* Your name keeps the normal form width, also when opened from the wide Settings page. */
+@media (min-width: 768px) and (min-height: 500px) {
+  /* Two :not(#_) outrank the rule that keeps panes opened from Settings at its 800px width. */
+  .shell:not(#_):not(#_) dialog.form-sheet:not(.settings-frame) {
+    width: min(480px, calc(100% - 48px));
+  }
+}
+/* Contact form: Delete on its own line above Save and Cancel. */
+dialog.entry-form:not(#_) form > div:last-child {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+dialog.entry-form:not(#_) form > div:last-child > span:empty {
+  display: none;
+}
+
+/* KEEP: the calendar icon sits the same visible distance from the date as from the "<" after it:
+   32px from ink to ink. The icons' own padding differs (calendar ink starts 3px in, the chevron's
+   9px in, inside buttons padded 8 and 12px), so the gap is set on what shows, measured at 1100px. */
+.home:not(#_) .current-day {
+  gap: 21px;
+}
+
+/* Settings: section notes line up with their heading (16px in, as iOS grouped lists do). */
+.shell:not(#_) .preferences-body > p {
+  padding-inline: 16px;
+}
+
+/* ---------- Settings on iPad and Mac: tinted sidebar, consistent spacing (18 Dec 2026) ----------
+   As System Settings: the sidebar is a darker tint that runs the full height of the sheet, with a
+   hairline beside it; the title centres over the content; every page uses one rhythm: 24px from
+   the sidebar, 20px between sections, 6px from a section label to its group. */
+@media (min-width: 761px) {
+  .shell:not(#_) dialog.preferences-page {
+    --sidebar-w: 236px;
+    --sidebar-bg: #e5e5ea;
+    --sidebar-line: rgb(0 0 0 / 0.08);
+    /* KEEP: no hairline. A see-through line let the page behind show through as a coloured
+       stripe (owner, 18 Dec 2026); the two opaque tints separate the columns on their own. */
+    background: linear-gradient(
+      to right,
+      var(--sidebar-bg) var(--sidebar-w),
+      var(--sheet-bg) var(--sidebar-w)
+    );
+  }
+  .shell:not(#_):is(.conference, .compact-call:not(.telephone)) dialog.preferences-page,
+  .conference:not(#_) dialog.preferences-page {
+    --sidebar-bg: #232325;
+    --sidebar-line: rgb(255 255 255 / 0.08);
+  }
+  .shell:not(#_) dialog.preferences-page > .sheet-head {
+    padding-left: calc(var(--sidebar-w) + 12px);
+  }
+  .shell:not(#_) dialog.preferences-page .sheet-scroll {
+    margin: 0;
+  }
+  .shell:not(#_) dialog.preferences-page .preferences {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    gap: 0;
+  }
+  .shell:not(#_) dialog.preferences-page .preferences-nav {
+    padding: 4px 12px 16px;
+    gap: 2px;
+  }
+  .shell:not(#_) dialog.preferences-page .preferences-nav button:not([aria-selected='true']):hover {
+    background: rgb(118 118 128 / 0.12);
+  }
+  .shell:not(#_) dialog.preferences-page .preferences-body {
+    padding: 4px 28px 28px 24px;
+    gap: 8px;
+  }
+  .shell:not(#_) dialog.preferences-page .preferences-body > h3,
+  .shell:not(#_) dialog.preferences-page .preferences-body > span {
+    margin: 12px 0 -2px;
+    padding: 0 16px;
+  }
+  .shell:not(#_) dialog.preferences-page .preferences-body > :is(h3, span):first-child {
+    margin-top: 0;
+  }
+}
+@media (min-width: 761px) {
+  .shell:not(#_) dialog.preferences-page > .sheet-head {
+    background: transparent;
+  }
+}
+/* Settings: neighbouring rows form one rounded group with hairlines between them, as iOS Settings
+   groups its list, instead of a stack of separate cards. */
+.shell:not(#_) .preferences-body > .row:has(+ .row) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.shell:not(#_) .preferences-body > .row + .row {
+  margin-top: -8px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.shell:not(#_) .preferences-body > .row + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 0.5px;
+  background: rgb(60 60 67 / 0.18);
+}
+.shell:not(#_) .preferences-body > .row {
+  position: relative;
+}
+/* Settings > Audio and Video: device labels look like section labels, the pickers use the full
+   width, and Test speaker is a small grey capsule. */
+.shell:not(#_) .preferences-body .device-bar.stacked {
+  gap: 6px;
+  justify-items: stretch;
+}
+.shell:not(#_) .preferences-body .device-bar.stacked > label {
+  font: 600 13px/18px var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  padding: 0 16px;
+  margin-top: 10px;
+}
+.shell:not(#_) .preferences-body .device-bar.stacked > label:first-child {
+  margin-top: 0;
+}
+.shell:not(#_) .preferences-body .device-bar.stacked .menu-anchor {
+  width: 100%;
+  max-width: none;
+}
+.shell:not(#_) .preferences-body .device-bar.stacked .test-output {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--action);
+  font: 600 14px/18px var(--font);
+}
+.shell:not(#_) .preferences-body .device-bar.stacked .test-output .icon {
+  width: 16px;
+  height: 16px;
+}
+/* Neighbouring switch rows group the same way as list rows. */
+.shell:not(#_) .preferences-body > .option-row:has(+ .option-row) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.shell:not(#_) .preferences-body > .option-row + .option-row {
+  position: relative;
+  margin-top: -8px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.shell:not(#_) .preferences-body > .option-row + .option-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background: rgb(60 60 67 / 0.18);
+}
+.shell:not(#_) .preferences-body > .device-bar.stacked + * {
+  margin-top: 12px;
+}
+/* Settings: every dropdown uses the page's full width, and Effects is a small capsule like Test
+   speaker, aligned left instead of floating in the middle. */
+.shell:not(#_) .preferences-body .menu-anchor {
+  width: 100%;
+  max-width: none;
+}
+.shell:not(#_) .preferences-body .device-bar.stacked .effects-link {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--action);
+  font: 600 14px/18px var(--font);
+}
+.shell:not(#_) .preferences-body .device-bar.stacked .effects-link .icon {
+  width: 16px;
+  height: 16px;
+}
+/* Settings > Captions: field labels line up with the section labels, the sample sits in its own
+   card with room around it, and Reset is the same small capsule as the other page actions. */
+.shell:not(#_) .preferences-body .caption-options > div > span {
+  margin: 0 0 6px;
+  padding: 0 16px;
+}
+.shell:not(#_) .preferences-body .caption-options {
+  gap: 12px 10px;
+}
+.shell:not(#_) .preferences-body .caption-sample {
+  margin-top: 4px;
+  padding: 18px 16px;
+  border-radius: 12px;
+  background: var(--row);
+}
+.shell:not(#_) .preferences-body > button.text {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--action);
+  font: 600 14px/18px var(--font);
+}
+
+/* KEEP: setup status is one quiet, evenly spaced line under the buttons: Camera, Microphone and
+   Encrypted, each a 13px label after a small marker, 20px apart, with no pills or backgrounds. The
+   dot shows the state (green allowed, red blocked, grey not asked yet); the full state is in the
+   tooltip and in the Device access sheet the line opens. Chips of different widths over two rows
+   looked uneven (owner, 18 Dec 2026). */
+.shell.prejoin:not(#_) .setup:has(> .preflight) {
+  text-align: center;
+}
+.shell.prejoin:not(#_) .setup .preflight,
+.shell.prejoin:not(#_) .setup .security {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  margin: 20px 0 0;
+  padding: 0;
+  height: 28px;
+  min-height: 28px;
+  background: none;
+  vertical-align: top;
+}
+.shell.prejoin:not(#_) .setup > .preflight {
+  width: auto;
+  margin-right: 20px;
+}
+.shell.prejoin:not(#_) .setup > .security {
+  width: auto;
+}
+.shell.prejoin:not(#_) .setup .ringer-slot {
+  display: inline-grid;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+}
+.shell.prejoin:not(#_) .status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+}
+.shell.prejoin:not(#_) .status-chip > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(142 142 147);
+}
+.shell.prejoin:not(#_) .status-chip.good > i {
+  background: var(--brand);
+}
+.shell.prejoin:not(#_) .status-chip.bad > i {
+  background: #ff3b30;
+}
+.shell.prejoin:not(#_) .status-chip .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .shell.prejoin:not(#_) .setup .preflight:hover .status-chip {
+    color: var(--ink);
+  }
+}
+
+/* KEEP: ringtones are separate cards with clear gaps, and the chosen one has a green ring and a
+   green tint, not a white card with a shadow on a white list (owner, 18 Dec 2026). */
+.shell:not(#_) .tone-list {
+  gap: 8px;
+  padding: 0;
+  background: none;
+}
+.shell:not(#_) .tone {
+  background: var(--row, #fff);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(60 60 67 / 0.12);
+}
+.shell:not(#_) .tone.chosen {
+  background: color-mix(in srgb, var(--brand) 10%, var(--row, #fff));
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+.shell:not(#_) .tone.chosen .preview-tone {
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+}
+.shell:not(#_) .tone.playing .preview-tone {
+  background: var(--green);
+  color: var(--on-green);
+}
+
+/* Links in menus (Add to calendar) look and behave like the menu's buttons. */
+.menu-list:not(#_) > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  font: 400 17px/22px var(--font);
+}
+.menu-list:not(#_) > a:hover {
+  background: rgb(118 118 128 / 0.12);
+}
+.menu-list:not(#_) > a .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--action);
+}
+/* A New button under the day's meetings, so scheduling is always one tap away. */
+.home .agenda-new {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.menu-list:not(#_) > :is(a, button) {
+  font: 400 15px/20px var(--font);
+}
+
+/* KEEP: Save stays green, also before it can be used (then dimmed), and Cancel is a full grey
+   capsule beside it. Older entry-form button rules shrank Cancel to a 40px circle (owner,
+   18 Dec 2026); :not(#_) outranks them. */
+.save-actions:not(#_) > .pill {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  margin: 0;
+  border-radius: 24px;
+  font: 600 16px/20px var(--font);
+}
+.save-actions:not(#_) > .pill.secondary {
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+}
+.save-actions:not(#_) > .pill.primary,
+.save-actions:not(#_) > .pill.primary:disabled {
+  background: var(--green);
+  color: var(--on-green);
+}
+.save-actions:not(#_) > .pill.primary:disabled {
+  opacity: 0.45;
+}
+
+/* Shared Settings navigation and page transitions live in settings-frame.css. */
+/* KEEP: in Settings the device pickers are one column (label, picker, label, picker, button).
+   On the Calls screen the preview's device-bar rules (a row of columns) also matched them and laid
+   labels and pickers side by side (owner, 18 Dec 2026). */
+.shell:not(#_):not(#_) .preferences-body .device-bar.stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: row;
+  height: auto;
+  align-items: stretch;
+}
+.shell:not(#_):not(#_) .preferences-body .device-bar.stacked .choice-trigger {
+  width: 100%;
+  height: 50px;
+  min-height: 50px;
+  border-radius: 12px;
+  padding: 0 14px 0 16px;
+  font: 400 17px/22px var(--font);
+  justify-content: flex-start;
+}
+.shell:not(#_):not(#_) .preferences-body .device-bar.stacked .choice-trigger > span:not(.icon) {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.shell:not(#_):not(#_) .preferences-body .device-bar.stacked :is(.test-output, .effects-link) {
+  justify-self: start;
+  width: auto;
+  white-space: nowrap;
+}
+
+/* ---------- One look for every sheet page (18 Dec 2026) ----------
+   KEEP: section labels and grouped lists look the same on every page, not only on the Settings
+   pages: 13px uppercase grey labels 16px in, and rows that sit in one white group with hairlines
+   between them, regular-weight text and a green check on the chosen row (owner, 18 Dec 2026). */
+.shell:not(#_) dialog .sheet .route-heading h3,
+.shell:not(#_) dialog .sheet > h3,
+.shell:not(#_) dialog .sheet > section > h3 {
+  font: 600 13px/18px var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  padding: 0 16px;
+  margin: 0 0 6px;
+}
+.shell:not(#_) dialog .sheet .route-group + .route-group {
+  margin-top: 14px;
+}
+.shell:not(#_) dialog .sheet .rows {
+  background: var(--row);
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+}
+.shell:not(#_) dialog .sheet .rows > button {
+  position: relative;
+  min-height: 48px;
+  padding: 0 16px;
+  gap: 14px;
+  border-radius: 0;
+  background: none;
+  font: 400 17px/22px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_) dialog .sheet .rows > button > span:not(.icon) {
+  font-weight: 400;
+}
+.shell:not(#_) dialog .sheet .rows > button[aria-checked='true'] > span:not(.icon),
+.shell:not(#_) dialog .sheet .rows > button[aria-pressed='true'] > span:not(.icon) {
+  font-weight: 500;
+}
+.shell:not(#_) dialog .sheet .rows > button + button::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 0.5px;
+  background: rgb(60 60 67 / 0.18);
+}
+.shell:not(#_) dialog .sheet .rows > button:not(:has(> .icon:first-child)) + button::before {
+  left: 16px;
+}
+@media (hover: hover) {
+  .shell:not(#_) dialog .sheet .rows > button:hover:enabled {
+    background: rgb(118 118 128 / 0.08);
+  }
+}
+.shell:not(#_) dialog .sheet .route-group > p {
+  padding: 6px 16px 0;
+  margin: 0;
+}
+/* Pages opened from Settings go back with "< Settings"; they need no extra Done bar. */
+@media (min-width: 761px) {
+  .shell:not(#_) dialog.settings-frame .sheet > .pill.primary:last-child {
+    display: none;
+  }
+}
+@media (min-width: 761px) {
+  /* Call size and Privacy live at the bottom of the Settings rail on iPad and Mac. */
+  .shell:not(#_) dialog.settings-frame > .settings-rail > .rail-bottom {
+    margin-top: auto;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet .row.phone-only {
+    display: none;
+  }
+}
+@media (min-width: 761px) {
+  .shell:not(#_) dialog.settings-frame .preferences-body > .row:not(.phone-only):has(+ .row.phone-only) {
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+  }
+}
+
+/* ---------- One close button (18 Dec 2026) ----------
+   KEEP: every sheet, panel and form closes with the same 36px grey circle and 16px cross
+   (owner: "one consistent size and reused everywhere"). */
+.shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close'],
+.shell:not(#_):not(#_) .rail-head button[aria-label='Close panel'],
+.shell:not(#_):not(#_) .near-panel button[aria-label='Close Nearby'],
+dialog.entry-form:not(#_):not(#_) button[aria-label='Close'] {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--muted);
+}
+.shell:is(.conference, .compact-call):not(#_):not(#_)
+  :is(dialog .sheet-head > .round[aria-label='Close'], .rail-head button[aria-label='Close panel']) {
+  background: rgb(118 118 128 / 0.24);
+}
+.shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close']::before {
+  display: none;
+}
+:is(
+    .shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close'],
+    .shell:not(#_):not(#_) .rail-head button[aria-label='Close panel'],
+    .shell:not(#_):not(#_) .near-panel button[aria-label='Close Nearby'],
+    dialog.entry-form:not(#_):not(#_) button[aria-label='Close']
+  )
+  .icon {
+  width: 16px;
+  height: 16px;
+}
+@media (hover: hover) {
+  .shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close']:hover,
+  dialog.entry-form:not(#_):not(#_) button[aria-label='Close']:hover {
+    background: rgb(118 118 128 / 0.2);
+  }
+}
+/* Phones have no side menu: Call size and Privacy are in the Quick access menu instead. */
+@media (min-width: 801px) {
+  .menu-list .phone-menu-item {
+    display: none !important;
+  }
+}
+
+/* Scheduling: the date and the time are two of the app's own dropdown fields side by side. */
+dialog.entry-form .field-label {
+  display: grid;
+  gap: 6px;
+}
+dialog.entry-form .field-label > span {
+  font: 500 13px/18px var(--font);
+  color: var(--muted);
+}
+dialog.entry-form .date-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 10px;
+}
+dialog.entry-form .date-time .menu-anchor {
+  width: 100%;
+}
+dialog.entry-form:not(#_) .date-time .choice-trigger {
+  width: 100%;
+  height: 50px;
+  min-height: 50px;
+  padding: 0 14px;
+  gap: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  box-shadow: 0 0 0 0.5px rgb(60 60 67 / 0.18);
+  color: var(--ink);
+  font: 400 17px/22px var(--font);
+  justify-content: flex-start;
+}
+dialog.entry-form:not(#_) .date-time .choice-trigger .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--action);
+}
+dialog.entry-form:not(#_) .date-time .choice-trigger > span:not(.icon) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+dialog.entry-form:not(#_) .date-time .choice-trigger[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px var(--action);
+}
+dialog.entry-form .date-time > .menu-anchor {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+/* KEEP: on iPad and Mac the preview's four pickers sit in one row again (owner, 18 Dec 2026);
+   phones keep two per row so names fit. With one 32px row plus the 20px stage gap, the preview's
+   buttons need 32 + 20 + 16 px from the stage bottom to stay 16px inside the tile. */
+@media (min-width: 761px) {
+  .shell.prejoin:not(#_):not(#_) .stage ~ .device-bar,
+  .shell.with-preview:not(#_):not(#_) .device-bar:not(.stacked) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .shell.prejoin:not(#_):not(#_) .stage:has(> .device-bar:not(.stacked)) > .controls {
+    bottom: calc(32px + 20px + 16px);
+  }
+  .shell.prejoin:not(#_):not(#_) .stage .device-bar:not(.stacked) .choice-trigger > span:not(.icon) {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+  }
+}
+/* The date and time fields together span the form's full width. */
+dialog.entry-form .field-label,
+dialog.entry-form .date-time {
+  width: 100%;
+  justify-items: stretch;
+}
+
+/* Your name: the photo circle sits beside Name and Role, exactly as tall as the two fields with
+   the gap between them (50 + 10 + 50 = 110px). */
+.shell:not(#_) .profile-head {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.shell:not(#_) .profile-head > .profile-picker {
+  gap: 8px;
+}
+.shell:not(#_) .profile-head .photo-slot {
+  width: 110px;
+  height: 110px;
+}
+.shell:not(#_) .profile-head .name-fields {
+  gap: 10px;
+}
+.shell:not(#_) .profile-head .name-fields input {
+  height: 50px;
+  min-height: 50px;
+}
+.shell:not(#_) .profile-head .profile-picker .text {
+  font-size: 13px;
+  min-height: 32px;
+}
+
+/* KEEP: rows with a switch do not change colour on hover (the switch is the control, as in iOS
+   Settings); only rows that open a page get a faint highlight (owner, 18 Dec 2026). */
+@media (hover: hover) {
+  .shell:not(#_):not(#_) dialog .sheet .rows > button[role='switch']:hover,
+  .shell:not(#_):not(#_) dialog .sheet [role='switch'].option-row:hover,
+  .shell:not(#_):not(#_) .preferences [role='switch'].option-row:hover {
+    background: var(--row);
+    filter: none;
+  }
+  .shell:not(#_):not(#_) dialog .sheet .rows > button[role='switch']:hover {
+    background: none;
+  }
+  .shell:not(#_):not(#_) dialog .sheet .row:not([role='switch']):hover {
+    background: color-mix(in srgb, var(--row) 94%, var(--ink));
+    filter: none;
+  }
+}
+dialog.entry-form:not(#_) form > .field-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: stretch;
+}
+
+/* Page actions (Reset, Test speaker, Effects) sit at the right edge, under what they act on. */
+.shell:not(#_):not(#_) .preferences-body > button.text {
+  align-self: flex-end;
+}
+.shell:not(#_):not(#_) .preferences-body .device-bar.stacked :is(.test-output, .effects-link) {
+  justify-self: end;
+}
+
+/* Profile photo: the circle opens a menu (Take photo, Replace or Choose photo, Remove photo).
+   With a photo set, the camera icon shows over it on hover and while the menu is open. */
+.shell:not(#_) .profile-picker .menu-anchor {
+  display: block;
+}
+.shell:not(#_) .profile-picker .photo-slot {
+  position: relative;
+}
+.shell:not(#_) .profile-picker .photo-slot.filled > .icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: #fff;
+  opacity: 0;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+  transition: opacity 160ms ease;
+}
+.shell:not(#_) .profile-picker .photo-slot.filled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.35);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.shell:not(#_) .profile-picker .photo-slot.filled > .icon {
+  z-index: 1;
+}
+@media (hover: hover) {
+  .shell:not(#_) .profile-picker .photo-slot.filled:hover > .icon,
+  .shell:not(#_) .profile-picker .photo-slot.filled:hover::after {
+    opacity: 1;
+  }
+}
+.shell:not(#_) .profile-picker .photo-slot.filled[aria-expanded='true'] > .icon,
+.shell:not(#_) .profile-picker .photo-slot.filled[aria-expanded='true']::after {
+  opacity: 1;
+}
+.menu-list:not(#_) > .destructive,
+.menu-list:not(#_) > .destructive .icon {
+  color: #ff3b30;
+}
+/* Take photo: the live camera, mirrored like a mirror, and one button. */
+.shell:not(#_) .take-photo {
+  display: grid;
+  gap: 14px;
+}
+.shell:not(#_) .take-photo video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 16px;
+  background: #000;
+  transform: scaleX(-1);
+}
+/* Flat option lists (OptionList.vue): rows in one group, a green check on the chosen one. */
+.shell:not(#_) .option-list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  text-align: start;
+}
+.shell:not(#_) .option-list > button[aria-checked='true'] > span {
+  font-weight: 500;
+}
+.shell:not(#_) .option-list .option-check {
+  width: 18px;
+  height: 18px;
+  color: var(--action);
+  flex: none;
+}
+.shell:not(#_) .preferences-body .option-list {
+  background: var(--row);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.shell:not(#_) .preferences-body .option-list > button {
+  position: relative;
+  background: none;
+  border-radius: 0;
+  font: 400 17px/22px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_) .preferences-body .option-list > button + button::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background: rgb(60 60 67 / 0.18);
+}
+
+/* A switch row on its own in a sheet (Remember me on this device) is always a grouped card with
+   16px inner padding, as in iOS Settings, so the hover state never puts white right against the
+   text (owner, 18 Dec 2026). */
+.shell:not(#_):not(#_) dialog .sheet :not(.rows) > .option-row {
+  min-height: 52px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--row);
+  align-items: center;
+}
+/* KEEP: list rows do not scale or bounce when pressed; only their colour changes, as in iOS
+   (owner, 18 Dec 2026). */
+.shell:not(#_):not(#_)
+  :is(.option-row, .row, .rows > button, .option-list > button, .settings-rail button):active {
+  transform: none;
+  scale: none;
+}
+
+/* KEEP: a Settings page that scrolls on its own (Video, Audio, Captions) reaches the dialog's
+   right edge, with the page's 28px kept as padding inside, so its scroll bar sits at the edge
+   like every other page instead of over the rows (owner, 18 Dec 2026). */
+@media (min-width: 761px) {
+  .shell:not(#_):not(#_) dialog.settings-frame .preferences-body {
+    margin-right: -28px;
+    padding-right: 28px;
+  }
+}
+
+/* Neighbouring switch rows form one group (Reactions): only the outer corners are round. These
+   repeat the grouping above at the specificity of the standalone-card rule, which had rounded
+   every row on its own (owner, 18 Dec 2026). */
+.shell:not(#_):not(#_) dialog .sheet :not(.rows) > .option-row:has(+ .option-row) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.shell:not(#_):not(#_) dialog .sheet :not(.rows) > .option-row + .option-row {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+/* KEEP: dropdown buttons do not shrink when pressed; only their menu animates (owner, 18 Dec 2026). */
+.shell:not(#_):not(#_) :is(.choice-trigger, [aria-haspopup]):active {
+  transform: none;
+  scale: none;
+}
+/* KEEP: the switch knob slides without overshoot (owner, 18 Dec 2026: no bounce). */
+.shell:not(#_) button[role='switch'] i::after {
+  transition-timing-function: var(--spring-smooth);
+}
+/* On phones Settings fills the screen, as iOS Settings does (owner, 18 Dec 2026). */
+@media (max-width: 760px) {
+  .shell:not(#_):not(#_) dialog.settings-frame[open] {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0;
+  }
+  /* A full-screen page has no sheet grabber. */
+  .shell:not(#_):not(#_) dialog.settings-frame[open]::before {
+    content: none;
+  }
+}

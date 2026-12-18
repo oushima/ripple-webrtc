@@ -32,6 +32,27 @@ function move(tile: HTMLElement, from: Box, to: Box, velocity: Box): Motion | un
     Object.values(velocity).every((n) => Math.abs(n) < 1)
   )
     return
+  // KEEP: never stretch a tile. A FLIP between boxes of different shape drew
+  // the avatar as an oval and squashed the name tag (call start: scale
+  // 0.978 x 0.308; End call: 1.022 x 3.248). When the aspect ratio changes
+  // by more than 15 percent the tile fades and grows in place instead, which
+  // keeps every frame undistorted (audit PC-1, motion-02, 17 Dec 2026).
+  const sx = from.width / to.width,
+    sy = from.height / to.height
+  if (to.width && to.height && Math.abs(Math.log(sx / sy)) > 0.15) {
+    const inset = 'translate(' + to.width * 0.02 + 'px,' + to.height * 0.02 + 'px) scale(0.96)'
+    return {
+      animation: tile.animate(
+        [
+          { opacity: 0, transform: inset },
+          { opacity: 1, transform: 'translate(0px,0px) scale(1,1)' },
+        ],
+        { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      ),
+      delta: { ...still },
+      velocity: { ...still },
+    }
+  }
   velocity = { ...velocity }
   for (const key of Object.keys(delta) as (keyof Box)[]) {
     const limit = (-3000 * delta[key]) / duration
@@ -179,6 +200,7 @@ export function useLayout(
   active: Ref<boolean>,
   hidden: Ref<boolean>,
   board: Ref<HTMLElement | undefined>,
+  chrome?: Ref<boolean>,
 ) {
   const mode = ref<LayoutMode>('Auto')
   const pins = ref<string[]>([])
@@ -427,49 +449,64 @@ export function useLayout(
   const tiles = (el: HTMLElement) =>
     Array.from(el.querySelectorAll<HTMLElement>('.tile:not(.pop-leave-active)'))
   let pending = false
-  watch([active, ids, featured, viewport, inset, () => grid.value.style.gridTemplateColumns], () => {
-    const el = board.value
-    if (!el || pending) return
-    const local = el.querySelector<HTMLElement>('.tile.local')
-    if (reduced.matches) {
-      local?.style.removeProperty('translate')
-      return
-    }
-    pending = true
-    const before = new Map<HTMLElement, { rect: DOMRect; velocity: Box }>()
-    const bounds = el.getBoundingClientRect()
-    for (const tile of tiles(el)) {
-      const rect = tile.getBoundingClientRect()
-      positions.set(tile, {
-        x: rect.left - bounds.left + el.scrollLeft,
-        y: rect.top - bounds.top + el.scrollTop,
-        width: rect.width,
-        height: rect.height,
-      })
-      before.set(tile, { rect, velocity: velocityAt(running.get(tile)) })
-    }
-    // Capture the released drag position before transferring motion to
-    // the same spring used for grid changes.
-    local?.style.removeProperty('translate')
-    stopMotion()
-    void nextTick(() => {
-      pending = false
-      if (el !== board.value || reduced.matches) return
-      const targets = tiles(el).map((tile) => ({ tile, to: tile.getBoundingClientRect() }))
-      for (const { tile, to } of targets) {
-        if (!to.width || !to.height) continue
-        const old = before.get(tile)
-        const from = old?.rect ?? {
-          x: to.x + to.width * 0.04,
-          y: to.y + to.height * 0.04,
-          width: to.width * 0.92,
-          height: to.height * 0.92,
-        }
-        if (!from.width || !from.height) continue
-        const motion = move(tile, from, to, old?.velocity ?? still)
-        if (motion) running.set(tile, motion)
+  // KEEP: chrome (a side panel opening) is watched here so the tiles are
+  // measured before the board shrinks. Seen only through the board's
+  // ResizeObserver, before equalled after and the tile jumped from 1330x748
+  // to 1030x579 in one frame (audit motion-03, 17 Dec 2026).
+  watch(
+    [
+      active,
+      ids,
+      featured,
+      viewport,
+      inset,
+      () => chrome?.value,
+      () => grid.value.style.gridTemplateColumns,
+    ],
+    () => {
+      const el = board.value
+      if (!el || pending) return
+      const local = el.querySelector<HTMLElement>('.tile.local')
+      if (reduced.matches) {
+        local?.style.removeProperty('translate')
+        return
       }
-    })
-  })
+      pending = true
+      const before = new Map<HTMLElement, { rect: DOMRect; velocity: Box }>()
+      const bounds = el.getBoundingClientRect()
+      for (const tile of tiles(el)) {
+        const rect = tile.getBoundingClientRect()
+        positions.set(tile, {
+          x: rect.left - bounds.left + el.scrollLeft,
+          y: rect.top - bounds.top + el.scrollTop,
+          width: rect.width,
+          height: rect.height,
+        })
+        before.set(tile, { rect, velocity: velocityAt(running.get(tile)) })
+      }
+      // Capture the released drag position before transferring motion to
+      // the same spring used for grid changes.
+      local?.style.removeProperty('translate')
+      stopMotion()
+      void nextTick(() => {
+        pending = false
+        if (el !== board.value || reduced.matches) return
+        const targets = tiles(el).map((tile) => ({ tile, to: tile.getBoundingClientRect() }))
+        for (const { tile, to } of targets) {
+          if (!to.width || !to.height) continue
+          const old = before.get(tile)
+          const from = old?.rect ?? {
+            x: to.x + to.width * 0.04,
+            y: to.y + to.height * 0.04,
+            width: to.width * 0.92,
+            height: to.height * 0.92,
+          }
+          if (!from.width || !from.height) continue
+          const motion = move(tile, from, to, old?.velocity ?? still)
+          if (motion) running.set(tile, motion)
+        }
+      })
+    },
+  )
   return { mode, pins, featured, speaker, talking, inset, dock, grid, count, pin, select, freezeExit }
 }

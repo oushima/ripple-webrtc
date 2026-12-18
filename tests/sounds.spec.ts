@@ -12,6 +12,7 @@ declare global {
       rms: number
       edge: number
     }[]
+    lastTone: AudioBuffer
     toneContext?: AudioContext
     toneOutput?: HTMLAudioElement
     toneTrack?: MediaStreamTrack
@@ -28,6 +29,7 @@ async function start(p: Page) {
         const b = source.buffer!
         if (b && source.context instanceof AudioContext) {
           window.toneContext = source.context
+          window.lastTone = b
           let peak = 0,
             sum = 0,
             hash = 1,
@@ -67,7 +69,7 @@ async function panel(p: Page) {
 async function listen(p: Page) {
   await button(p, 'Settings').click()
   await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
-  await button(p, 'Done').click()
+  await button(p, 'Close').click()
   await expect(p.getByRole('dialog')).not.toBeVisible()
   const code = p.locator('.your-number span:not(.icon)')
   await expect(code).toHaveText(/^\d{6}$/)
@@ -83,15 +85,15 @@ async function loops(p: Page, count: number) {
     .poll(() => p.evaluate(() => window.audioEvents.filter((e) => e.loop && !e.stopped).length))
     .toBe(count)
 }
-test('nine distinct playable ringtones, clean loop endpoints, preview and persistent settings', async ({
+test('ten distinct playable ringtones, clean loop endpoints, preview and persistent settings', async ({
   page: p,
 }) => {
   await start(p)
   await p.setViewportSize({ width: 320, height: 568 })
   await panel(p)
-  expect(tones).toHaveLength(9)
+  expect(tones).toHaveLength(10)
   await expect(button(p, defaultTone.name)).toHaveAttribute('aria-pressed', 'true')
-  await expect(p.locator('.tone-list .tone-choice')).toHaveCount(9)
+  await expect(p.locator('.tone-list .tone-choice')).toHaveCount(tones.length)
   await expect
     .poll(() => p.locator('dialog').evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1)
@@ -106,14 +108,14 @@ test('nine distinct playable ringtones, clean loop endpoints, preview and persis
   expect(samples.every((song) => song.duration > 22 && song.duration < 40)).toBe(true)
   for (const [i, sample] of samples.entries())
     expect(Math.abs(sample.duration - tones[i].duration)).toBeLessThan(0.15)
-  expect(new Set(samples.map((s) => s.hash)).size).toBe(9)
+  expect(new Set(samples.map((s) => s.hash)).size).toBe(tones.length)
   for (const sample of samples) {
     expect(sample.peak).toBeLessThan(0.95)
     expect(sample.rms).toBeGreaterThan(0.02)
     expect(sample.edge).toBeLessThan(0.0001)
     expect(sample.loop).toBe(false)
   }
-  await button(p, 'Stop preview of ' + tones[8].name).click()
+  await button(p, 'Stop preview of ' + tones.at(-1)!.name).click()
   await expect.poll(() => p.evaluate(() => window.audioEvents.every((e) => e.stopped))).toBe(true)
   await button(p, 'Orbit').click()
   await expect(button(p, 'Orbit')).toHaveAttribute('aria-pressed', 'true')
@@ -759,6 +761,110 @@ test('Ripple keeps the full sixteen-bar theme for previews and incoming calls', 
   await loops(p, 0)
   await button(p, 'End call').click()
 })
+test('Skyline sits next to Night Train on a wide picker and below it on a phone', async ({
+  page: p,
+}) => {
+  await start(p)
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await panel(p)
+  await button(p, 'Skyline').scrollIntoViewIfNeeded()
+  const layout = () =>
+    p.getByRole('group', { name: 'Ringtones' }).evaluate((el) => {
+      const row = (name: string) =>
+        el.querySelector('button[aria-label="' + name + '"]')!.getBoundingClientRect()
+      const previous = row('Night Train'),
+        sky = row('Skyline'),
+        play = row('Preview Skyline')
+      return {
+        paired: Math.abs(previous.y - sky.y) < 1 && sky.x > previous.right,
+        stacked: sky.top > previous.bottom && Math.abs(previous.x - sky.x) < 1,
+        overlap: sky.right > play.left || el.scrollWidth > el.clientWidth + 1,
+      }
+    })
+  await expect.poll(layout).toEqual({ paired: true, stacked: false, overlap: false })
+  const heights = await p
+    .locator('.tone-list .tone')
+    .evaluateAll((cards) => cards.map((c) => c.clientHeight))
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
+  await p.setViewportSize({ width: 375, height: 667 })
+  await expect.poll(layout).toEqual({ paired: false, stacked: true, overlap: false })
+})
+// Compare the notes at the 17 onsets in the original horn part. Sum octaves
+// so a second harmonic louder than its fundamental still counts as that note.
+async function opening(p: Page) {
+  return p.evaluate(() => {
+    const { sampleRate: rate } = window.lastTone
+    const waveform = window.lastTone.getChannelData(0)
+    const length = Math.floor(rate * 0.113)
+    const windowed = new Float64Array(length)
+    return [0, 3, 7, 10, 12, 14, 20, 23, 32, 35, 39, 42, 44, 46, 52, 54, 56].map((step) => {
+      const start = Math.floor(rate * ((step * 15) / 128 + 0.038))
+      for (let i = 0; i < length; i++)
+        windowed[i] = waveform[start + i] * (1 - Math.cos((2 * Math.PI * i) / (length - 1)))
+      const energy = new Array<number>(12).fill(0)
+      for (let midi = 48; midi <= 96; midi++) {
+        const c = 2 * Math.cos((2 * Math.PI * 440 * 2 ** ((midi - 69) / 12)) / rate)
+        let a = 0,
+          b = 0
+        for (const v of windowed) {
+          const next = v + c * a - b
+          b = a
+          a = next
+        }
+        energy[midi % 12] += a * a + b * b - c * a * b
+      }
+      return energy.indexOf(Math.max(...energy))
+    })
+  })
+}
+test('Skyline keeps the chosen recording across reload, slow delivery and replay', async ({
+  page: p,
+}) => {
+  await start(p)
+  await panel(p)
+  await button(p, 'Skyline').click()
+  await expect(button(p, 'Skyline')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(1)
+  const preview = await p.evaluate(() => window.audioEvents[0])
+  expect(preview.duration).toBeCloseTo(30, 1)
+  const melody = await opening(p)
+  expect(preview.loop).toBe(false)
+  const requests: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await p.route('**/*.mp3', async (route) => {
+    requests.push(new URL(route.request().url()).pathname.split('/').pop()!)
+    await gate
+    await route.continue()
+  })
+  try {
+    await p.reload()
+    await p.getByLabel('Your name', { exact: true }).fill('River')
+    const code = await listen(p)
+    await dial(p, code)
+    await loops(p, 1)
+    const short = await p.evaluate(() => window.audioEvents.at(-1)!)
+    expect(short.duration).toBeCloseTo(7.5, 2)
+    expect(await opening(p)).toEqual(melody)
+    expect(short.rms).toBeGreaterThan(0.012)
+    await button(p, 'Silence').click()
+    await loops(p, 0)
+    const loaded = p.waitForResponse('**/skyline-*.mp3')
+    release()
+    await loaded
+    await button(p, 'Play ringtone').click()
+    await loops(p, 1)
+    const ring = await p.evaluate(() => window.audioEvents.at(-1)!)
+    expect(ring.hash).toBe(preview.hash)
+    expect(requests).toEqual([tones.find((tone) => tone.name === 'Skyline')!.file])
+    await button(p, 'Decline').click()
+    await loops(p, 0)
+  } finally {
+    release()
+  }
+})
 test('a late score uses a short local arrangement once, then recovers on the next play', async ({
   page: p,
 }) => {
@@ -946,7 +1052,7 @@ test('only the saved ringtone is prefetched and a different preview leaves it re
   expect(requests).toEqual([tones[8].file, tones[6].file])
   await button(p, 'Decline').click()
 })
-test('all nine offline arrangements use their own opening phrase without clipping', async ({
+test('all ten offline arrangements use their own opening phrase without clipping', async ({
   page: p,
 }) => {
   await p.route('**/*.mp3', (r) => r.fulfill({ contentType: 'audio/mpeg', body: 'invalid' }))
@@ -957,7 +1063,7 @@ test('all nine offline arrangements use their own opening phrase without clippin
     await expect.poll(() => p.evaluate(() => window.audioEvents.length)).toBe(i + 1)
   }
   const events = await p.evaluate(() => window.audioEvents)
-  expect(new Set(events.map((event) => event.hash)).size).toBe(9)
+  expect(new Set(events.map((event) => event.hash)).size).toBe(tones.length)
   for (const [i, event] of events.entries()) {
     expect(event.duration).toBeCloseTo((tones[i].beats * 60) / tones[i].bpm, 2)
     expect(event.peak).toBeLessThan(0.95)

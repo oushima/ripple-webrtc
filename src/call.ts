@@ -3,13 +3,16 @@ import type { RecordingEvent } from './recording'
 import { useMessages } from './messages'
 import { frameRates, monitor, defaultQuality, resolutions } from './quality'
 import { token, encode, validId, type Invitation } from './invites'
+import { appRoot } from './route'
 
 export type MediaKind = 'audio' | 'video'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
 export interface Presence {
   mirror?: boolean
+  callback?: string
   hand?: boolean
   presenting?: boolean
+  role?: string
   name: string
   audio: DeviceState
   video: DeviceState
@@ -144,11 +147,13 @@ export function useCall(
   local: () => Presence,
   track: (kind: MediaKind) => MediaStreamTrack | null,
   settings = defaultQuality(),
+  showPhoto = () => true,
 ) {
   const people = shallowRef<Person[]>([])
   const messages = useMessages(() => people.value)
   const photo = ref('')
   function sharePhoto(link: Link) {
+    if (!showPhoto()) return
     if ((link.sentPhoto ?? '') === photo.value) return
     if (send(link, { kind: 'photo', photo: photo.value })) link.sentPhoto = photo.value
   }
@@ -221,7 +226,9 @@ export function useCall(
   let localBus: BroadcastChannel | undefined
   const current = (link: Link) => links.get(link.person.id) === link
   const recipients = () => links.size - (pending && links.has(pending) ? 1 : 0)
+  let groupRoom = false
   function publish() {
+    if (links.size > 1) groupRoom = true
     if (!active.value) {
       people.value = []
       return
@@ -285,6 +292,7 @@ export function useCall(
     const state = local()
     return {
       ...state,
+      callback: assisted.value && !groupRoom && links.size === 1 ? state.callback : undefined,
       signalRetry: reconnecting.value,
       shade: shade.value,
       receiveFps: settings.receiveFps,
@@ -299,7 +307,44 @@ export function useCall(
   const reactions = shallowRef<{ id: number; name: string; value: string; mine: boolean }[]>([])
   let sequence = 0
   const expiry = new Set<number>()
-  const emojis = ['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎']
+  const emojis = [
+    '💖',
+    '👍',
+    '🎉',
+    '👏',
+    '😂',
+    '😮',
+    '😢',
+    '🤔',
+    '👎',
+    '❤️',
+    '🔥',
+    '😍',
+    '🥳',
+    '🙌',
+    '🙏',
+    '💯',
+    '✅',
+    '👀',
+    '🤩',
+    '😅',
+    '🤣',
+    '😊',
+    '😎',
+    '🥲',
+    '😭',
+    '😡',
+    '🤯',
+    '😴',
+    '✌️',
+    '🤝',
+    '👋',
+    '💪',
+    '🫶',
+    '🚀',
+    '⭐',
+    '🎶',
+  ]
   function react(value: string, person?: Person) {
     if (!active.value || !emojis.includes(value)) return
     if (!person) for (const link of links.values()) send(link, { kind: 'reaction', value })
@@ -720,11 +765,16 @@ export function useCall(
           Object.assign(link.person, {
             weak: link.weak || link.remoteWeak,
             name: msg.name.slice(0, 32).trim() || 'Guest',
+            role: typeof msg.role === 'string' ? msg.role.slice(0, 40).trim() : '',
             identified: true,
             audio: msg.audio,
             video: msg.video,
             hidden: msg.hidden === true,
             mirror: msg.mirror === true,
+            callback:
+              typeof msg.callback === 'string' && /^\d{6}$/.test(msg.callback)
+                ? msg.callback
+                : undefined,
             hand: msg.hand === true,
             presenting: msg.presenting === true,
             signalRetry: assisted.value && msg.signalRetry === true,
@@ -849,13 +899,16 @@ export function useCall(
     pendingProbe = control
     const timeout = window.setTimeout(() => control.abort(), 8000)
     try {
-      const probe = await fetch(service ? service + '/healthz' : location.pathname, {
-        credentials: 'omit',
-        redirect: 'error',
-        method: 'HEAD',
-        cache: 'no-store',
-        signal: control.signal,
-      })
+      const probe = await fetch(
+        service ? service + '/healthz' : import.meta.env.RIPPLE_LOCAL_SIGNAL ? '/healthz' : appRoot,
+        {
+          credentials: 'omit',
+          redirect: 'error',
+          method: 'HEAD',
+          cache: 'no-store',
+          signal: control.signal,
+        },
+      )
       if (epoch !== generation || control !== pendingProbe) return
       if (probe.status >= 500 || probe.status === 408 || probe.status === 429)
         throw Error('Temporary service failure')
@@ -1017,6 +1070,7 @@ export function useCall(
   }
   function begin(config: RTCIceServer[], useServer: boolean, invite?: Invitation) {
     leave()
+    groupRoom = false
     room = invite?.room ?? token()
     self = invite?.type === 'offer' ? invite.to : token()
     if (invite?.type === 'offer')
@@ -1038,8 +1092,16 @@ export function useCall(
       } catch {
         return
       }
-      localBus.onmessage = ({ data }) => {
-        if (data?.type === 'answer' && data.from === pending) void accept(data)
+      const bus = localBus
+      bus.onmessage = async ({ data }) => {
+        if (bus !== localBus || data?.room !== room || data.to !== self) return
+        if (data.type === 'answer' && data.from === pending) {
+          if ((await accept(data)) && bus === localBus)
+            bus.postMessage({ type: 'delivered', room, from: self, to: data.from })
+        } else if (data.type === 'delivered' && answering.value && data.from === replyTo) {
+          answering.value = false
+          output.value = ''
+        }
       }
     }
   }
@@ -1101,7 +1163,7 @@ export function useCall(
       const link = create(to)
       const sdp = await offer(link)
       const code = await encode({ type: 'offer', from: self, to, room, sdp, shade: nextShade() })
-      if (epoch === generation) output.value = location.origin + location.pathname + '#ripple=' + code
+      if (epoch === generation) output.value = location.origin + appRoot + '#ripple=' + code
     } catch {
       if (epoch === generation) {
         if (pending) drop(pending)

@@ -96,7 +96,7 @@ test('the ringtone pin rejects replaced audio or an extra file', (t) => {
   const pins = [
     ...readFileSync(path('scripts/release.mjs'), 'utf8').matchAll(/'(public\/[\w-]+\.mp3)'/g),
   ].map((m) => m[1])
-  assert.equal(pins.length, 9)
+  assert.equal(pins.length, 10)
   for (const name of pins) {
     write(name, Buffer.from([1, 0, 2]))
     git('add', name)
@@ -134,10 +134,15 @@ test('Pages dry run checks a separate digest and denies extra files and changed 
   mkdirSync(path('dist/assets'), { recursive: true })
   write('dist/index.html', '<title>Test</title>')
   write('dist/assets/index-Abcd1234.js', 'void 0')
+  mkdirSync(path('dist/calls'))
+  write('dist/calls/index.html', 'unreviewed')
+  assert.match(gate('pages', 'example', 'fail'), /Unexpected tab page/)
+  write('dist/calls/index.html', '<title>Test</title>')
   const review = gate('pages', 'example')
   const digest = /staticDigest: '([a-f0-9]{64})'/.exec(review)[1]
   assert.match(review, /dryRun: true/)
   write('dist/index.html', 'changed')
+  write('dist/calls/index.html', 'changed')
   assert.match(gate('pages', 'example', digest, 'fail'), /changed after review/)
   write('dist/extra.log', 'extra')
   assert.match(gate('pages', 'example', 'fail'), /Unexpected static file/)

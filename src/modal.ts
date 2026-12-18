@@ -71,7 +71,11 @@ export function useModal(
       return
     }
     const done = (e: AnimationEvent) => {
-      if (e.target === dialog && ['sheet-dismiss', 'route-dismiss'].includes(e.animationName)) finish()
+      if (
+        e.target === dialog &&
+        ['sheet-dismiss', 'route-dismiss', 'panel-out', 'settings-out'].includes(e.animationName)
+      )
+        finish()
     }
     dialog.addEventListener('animationend', done)
     const fallback = window.setTimeout(finish, 550)

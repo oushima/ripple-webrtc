@@ -34,6 +34,7 @@ const props = defineProps<{
   swapping?: boolean
   lens?: string
   displayName?: string
+  role?: string
   sink?: string
 }>()
 const emit = defineEmits<{
@@ -474,7 +475,8 @@ function resume() {
       aria-label="Edit display name"
       @click="emit('rename')"
     >
-      <span>{{ lens || displayName || 'You' }}</span><Icon :icon="Pencil" />
+      <span>{{ lens || displayName || 'You' }}</span><small v-if="role">{{ role }}</small
+      ><Icon :icon="Pencil" />
     </button>
     <div v-else-if="testCall" class="tag">
       <span>Test call</span
@@ -492,6 +494,7 @@ function resume() {
         ><Icon v-if="silenced" :icon="VolumeX" /><Icon v-else-if="user.audio !== 'on'" :icon="MicOff"
       /></Transition>
       <span>{{ label }}</span>
+      <small v-if="user.role">{{ user.role }}</small>
       <Transition name="pop"
         ><i v-if="speaking && !silenced" class="voice" aria-label="Speaking"><b></b><b></b><b></b></i
       ></Transition>

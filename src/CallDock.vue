@@ -34,6 +34,7 @@ defineProps<{
   reply: boolean
   recording: boolean
   captions: boolean
+  optionsOpen?: boolean
 }>()
 const emit = defineEmits<{
   audio: []
@@ -203,6 +204,8 @@ function openDeviceSettings() {
         class="dock-more"
         :aria-label="recording ? 'Recording' : 'Call options'"
         title="More options"
+        :aria-expanded="!!optionsOpen"
+        aria-haspopup="menu"
         @click="action('more')"
       >
         <Icon :icon="recording ? CircleDot : EllipsisVertical" />

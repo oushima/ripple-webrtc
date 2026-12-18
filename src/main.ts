@@ -4,11 +4,27 @@ import './style.css'
 import './workspace.css'
 import './conference.css'
 import './settings.css'
+import './apple.css'
+import './settings-frame.css'
 
+const navigationKeys = new Set([
+  'Tab',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
 document.addEventListener(
   'keydown',
   (event) => {
-    if (!event.metaKey && !event.ctrlKey && !event.altKey)
+    // Only keys that move focus turn on the focus rings. Typing into a field
+    // is not keyboard navigation, so it must not ring a tapped field (H3).
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && navigationKeys.has(event.key))
       document.documentElement.dataset.keyboard = 'true'
   },
   true,

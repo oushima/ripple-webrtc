@@ -28,6 +28,7 @@ export function useDevices(
   const state = reactive<Record<MediaKind, DeviceState>>({ audio: 'off', video: 'off' })
   const grants = reactive<Record<MediaKind, string>>({ audio: 'Unknown', video: 'Unknown' })
   const preview = shallowRef<MediaStream>()
+  const effectsEnabled = ref(true)
   const effect = ref<Effect>('Original'),
     blur = ref(12),
     facing = ref<'user' | 'environment'>('user')
@@ -49,9 +50,10 @@ export function useDevices(
   let adjusting: MediaStreamTrack | undefined
   // Track replacement must also refresh the recorder while state stays on.
   const raw = shallowReactive<Partial<Record<MediaKind, MediaStreamTrack>>>({})
-  const mode = computed<CameraMode>(() =>
-    effect.value === 'Blur' ? 'blur' : effect.value !== 'Original' || touched() ? 'effect' : 'raw',
-  )
+  const mode = computed<CameraMode>(() => {
+    if (!effectsEnabled.value) return 'raw'
+    return effect.value === 'Blur' ? 'blur' : effect.value !== 'Original' || touched() ? 'effect' : 'raw'
+  })
   let groupSize = 0
   function captureBudget(peers: number) {
     const target = cameraBudget(peers, quality, mode.value)
@@ -182,14 +184,13 @@ export function useDevices(
   let disposed = false
   const secure = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
   function track(kind: MediaKind) {
-    if (kind === 'video')
-      return (effect.value === 'Original' && !touched() ? outgoing : filtered) ?? null
+    if (kind === 'video') return (mode.value === 'raw' ? outgoing : filtered) ?? null
     return raw[kind] ?? null
   }
   function publish(kind: MediaKind) {
     const media = track(kind)
     if (kind === 'video') {
-      const input = effect.value === 'Original' && !touched() ? raw.video : filtered
+      const input = mode.value === 'raw' ? raw.video : filtered
       if (preview.value?.getVideoTracks()[0] !== input)
         preview.value = input ? new MediaStream([input]) : undefined
     }
@@ -245,6 +246,13 @@ export function useDevices(
     t.onmute = t.onunmute = () => {
       if (raw.video === t) publish('video')
     }
+  }
+  // The chosen effect and adjustments survive bypass. Capture, the sender
+  // and the outgoing preview all use the same effective camera mode.
+  function setEffectsEnabled(enabled: boolean) {
+    if (effectsEnabled.value === enabled) return
+    effectsEnabled.value = enabled
+    applyEffect(effect.value)
   }
   function applyEffect(next: Effect, file?: File) {
     if (file) photo = file
@@ -559,6 +567,7 @@ export function useDevices(
   function close() {
     for (const kind of kinds) stop(kind)
     effect.value = 'Original'
+    effectsEnabled.value = true
     touch.Polish = touch.Lighting = touch.Warmth = 0
     resizeCall(0)
     facing.value = 'user'
@@ -615,6 +624,7 @@ export function useDevices(
     retuneAudio,
     canFlip,
     preview,
+    micTrack: () => raw.audio,
     mode,
     cameraRate,
     processing,
@@ -627,6 +637,8 @@ export function useDevices(
     retryCamera,
     close,
     applyEffect,
+    effectsEnabled,
+    setEffectsEnabled,
     discardPhoto: () => {
       photo = undefined
     },

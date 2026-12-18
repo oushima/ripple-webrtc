@@ -1,14 +1,15 @@
 <script setup lang="ts" vapor>
-import { ref } from 'vue'
-import { Volume2, Video, Settings, Captions, Languages, Smile } from 'lucide'
+import { ref, watch } from 'vue'
+import { settingsTabs as tabs } from './settingsTabs'
 import Icon from './Icon.vue'
 import SwitchRow from './SwitchRow.vue'
 import DeviceBar from './DeviceBar.vue'
 import Choice from './Choice.vue'
+import OptionList from './OptionList.vue'
 import type { Options } from './library'
 import { colors, fonts, sizes, languages, translation, type useCaptions } from './captions'
 import { supported } from './effects'
-import { resolutions, type Quality } from './quality'
+import type { Quality } from './quality'
 import type { useDevices } from './devices'
 const props = defineProps<{
   options: Options
@@ -27,16 +28,15 @@ const emit = defineEmits<{
   change: [fields: Partial<Options>]
   quality: [value: Partial<Quality>]
   done: []
+  tab: [name: string]
 }>()
-const tabs = [
-  ['Audio', Volume2],
-  ['Video', Video],
-  ['General', Settings],
-  ['Captions', Captions],
-  ['Translation', Languages],
-  ['Reactions', Smile],
-] as const
 const current = ref(props.start)
+// The tab follows the side rail outside this component and reports its own changes back.
+watch(
+  () => props.start,
+  (tab) => (current.value = tab),
+)
+watch(current, (tab) => emit('tab', tab))
 const styleFields = [
   ['size', 'Size', Object.keys(sizes)],
   ['font', 'Font', Object.keys(fonts)],
@@ -56,9 +56,10 @@ function lang(target = false) {
   return list
 }
 function limits(key: 'send' | 'receive') {
-  return [...resolutions, ...(key === 'receive' ? [-1] : [])].map((n) => ({
+  // Same four choices as Call quality; Audio only lives in Call layout.
+  return [0, 360, 720, 1080].map((n) => ({
     id: String(n),
-    label: n < 0 ? 'Audio only' : n ? n + 'p' : 'Auto',
+    label: n ? n + 'p' : 'Auto',
     selected: props.quality[key] === n,
   }))
 }
@@ -132,12 +133,16 @@ function update(fields: Partial<Options>) {
           <SwitchRow
             v-if="supported"
             label="Adjust video lighting"
-            :checked="devices.touch.Lighting > 0"
+            :checked="devices.effectsEnabled.value && devices.touch.Lighting > 0"
+            :disabled="!devices.effectsEnabled.value"
+            :description="
+              devices.effectsEnabled.value ? undefined : 'Turn on Effects to adjust lighting.'
+            "
             @change="devices.adjust('Lighting', $event ? 45 : 0)"
           />
           <template v-for="k in ['send', 'receive'] as const" :key="k">
             <span>{{ k === 'send' ? 'Send' : 'Receive' }} resolution (maximum)</span>
-            <Choice
+            <OptionList
               :label="k === 'send' ? 'Send resolution' : 'Receive resolution'"
               :items="limits(k)"
               @choose="emit('quality', { [k]: Number($event) })"
@@ -166,7 +171,7 @@ function update(fields: Partial<Options>) {
         />
         <h3>Accessibility</h3>
         <p>Choose how to announce reactions. Press Shift + R to cycle through these options.</p>
-        <Choice
+        <OptionList
           label="Announce reactions"
           :items="choices(['Off', 'Sound', 'All reactions', 'With names'], options.announce)"
           @choose="update({ announce: $event })"
@@ -201,13 +206,6 @@ function update(fields: Partial<Options>) {
           </div>
         </div>
         <div class="caption-sample"><span :style="captions.style.value">Live captions</span></div>
-        <button
-          type="button"
-          class="text"
-          @click="update({ size: 'Default', font: 'Default', color: 'Default', background: 'Default' })"
-        >
-          Reset
-        </button>
       </template>
       <template v-else>
         <h3>Translate captions</h3>
@@ -219,10 +217,10 @@ function update(fields: Partial<Options>) {
             Choose the language to read. Enable captions after changing languages. Language packs may
             require a download.
           </p>
-          <Choice label="Translate into" :items="lang(true)" @choose="update({ target: $event })"
+          <OptionList label="Translate into" :items="lang(true)" @choose="update({ target: $event })"
         /></template>
       </template>
-      <button type="button" class="pill primary done-settings" @click="emit('done')">Done</button>
+      <!-- No Done button (owner, 18 Dec 2026): settings apply at once and the sheet has a close button. -->
     </div>
   </div>
 </template>

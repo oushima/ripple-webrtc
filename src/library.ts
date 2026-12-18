@@ -18,6 +18,7 @@ export const defaults = {
   target: 'Off',
   keepName: false,
   displayName: '',
+  role: '',
   portrait: '',
 }
 export type Options = typeof defaults
@@ -111,8 +112,8 @@ export function useLibrary() {
       if (!db || !ready.value) return
       const keys = (Object.keys(next) as (keyof Options)[]).filter((k) => next[k] !== before[k])
       if (!keys.length) return
-      if (keys.some((k) => ['keepName', 'portrait', 'displayName'].includes(k)))
-        keys.push('keepName', 'portrait', 'displayName')
+      if (keys.some((k) => ['keepName', 'portrait', 'displayName', 'role'].includes(k)))
+        keys.push('keepName', 'portrait', 'displayName', 'role')
       const patch = Object.fromEntries(keys.map((k) => [k, next[k]]))
       void access(db, 'options', 'readwrite', (s) => {
         const read = s.get('settings')
