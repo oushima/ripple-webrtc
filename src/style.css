@@ -1428,16 +1428,6 @@ dialog.audio-popover.closing {
   border-radius: 10px;
   overflow: hidden;
 }
-.choices .Aura,
-.choices .Blur::before {
-  background: var(--preview);
-}
-.choices .Blur::before {
-  content: '';
-  width: 120%;
-  height: 120%;
-  filter: blur(5px);
-}
 input[type='range'] {
   display: block;
   width: 100%;

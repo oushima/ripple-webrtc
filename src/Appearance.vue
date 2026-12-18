@@ -1,5 +1,6 @@
 <script setup lang="ts" vapor>
 import type { useDevices } from './devices'
+import PortraitSample from './PortraitSample.vue'
 const props = defineProps<{ devices: ReturnType<typeof useDevices> }>()
 const filters = [
   ['Natural', 0, 0, 0],
@@ -12,10 +13,13 @@ const filters = [
   ['Portrait', 32, 8, 24],
 ] as const
 const { touch, adjust, reset } = props.devices
+function settings([, Polish, Lighting, Warmth]: (typeof filters)[number]) {
+  return { Polish, Lighting, Warmth }
+}
 const selected = (v: (typeof filters)[number]) =>
   v[1] === touch.Polish && v[2] === touch.Lighting && v[3] === touch.Warmth
-function apply([, Polish, Lighting, Warmth]: (typeof filters)[number]) {
-  Object.assign(touch, { Polish, Lighting, Warmth })
+function apply(v: (typeof filters)[number]) {
+  Object.assign(touch, settings(v))
   props.devices.applyEffect(props.devices.effect.value)
 }
 </script>
@@ -30,13 +34,7 @@ function apply([, Polish, Lighting, Warmth]: (typeof filters)[number]) {
         :aria-pressed="selected(v)"
         @click="apply(v)"
       >
-        <span :style="{ '--warm': v[3] / 130, '--light': v[2] / 100, '--soft': v[1] / 25 + 'px' }"
-          ><svg viewBox="0 0 64 58" aria-hidden="true">
-            <circle cx="45" cy="14" r="8" fill="#ffffcd" />
-            <path fill="#9dc7b6" d="M0 36L24 15L64 54V58H0Z" />
-            <path fill="#368375" d="M0 49L47 23L64 34V58H0Z" />
-            <path fill="#174c41" d="M0 38L64 57V58H0Z" /></svg
-        ></span>
+        <span class="sample-thumb"><PortraitSample :settings="settings(v)" /></span>
         {{ v[0] }}
       </button>
     </div>

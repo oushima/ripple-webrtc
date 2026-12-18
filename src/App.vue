@@ -47,6 +47,7 @@ import {
 } from 'lucide'
 import Icon from './Icon.vue'
 import Appearance from './Appearance.vue'
+import PortraitSample, { sampleFailed } from './PortraitSample.vue'
 import ReactionBar from './ReactionBar.vue'
 import PanelNav from './PanelNav.vue'
 import DeviceBar from './DeviceBar.vue'
@@ -1908,6 +1909,14 @@ function mobileRaise() {
           <Icon :icon="X" />
         </button>
       </div>
+      <figure
+        v-if="pane === 'Background' && supported && !enabled('video') && !display"
+        class="sample-preview"
+      >
+        <img v-if="effect === 'Photo' && backdrop" :src="backdrop" alt="" />
+        <PortraitSample large :effect="effect" :settings="touch" :blur="blur" :shade="shade" />
+        <figcaption>Sample photo</figcaption>
+      </figure>
       <div class="sheet-scroll" ref="scroller">
         <Transition name="swap" @before-leave="lockLeaving">
           <div v-if="pane" :key="pane" class="sheet">
@@ -2516,7 +2525,7 @@ function mobileRaise() {
                     </button></Transition
                   >
                 </figure>
-                <p v-else>Turn on the camera to check what others see.</p>
+                <p v-else-if="!supported">Turn on the camera to check what others see.</p>
               </Transition>
               <PanelNav v-if="supported" />
               <h3 id="backdrops">Camera off</h3>
@@ -2530,15 +2539,13 @@ function mobileRaise() {
               </div>
               <template v-if="supported"
                 ><h3>Camera on</h3>
-                <p>
-                  {{
-                    processing
-                      ? 'Preparing your background'
-                      : enabled('video')
-                        ? 'Effects are applied on this device.'
-                        : 'Choose an effect, then turn on the camera to see it.'
-                  }}
-                </p>
+                <p v-if="display">Camera effects leave your shared screen unchanged.</p>
+                <p v-else-if="processing">Preparing your background</p>
+                <p v-else-if="enabled('video')">Effects are applied on this device.</p>
+                <p v-else-if="!sampleFailed">Try effects on the sample before turning on your camera.</p>
+                <button v-if="sampleFailed" type="button" class="text" @click="sampleFailed = false">
+                  Retry sample
+                </button>
                 <div class="choices">
                   <button
                     type="button"
@@ -2547,8 +2554,8 @@ function mobileRaise() {
                     :aria-pressed="effect === option"
                     @click="devices.applyEffect(option)"
                   >
-                    <span :class="option"><Icon v-if="option === 'Original'" :icon="Video" /></span
-                    >{{ option }}
+                    <span class="sample-thumb"><PortraitSample :effect="option" :shade="shade" /></span>
+                    {{ option }}
                   </button>
                   <button
                     type="button"

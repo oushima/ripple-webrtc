@@ -19,6 +19,11 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['public/portrait-34f631a9.webp', '34f631a9afe66555a2da0954667e5a54eb96a19f37d883889d3d5b2c756c362d'],
+  [
+    'public/portrait-matte-2ca9fa97.png',
+    '2ca9fa974b907891bbcef917a975b72657ad294d0a8196a6a11ac90035fb6bb1',
+  ],
   ['public/meetings-cd1425dc.webp', 'cd1425dc5317b5f19136510c9b1df8d5b239a4d648173ecd1d2524f98a88d4a4'],
   ['public/calls-09c33902.webp', '09c339020e2a96eca368acad18f86fd11c42a5f8dc68f8a713c916a85c3a64af'],
   ['public/google-sans.woff2', '70ed13275972448c0ae41790dd989c8dda3d04b704bac9608d77de2f60b11117'],
@@ -217,7 +222,9 @@ function siteFiles(source) {
       } else {
         if (
           name !== 'index.html' &&
-          !/^assets\/(?:index|aura\.worker|portrait\.worker)-[\w-]{8}\.(?:js|css)$/.test(name)
+          !/^assets\/(?:index|aura\.worker|portrait\.worker|sample\.worker)-[\w-]{8}\.(?:js|css)$/.test(
+            name,
+          )
         )
           reject('Unexpected static file')
         if (sensitive.test(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))

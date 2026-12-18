@@ -287,20 +287,106 @@
   font: 500 12px var(--ui);
   gap: 4px;
 }
-.filter-presets .choices span {
+.choices:has(.sample-thumb) button > span {
+  aspect-ratio: 16 / 9;
+  height: auto;
+  min-height: 58px;
+}
+.sample-thumb,
+.sample-preview {
   position: relative;
-  background: #b4dbf4;
 }
-.filter-presets .choices svg {
-  width: 100%;
-  height: 100%;
-  filter: blur(var(--soft));
+.sample-preview {
+  flex: none;
+  width: min(calc(100% - 44px), 41dvh);
+  aspect-ratio: 16 / 9;
+  margin: 0 auto 12px;
+  border-radius: 16px;
+  background: var(--field);
+  overflow: hidden;
 }
-.filter-presets .choices span:after {
-  content: '';
+.sample-preview img,
+.portrait-sample {
+  display: block;
   position: absolute;
   inset: 0;
-  background: linear-gradient(rgb(255 255 255 / var(--light)), rgb(255 160 60 / var(--warm)));
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sample-preview img {
+  background: black;
+}
+.portrait-sample {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.portrait-sample.ready {
+  opacity: 1;
+}
+.sample-preview figcaption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  color: white;
+  background: rgb(0 0 0 / 60%);
+  font: 500 12px/16px var(--ui);
+}
+/* KEEP: the full badge overlapped the chin in the 667 × 375 preview.
+   Keep the caption below the smile (portrait-sample.spec.ts). */
+@media (max-height: 520px) {
+  .sample-preview figcaption {
+    left: 4px;
+    bottom: 3px;
+    padding: 1px 5px;
+    font: 500 10px/14px var(--ui);
+  }
+}
+@media (min-width: 560px) and (max-height: 520px) {
+  .shell dialog[open]:not(.meeting-panel):has(> .sample-preview) {
+    display: grid;
+    grid-template-columns: 34% minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: min(748px, calc(100% - 32px));
+  }
+  dialog:has(> .sample-preview) > .sheet-head {
+    grid-column: 1 / -1;
+  }
+  dialog:not(.meeting-panel) > .sample-preview {
+    width: calc(100% - 16px);
+    margin: auto 0 auto 16px;
+    align-self: center;
+    overflow: visible;
+  }
+  dialog:not(.meeting-panel) > .sample-preview :is(img, canvas) {
+    border-radius: inherit;
+  }
+  dialog:not(.meeting-panel) > .sample-preview figcaption {
+    inset: calc(100% + 6px) 0 auto;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+    background: none;
+    text-wrap: balance;
+  }
+  .sample-preview + .sheet-scroll .filter-presets .choices button {
+    padding-block: 3px;
+  }
+  .sample-preview + .sheet-scroll .filter-presets .sample-thumb {
+    min-height: 52px;
+  }
+}
+[data-keyboard] .sheet:has(#filters) input[type='range']:focus {
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+.sample-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
 }
 .shell.conference .meeting-panel .choices,
 .meeting-panel #adjustments {
