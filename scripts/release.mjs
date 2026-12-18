@@ -19,6 +19,8 @@ import { pathToFileURL } from 'node:url'
 
 const manifest = 'public.sha256'
 const locked = new Map([
+  ['public/meetings-cd1425dc.webp', 'cd1425dc5317b5f19136510c9b1df8d5b239a4d648173ecd1d2524f98a88d4a4'],
+  ['public/calls-09c33902.webp', '09c339020e2a96eca368acad18f86fd11c42a5f8dc68f8a713c916a85c3a64af'],
   ['public/google-sans.woff2', '70ed13275972448c0ae41790dd989c8dda3d04b704bac9608d77de2f60b11117'],
   ['public/OFL.txt', '87df66a27df6c9a3a463f0d13c4852dafba7e315dc7c6b41a351deddd6d71bc3'],
   ['public/icon-192.png', '165e00735a701bf0d5408b6ca1b78ffaedcb531fdc1d01bd31773509b44ab082'],
