@@ -1438,6 +1438,10 @@ dialog.entry-form:not(#_)::backdrop {
   background: var(--green);
   color: var(--on-green);
 }
+.home:not(#_) .find-box.call-entry {
+  width: min(720px, 100%);
+  margin-inline: auto;
+}
 .home:not(#_) .call-entry form button:disabled {
   background: var(--field);
   color: var(--muted);
