@@ -1,4 +1,5 @@
 import { test, setup, expect, button, connected, code, guests, type Page } from './fixtures'
+import { compact, token } from '../src/invites'
 async function observe(p: Page) {
   await setup(p)
   await p.addInitScript(() => {
@@ -129,4 +130,77 @@ test('a visible Nearby name works without a saved profile or a second name promp
   } finally {
     await b.close()
   }
+})
+
+test('Calls keeps dialing and joining available beside the inline camera preview', async ({ page }) => {
+  await setup(page)
+  await page.goto('/calls')
+  await button(page, 'Settings').click()
+  await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+  await button(page, 'Close').click()
+  await expect(page.getByRole('dialog')).not.toBeVisible()
+  const copy = button(page, 'Copy your code')
+  await expect(copy).toBeEnabled()
+  const codeField = page.getByRole('textbox', { name: 'Their six-digit code' })
+  const dial = button(page, 'Dial')
+  const invite = button(page, 'Use invite')
+  for (const [width, height] of [
+    [320, 568],
+    [402, 874],
+    [820, 1180],
+    [520, 360],
+    [568, 320],
+    [667, 375],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(codeField).toBeVisible()
+    await expect(codeField).toBeInViewport()
+    await expect(dial).toBeDisabled()
+    await expect(invite).toBeEnabled()
+    await expect(invite).toBeInViewport()
+    await expect(page.locator('.local')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    for (const value of ['', '001234']) {
+      await codeField.fill(value)
+      const fits = await codeField.evaluate((element: HTMLInputElement) => {
+        const style = getComputedStyle(element)
+        const shape = document.createElement('canvas').getContext('2d')!
+        shape.font = style.font
+        const text = element.value || element.placeholder
+        const spacing = parseFloat(style.letterSpacing) || 0
+        return shape.measureText(text).width + spacing * text.length <= element.clientWidth
+      })
+      expect(fits, `Code field at ${width} × ${height} with "${value}"`).toBe(true)
+    }
+    await codeField.clear()
+  }
+  await button(page, 'Your profile').click()
+  await page.getByRole('textbox', { name: 'Display name' }).fill('Sky')
+  await button(page, 'Done').click()
+  await expect(page.getByRole('dialog')).not.toBeVisible()
+  await codeField.fill('12345')
+  await expect(dial).toBeDisabled()
+  const address = (await copy.locator('b').innerText()).trim()
+  await expect(page.locator('.call-entry form > .icon svg circle')).toHaveCount(9)
+  await codeField.fill(address.slice(0, 3) + '-' + address.slice(3))
+  await expect(codeField).toHaveValue(address)
+  await expect(dial).toBeEnabled()
+  await codeField.press('Enter')
+  await expect(button(page, 'Answer')).toBeVisible()
+  await button(page, 'Decline').click()
+  await expect(codeField).toHaveValue(address)
+  await button(page, 'Contacts').click()
+  await expect(page.getByRole('heading', { name: 'No contacts yet' })).toBeVisible()
+  await button(page, 'Calls').click()
+  await expect(codeField).toHaveValue(address)
+
+  await invite.click()
+  await expect(page.getByRole('dialog', { name: 'Join a call' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Invite link' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Invite link' }).fill(compact(token()))
+  await button(page, 'Join call').click()
+  await expect(button(page, 'End call')).toBeVisible()
+  expect(await page.evaluate(() => window.sources.length)).toBe(0)
+  await button(page, 'End call').click()
 })

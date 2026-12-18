@@ -1747,6 +1747,7 @@ function mobileRaise() {
       @remove="requestRemoval"
       @preview="previewCall"
       @join="fromHome"
+      @use-invite="show('Join a call')"
       @instant="instant"
       @copy="copyNumber"
       @alerts="notifyChoice"

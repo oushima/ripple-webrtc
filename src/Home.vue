@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Radar,
   Phone,
+  Grip,
   Settings,
   CircleHelp,
   Search,
@@ -32,7 +33,7 @@ import Popover from './Popover.vue'
 import SaveActions from './SaveActions.vue'
 import DateTimeField from './DateTimeField.vue'
 import { token, compact } from './invites'
-import { normalizeNumber } from './dial'
+import { cleanNumber, normalizeNumber } from './dial'
 import { appRoot } from './route'
 import type { Entry, useLibrary } from './library'
 export type Page = 'meetings' | 'calls' | 'contacts'
@@ -64,6 +65,7 @@ const emit = defineEmits<{
   remove: [entry: Entry]
   instant: []
   join: [text: string]
+  useInvite: []
   copy: []
   page: [value: Page]
   access: []
@@ -86,13 +88,14 @@ watch([() => props.expanded, () => props.signal], ([expanded, signal]) => {
     props.nearby.stop()
   }
 })
-// KEEP: both home fields must survive a call-screen remount (callback.spec.ts).
-const query = ref(props.callback)
+// KEEP: the callback belongs to Calls. Reusing it as a contact search hid
+// unrelated contacts when switching tabs (automatic-invites.spec.ts).
+const query = ref(page.value === 'calls' ? props.callback : '')
 watch(
   () => props.initialPage,
   (value) => {
     page.value = value
-    query.value = props.callback
+    query.value = value === 'calls' ? props.callback : ''
     finding.value = false
   },
 )
@@ -111,7 +114,7 @@ const tab = (v: Page) => {
   finding.value = false
   page.value = v
   emit('page', v)
-  query.value = props.callback
+  query.value = v === 'calls' ? props.callback : ''
 }
 const dateKey = (d: Date) =>
   [
@@ -171,6 +174,12 @@ function submit() {
   if (!q) return
   if (calls.value && !normalizeNumber(q)) return
   emit('join', q)
+}
+function updateQuery(event: Event) {
+  const field = event.target as HTMLInputElement
+  const value = contactsTab.value ? field.value : cleanNumber(field.value)
+  if (value !== field.value) field.value = value
+  query.value = value
 }
 let timer = 0
 function tick() {
@@ -310,33 +319,41 @@ function focusSearch(e: PointerEvent) {
         <CalendarBar :day="day" @select="selectDay" />
       </template>
       <template v-else>
-        <div class="find-box" v-if="contactsTab && (contacts.length || query)">
+        <!-- KEEP: Calls uses this form while the camera preview is inline. App.vue
+             renders the standalone dialer separately (automatic-invites.spec.ts). -->
+        <div
+          v-if="contactsTab ? contacts.length || query : signal"
+          class="find-box"
+          :class="{ 'call-entry': !contactsTab }"
+        >
           <form
             @submit.prevent="submit"
             @pointerdown="focusSearch"
             class="contact-dial"
             :class="{ number: !!normalizeNumber(query) }"
           >
-            <Icon :icon="contactsTab ? Search : Phone" /><input
+            <Icon :icon="contactsTab ? Search : Grip" /><input
               :type="contactsTab ? 'search' : 'text'"
-              v-model="query"
-              :aria-label="contactsTab ? 'Search contacts' : 'Enter a Ripple code'"
-              :placeholder="contactsTab ? 'Search contacts' : 'Enter a six-digit Ripple code'"
+              :value="query"
+              @input="updateQuery"
+              :aria-label="contactsTab ? 'Search contacts' : 'Their six-digit code'"
+              :placeholder="contactsTab ? 'Search contacts' : 'Six-digit code'"
               :inputmode="contactsTab ? undefined : 'numeric'"
               autocomplete="off"
-              maxlength="128"
+              :maxlength="contactsTab ? 128 : 12"
             />
-            <button v-if="normalizeNumber(query)" type="submit" :disabled="!lineReady">
+            <button
+              v-if="!contactsTab || normalizeNumber(query)"
+              type="submit"
+              :disabled="!lineReady || !normalizeNumber(query)"
+            >
               <Icon :icon="Phone" />Dial
             </button>
-            <button
-              v-else-if="contactsTab"
-              type="button"
-              aria-label="Add contact"
-              title="Add contact"
-              @click="edit()"
-            >
+            <button v-else type="button" aria-label="Add contact" title="Add contact" @click="edit()">
               <Icon :icon="UserRoundPlus" />
+            </button>
+            <button v-if="!contactsTab" type="button" class="use-invite" @click="emit('useInvite')">
+              <Icon :icon="Link2" />Use invite
             </button>
           </form>
         </div>
