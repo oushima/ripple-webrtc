@@ -7,7 +7,9 @@ test('Meetings and Calls each load a single local illustration with a bounded mo
   const images: string[] = []
   page.on('response', (r) => {
     const url = new URL(r.url())
-    if (url.pathname.endsWith('.webp') && r.ok()) images.push(url.href)
+    // Vite also serves a JavaScript URL module for each asset in development.
+    if (r.request().resourceType() === 'image' && url.pathname.endsWith('.webp') && r.ok())
+      images.push(url.href)
   })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
