@@ -18,6 +18,7 @@
     "test:host": "node scripts/check-host.mjs",
     "dev:lan": "vite --host 0.0.0.0",
     "build": "npm run typecheck && vite build",
+    "build:pages": "RIPPLE_SIGNAL_ORIGIN=https://ripple-webrtc.fly.dev npm run build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint . && prettier --check .",

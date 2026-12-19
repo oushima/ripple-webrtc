@@ -1,5 +1,6 @@
 import './theme'
 import { cleanVersionParam } from './version'
+import { installCustomScrollbars } from './customScrollbar'
 import { createVaporApp } from 'vue'
 import App from './App.vue'
 import './style.css'
@@ -51,3 +52,10 @@ if ('ongesturestart' in window) {
 cleanVersionParam()
 document.documentElement.classList.add('js')
 createVaporApp(App).mount('#app')
+;(window as Window & { __rippleBooted?: boolean }).__rippleBooted = true
+try {
+  sessionStorage.removeItem('ripple-boot-recover')
+} catch {
+  /* Private browsing or restricted storage. */
+}
+installCustomScrollbars()

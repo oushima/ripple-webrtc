@@ -741,36 +741,30 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   await expect(avatar.locator('.phone-avatar-initials')).toHaveText('DJ')
   const avatarBox = (await avatar.boundingBox())!
   expect(avatarBox.width).toBeGreaterThanOrEqual(148)
-  const actionCircle = (await p.locator('.phone-actions button i').first().boundingBox())!
-  expect(actionCircle.width).toBeGreaterThanOrEqual(64)
+  const firstActionCap = (await p.locator('.phone-actions .phone-split-capsule').first().boundingBox())!
+  expect(firstActionCap.width).toBeGreaterThanOrEqual(84)
   const lastActionCircle = (await p.locator('.phone-actions button i').last().boundingBox())!
   const sliderBox = (await p.locator('.phone-screen .answer-slider').boundingBox())!
-  expect(Math.abs(actionCircle.x - sliderBox.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(firstActionCap.x - sliderBox.x)).toBeLessThanOrEqual(1)
   expect(
     Math.abs(lastActionCircle.x + lastActionCircle.width - (sliderBox.x + sliderBox.width)),
   ).toBeLessThanOrEqual(1)
   const declineBtn = (await p.locator('.phone-screen .decline-phone').boundingBox())!
   expect(declineBtn.height).toBeGreaterThanOrEqual(54)
 
-  // Dial screen exposes Front/Back lens switcher defaulting to Front, and avatar never presses against it even at 390x660
-  const lensSwitch = p.locator('.phone-screen .phone-lens-switch')
-  await expect(lensSwitch).toBeVisible()
-  await expect(lensSwitch.locator('button', { hasText: 'Front' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await lensSwitch.locator('button', { hasText: 'Back' }).click()
-  await expect(lensSwitch.locator('button', { hasText: 'Back' })).toHaveAttribute('aria-pressed', 'true')
-  await lensSwitch.locator('button', { hasText: 'Front' }).click()
-  await expect(lensSwitch.locator('button', { hasText: 'Front' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  // Dial screen hides Front/Back lens pill and exposes Audio & Camera device chevrons
+  await expect(p.locator('.phone-screen .phone-lens-switch')).toHaveCount(0)
+  await expect(p.locator('.phone-actions button[aria-label="Audio options"]')).toBeVisible()
+  await expect(p.locator('.phone-actions button[aria-label="Camera options"]')).toBeVisible()
+  await p.locator('.phone-actions button[aria-label="Camera options"]').click()
+  await expect(p.getByRole('dialog', { name: 'Camera devices' })).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(p.getByRole('dialog', { name: 'Camera devices' })).toHaveCount(0)
 
   await p.setViewportSize({ width: 390, height: 660 })
-  const safariLensBox = (await lensSwitch.boundingBox())!
+  const safariIdentityBox = (await p.locator('.phone-screen .identity').boundingBox())!
   const safariAvatarBox = (await avatar.boundingBox())!
-  expect(safariAvatarBox.y - (safariLensBox.y + safariLensBox.height)).toBeGreaterThanOrEqual(12)
+  expect(safariAvatarBox.y - (safariIdentityBox.y + safariIdentityBox.height)).toBeGreaterThanOrEqual(8)
   await p.setViewportSize({ width: 390, height: 844 })
 
   // Answer -> mobile call keeps navbar clean (no flip or sparkle in navbar), puts Effects on local tile, and centers the two tiles vertically

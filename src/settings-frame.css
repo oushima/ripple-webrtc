@@ -780,7 +780,7 @@
   }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head.nested {
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(44px, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     padding: 12px 20px;
     text-align: center;
@@ -789,6 +789,12 @@
     flex-wrap: wrap;
     padding: 20px 32px 12px;
     row-gap: 14px;
+  }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head.nested:has(> .effects-sections) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    padding: 12px 20px;
+    row-gap: 12px;
   }
   .shell:not(#_):not(#_)
     dialog.settings-frame
@@ -903,6 +909,7 @@
     background: transparent;
   }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-rows: minmax(44px, auto) auto;
     padding: 12px;
     row-gap: 10px;

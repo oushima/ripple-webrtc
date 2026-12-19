@@ -19,9 +19,14 @@ export function useModal(
     if (e.target === dialog || !(e.target instanceof Node) || !dialog.contains(e.target))
       e.preventDefault()
   }
+  function syncLockedWidth() {
+    if (!locked) return
+    document.body.style.setProperty('--locked-width', document.documentElement.clientWidth + 'px')
+  }
   function unlock() {
     if (!locked) return
     locked = false
+    window.removeEventListener('resize', syncLockedWidth)
     document.removeEventListener('touchmove', preventOutside)
     document.documentElement.classList.remove('has-modal')
     document.body.style.removeProperty('--scroll-y')
@@ -50,7 +55,10 @@ export function useModal(
       document.body.style.setProperty('--locked-width', document.documentElement.clientWidth + 'px')
       document.documentElement.classList.add('has-modal')
       document.addEventListener('touchmove', preventOutside, { passive: false })
+      window.addEventListener('resize', syncLockedWidth, { passive: true })
       locked = true
+    } else {
+      syncLockedWidth()
     }
     if (!dialog.open) dialog.showModal()
     dialog.focus({ preventScroll: true })

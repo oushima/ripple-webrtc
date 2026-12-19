@@ -1,5 +1,15 @@
 import { computed, watch, watchEffect, onBeforeUnmount, type Ref } from 'vue'
-import { createElement, Mic, MicOff, Video, VideoOff, PhoneOff, type IconNode } from 'lucide'
+import {
+  createElement,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  PhoneOff,
+  ChevronUp,
+  Check,
+  type IconNode,
+} from 'lucide'
 import type { Person } from './call'
 import { hue } from './aura'
 
@@ -15,6 +25,12 @@ type PictureWindowApi = {
 const api = (window as Window & { documentPictureInPicture?: PictureWindowApi }).documentPictureInPicture
 export const pipSupported = !!api
 
+interface DeviceItem {
+  id: string
+  label: string
+  selected: boolean
+}
+
 interface Options {
   active: Ref<boolean>
   ringing?: Ref<boolean>
@@ -26,6 +42,13 @@ interface Options {
   camera: () => boolean
   toggle: (kind: 'audio' | 'video') => void
   end: () => void
+  audioInputs?: () => DeviceItem[]
+  audioOutputs?: () => DeviceItem[]
+  cameras?: () => DeviceItem[]
+  listAudio?: () => void
+  selectMic?: (id: string) => void
+  selectSpeaker?: (id: string) => void
+  selectCamera?: (id: string) => void
 }
 
 const style = `
@@ -48,25 +71,47 @@ video[hidden], .avatar[hidden] { display: none; }
 .name { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); padding: 4px 10px;
   border-radius: 12px; background: rgb(0 0 0 / 0.45); -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px); white-space: nowrap; overflow: hidden; }
-nav { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; display: flex; gap: 8px;
-  padding: 6px; border-radius: 28px; background: rgb(40 40 44 / 0.62);
+nav { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; display: flex; align-items: center; gap: 6px;
+  padding: 6px; border-radius: 28px; background: rgb(40 40 44 / 0.68);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14), inset 0 0.5px 0 rgb(255 255 255 / 0.18); }
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14), inset 0 0.5px 0 rgb(255 255 255 / 0.18); z-index: 4; }
+.split { display: inline-flex; align-items: center; height: 40px; padding: 3px; gap: 2px; border-radius: 20px; background: rgb(255 255 255 / 0.12); box-sizing: border-box; }
 button { all: unset; box-sizing: border-box; cursor: pointer; width: 40px; height: 40px;
   border-radius: 20px; display: grid; place-items: center; background: rgb(255 255 255 / 0.14);
   color: #fff; transition: background-color 160ms ease, color 160ms ease,
   scale 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.split button:not(.chev) { width: 34px; height: 34px; border-radius: 17px; }
 button:active { scale: 0.94; }
+button.chev { width: 26px; height: 34px; border-radius: 17px; background: transparent; color: rgb(255 255 255 / 0.9); }
+button.chev svg { width: 15px; height: 15px; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+button.chev[aria-expanded='true'] svg { transform: rotate(180deg); }
 button.off { background: rgb(255 255 255 / 0.14); color: #ff453a; }
 button.end { width: 52px; background: #ff3b30; }
-button svg { width: 20px; height: 20px; }
+button svg { width: 18px; height: 18px; }
 button:focus-visible { outline: 2px solid #3dd68c; outline-offset: 2px; }
+.pip-menu { position: absolute; left: 50%; bottom: 68px; translate: -50% 0; width: min(calc(100% - 20px), 264px);
+  max-height: calc(100% - 88px); overflow-y: auto; padding: 6px; border-radius: 16px;
+  background: rgb(24 25 30 / 0.92); -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 14px 32px rgb(0 0 0 / 0.5);
+  display: flex; flex-direction: column; gap: 2px; z-index: 6; }
+.pip-menu[hidden] { display: none; }
+.pip-menu-label { padding: 6px 10px 4px; font: 600 11px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  letter-spacing: 0.03em; text-transform: uppercase; color: rgb(255 255 255 / 0.52); }
+.pip-menu-item { width: 100%; height: auto; min-height: 32px; padding: 6px 10px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: transparent; color: #f5f5f7; font: 500 12.5px/16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  text-align: left; }
+.pip-menu-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.pip-menu-item svg { width: 14px; height: 14px; color: #34d399; flex: none; }
 @media (hover: hover) {
   button:hover { background: rgb(255 255 255 / 0.24); }
+  button.chev:hover { background: rgb(255 255 255 / 0.14); }
   button.off:hover { background: rgb(255 255 255 / 0.24); }
   button.end:hover { background: #ff5147; }
+  .pip-menu-item:hover { background: rgb(255 255 255 / 0.12); }
 }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { button, button.chev svg { transition: none; } }
 `
 
 function icon(node: IconNode) {
@@ -160,21 +205,124 @@ export function useCallPip(o: Options) {
     const name = doc.createElement('span')
     name.className = 'name'
     const nav = doc.createElement('nav')
+    const menu = doc.createElement('div')
+    menu.className = 'pip-menu'
+    menu.setAttribute('role', 'menu')
+    menu.hidden = true
+
+    const audioSplit = doc.createElement('div')
+    audioSplit.className = 'split'
+    const audioChev = doc.createElement('button')
+    audioChev.type = 'button'
+    audioChev.className = 'chev'
+    audioChev.setAttribute('aria-label', 'Audio options')
+    audioChev.setAttribute('aria-expanded', 'false')
+    audioChev.append(icon(ChevronUp))
     const mic = doc.createElement('button')
+    mic.type = 'button'
+    audioSplit.append(audioChev, mic)
+
+    const videoSplit = doc.createElement('div')
+    videoSplit.className = 'split'
+    const videoChev = doc.createElement('button')
+    videoChev.type = 'button'
+    videoChev.className = 'chev'
+    videoChev.setAttribute('aria-label', 'Video options')
+    videoChev.setAttribute('aria-expanded', 'false')
+    videoChev.append(icon(ChevronUp))
     const camera = doc.createElement('button')
+    camera.type = 'button'
+    videoSplit.append(videoChev, camera)
+
     const end = doc.createElement('button')
-    for (const b of [mic, camera, end]) b.type = 'button'
+    end.type = 'button'
     end.className = 'end'
     end.setAttribute('aria-label', 'End call')
     end.append(icon(PhoneOff))
+
+    let openMenu: '' | 'audio' | 'video' = ''
+    function closeMenu() {
+      openMenu = ''
+      menu.hidden = true
+      audioChev.setAttribute('aria-expanded', 'false')
+      videoChev.setAttribute('aria-expanded', 'false')
+    }
+    function renderMenu() {
+      if (!openMenu) return
+      menu.replaceChildren()
+      const addGroup = (title: string, items: DeviceItem[], pick: (id: string) => void) => {
+        if (!items.length) return
+        const heading = doc.createElement('div')
+        heading.className = 'pip-menu-label'
+        heading.textContent = title
+        menu.append(heading)
+        for (const item of items) {
+          const btn = doc.createElement('button')
+          btn.type = 'button'
+          btn.className = 'pip-menu-item'
+          btn.setAttribute('role', 'menuitemradio')
+          btn.setAttribute('aria-checked', String(item.selected))
+          const label = doc.createElement('span')
+          label.textContent = item.label
+          btn.append(label)
+          if (item.selected) btn.append(icon(Check))
+          btn.onclick = () => {
+            pick(item.id)
+            closeMenu()
+          }
+          menu.append(btn)
+        }
+      }
+      if (openMenu === 'audio') {
+        addGroup('Microphone', o.audioInputs?.() ?? [], (id) => o.selectMic?.(id))
+        addGroup('Speaker', o.audioOutputs?.() ?? [], (id) => o.selectSpeaker?.(id))
+      } else {
+        const cams = o.cameras?.() ?? []
+        addGroup(
+          'Camera',
+          cams.length ? cams : [{ id: '', label: 'Default camera', selected: true }],
+          (id) => o.selectCamera?.(id),
+        )
+      }
+    }
+    function toggleMenu(kind: 'audio' | 'video') {
+      if (openMenu === kind) {
+        closeMenu()
+        return
+      }
+      o.listAudio?.()
+      openMenu = kind
+      audioChev.setAttribute('aria-expanded', String(kind === 'audio'))
+      videoChev.setAttribute('aria-expanded', String(kind === 'video'))
+      renderMenu()
+      menu.hidden = false
+    }
+    audioChev.onclick = (e) => {
+      e.stopPropagation()
+      toggleMenu('audio')
+    }
+    videoChev.onclick = (e) => {
+      e.stopPropagation()
+      toggleMenu('video')
+    }
     mic.onclick = () => o.toggle('audio')
     camera.onclick = () => o.toggle('video')
     end.onclick = () => {
       o.end()
       close()
     }
-    nav.append(mic, camera, end)
-    main.append(video, avatar, name, nav)
+    doc.addEventListener('pointerdown', (e) => {
+      const target = e.target as Node | null
+      if (openMenu && target && !menu.contains(target) && !nav.contains(target)) {
+        closeMenu()
+      }
+    })
+    doc.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && openMenu) closeMenu()
+    })
+
+    nav.append(audioSplit, videoSplit, end)
+    main.append(video, avatar, name, menu, nav)
     doc.body.append(main)
     let shown: MediaStream | undefined
     stop = watchEffect(() => {
@@ -198,6 +346,7 @@ export function useCallPip(o: Options) {
       camera.classList.toggle('off', !live)
       camera.setAttribute('aria-label', live ? 'Stop video' : 'Start video')
       camera.replaceChildren(icon(live ? Video : VideoOff))
+      if (openMenu) renderMenu()
     })
     w.addEventListener('pagehide', () => {
       stop?.()
@@ -237,7 +386,7 @@ export function useCallPip(o: Options) {
       return
     }
     try {
-      const w = await api.requestWindow({ width: 320, height: 300 })
+      const w = await api.requestWindow({ width: 340, height: 300 })
       if (!o.active.value) return w.close()
       win = w
       automatic = auto
@@ -406,7 +555,34 @@ export function useCallPip(o: Options) {
   return { open: () => open(false), targetId }
 }
 
-// Dual-monitor secondary pop-out window (works across all desktop browsers, no Document PiP needed).
+// Multi-monitor extra display pop-out window (supports 2nd, 3rd, 4th, 5th+ monitors across all desktop browsers).
+let extraDisplaySerial = 0
+const extraDisplayWindows = new Set<Window>()
+
+interface ScreenDetail {
+  availLeft: number
+  availTop: number
+  availWidth: number
+  availHeight: number
+  isPrimary?: boolean
+  label?: string
+}
+
+export async function listConnectedDisplays(): Promise<ScreenDetail[]> {
+  try {
+    const api = (
+      window as Window & {
+        getScreenDetails?: () => Promise<{ screens: ScreenDetail[]; currentScreen: ScreenDetail }>
+      }
+    ).getScreenDetails
+    if (!api) return []
+    const details = await api()
+    return details.screens ?? []
+  } catch {
+    return []
+  }
+}
+
 export function openDualMonitorWindow(
   getFeeds: () => Array<{
     id: string
@@ -416,10 +592,22 @@ export function openDualMonitorWindow(
     screen?: boolean
   }>,
   active: Ref<boolean>,
+  targetScreen?: ScreenDetail,
 ) {
-  const popup = window.open('', 'ripple-dual-monitor', 'width=1120,height=680,resizable=yes')
+  for (const w of [...extraDisplayWindows]) {
+    if (w.closed) extraDisplayWindows.delete(w)
+  }
+  const displayIndex = ++extraDisplaySerial
+  const winName = `ripple-display-${displayIndex}`
+  const features = targetScreen
+    ? `left=${Math.round(targetScreen.availLeft + 24)},top=${Math.round(targetScreen.availTop + 24)},width=${Math.min(1280, Math.round(targetScreen.availWidth - 48))},height=${Math.min(760, Math.round(targetScreen.availHeight - 48))},resizable=yes`
+    : 'width=1120,height=680,resizable=yes'
+  const popup = window.open('', winName, features)
   if (!popup) return false
-  popup.document.title = 'Ripple — Second Monitor'
+  extraDisplayWindows.add(popup)
+  popup.document.title = targetScreen?.label
+    ? `Ripple — ${targetScreen.label}`
+    : `Ripple — Display ${displayIndex + 1}`
   popup.document.head.innerHTML = `<style>
     html,body{margin:0;height:100%;background:#0a0b0e;color:#f5f5f7;font:500 13px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden}
     .grid{display:grid;gap:10px;padding:12px;height:100%;box-sizing:border-box;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-content:center}
@@ -471,6 +659,7 @@ export function openDualMonitorWindow(
   })
   const interval = window.setInterval(() => {
     if (popup.closed) {
+      extraDisplayWindows.delete(popup)
       window.clearInterval(interval)
       stopWatch()
       return

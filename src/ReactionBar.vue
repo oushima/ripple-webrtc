@@ -14,6 +14,7 @@ const orderedStickers: number[] = [
 
 const expanded = ref(false)
 const showGrid = ref(false)
+const gridOpen = ref(false)
 const collapsing = ref(false)
 const carousel = ref<HTMLElement>()
 const fadeLeft = ref(false)
@@ -25,6 +26,7 @@ let dragPointer = -1
 let startX = 0
 let startScroll = 0
 let collapseTimer = 0
+let expandFrame = 0
 let resizeObserver: ResizeObserver | undefined
 
 function updateFades() {
@@ -95,13 +97,21 @@ function observeCarousel() {
 
 function toggleExpanded() {
   clearTimeout(collapseTimer)
+  cancelAnimationFrame(expandFrame)
   if (!expanded.value) {
     collapsing.value = false
     showGrid.value = true
     expanded.value = true
+    gridOpen.value = false
+    expandFrame = requestAnimationFrame(() => {
+      expandFrame = requestAnimationFrame(() => {
+        if (expanded.value) gridOpen.value = true
+      })
+    })
     return
   }
   expanded.value = false
+  gridOpen.value = false
   collapsing.value = true
   collapseTimer = window.setTimeout(() => {
     if (!expanded.value) {
@@ -117,6 +127,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(collapseTimer)
+  cancelAnimationFrame(expandFrame)
   resizeObserver?.disconnect()
 })
 </script>
@@ -172,24 +183,27 @@ onBeforeUnmount(() => {
     <div
       v-if="showGrid"
       class="reaction-all"
+      :class="{ open: gridOpen }"
       role="group"
       aria-label="All sticker reactions"
       :aria-hidden="!expanded"
       :inert="!expanded"
     >
-      <div class="reaction-grid">
-        <button
-          type="button"
-          v-for="(label, i) in stickers"
-          :key="label"
-          :aria-label="'React ' + label"
-          :title="label"
-          @click="pick(i, $event)"
-        >
-          <svg viewBox="0 0 100 100" class="sticker" :class="'pose-' + (i % 4)" aria-hidden="true">
-            <use :href="'#face-' + i" />
-          </svg>
-        </button>
+      <div class="reaction-all-inner">
+        <div class="reaction-grid">
+          <button
+            type="button"
+            v-for="(label, i) in stickers"
+            :key="label"
+            :aria-label="'React ' + label"
+            :title="label"
+            @click="pick(i, $event)"
+          >
+            <svg viewBox="0 0 100 100" class="sticker" :class="'pose-' + (i % 4)" aria-hidden="true">
+              <use :href="'#face-' + i" />
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
   </div>

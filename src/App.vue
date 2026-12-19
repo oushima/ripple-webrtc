@@ -43,6 +43,7 @@ import {
   Check,
   ImagePlus,
   Camera,
+  ChevronUp,
   ChevronRight,
   ChevronLeft,
   RefreshCw,
@@ -106,7 +107,7 @@ import { ANIMATED_BACKGROUNDS, SCENES, type AnimatedId, type SceneId } from './b
 import { useCall, type BreakoutRoom, type MediaKind } from './call'
 import { computeSafetyNumber, applyEncodedE2EE, type SafetyNumber } from './e2ee'
 import { useRecording } from './recording'
-import { useDial, clampCode, normalizeNumber, hasStoredPushLine } from './dial'
+import { useDial, clampCode, normalizeNumber, hasStoredPushLine, service as signalService } from './dial'
 import { noteCopied, watchClipboard } from './clipboardTarget'
 import { readTab, tabPath, appRoot, tabInPath } from './route'
 import PhoneScreen from './Phone.vue'
@@ -285,7 +286,7 @@ function openDualMonitor() {
     ],
     call.active,
   )
-  if (!ok) warning.value = 'Allow pop-ups to open Ripple on a second monitor.'
+  if (!ok) warning.value = 'Allow pop-ups to open Ripple on another display.'
 }
 function setActivity(kind: ActivityKind) {
   collab.setActivity(kind)
@@ -487,22 +488,44 @@ function setViewer(el: unknown) {
   viewer.value = el instanceof HTMLCanvasElement ? el : undefined
 }
 const previewBlocked = ref(false)
-const hostedSignal = Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN)
-const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
-  ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
-  : location.host
+const hostedSignal = Boolean(signalService)
+const signalingHost = signalService ? new URL(signalService).host : location.host
 const storedPushResume =
   window.isSecureContext &&
   typeof Notification !== 'undefined' &&
   Notification.permission === 'granted' &&
   hasStoredPushLine()
+const storedSignalOptIn = (() => {
+  if (hostedSignal || window.self !== window.top) return false
+  try {
+    return localStorage.getItem('ripple-signal-opt-in') === '1'
+  } catch {
+    return false
+  }
+})()
 const settings = reactive({
-  signal: Boolean(hostedSignal || import.meta.env.RIPPLE_LOCAL_SIGNAL || storedPushResume),
+  signal: Boolean(
+    hostedSignal || import.meta.env.RIPPLE_LOCAL_SIGNAL || storedPushResume || storedSignalOptIn,
+  ),
   ice: hostedSignal,
   urls: hostedSignal ? defaultStunUrls : '',
   user: '',
   secret: '',
 })
+function setSignaling(enabled: boolean) {
+  settings.signal = enabled
+  if (!hostedSignal && window.self === window.top) {
+    try {
+      if (settings.signal) localStorage.setItem('ripple-signal-opt-in', '1')
+      else localStorage.removeItem('ripple-signal-opt-in')
+    } catch {
+      /* Private browsing or storage unavailable. */
+    }
+  }
+}
+function toggleSignaling() {
+  setSignaling(!settings.signal)
+}
 const warning = ref(''),
   error = ref(''),
   input = ref(''),
@@ -934,6 +957,11 @@ function audioMenu(button: HTMLElement) {
   void devices.listAudio()
   show('Audio devices')
 }
+function cameraMenu(button: HTMLElement) {
+  audioAnchor.value = button.querySelector('i') ?? button
+  void devices.listAudio()
+  show('Camera devices')
+}
 function positionAudio() {
   const target = audioAnchor.value,
     el = dialog.value
@@ -1052,6 +1080,7 @@ const pane = ref<
   | 'Recording'
   | 'Chat'
   | 'Audio devices'
+  | 'Camera devices'
   | 'Sounds'
   | 'Share link'
   | 'Copy meeting link'
@@ -1749,6 +1778,13 @@ const pip = useCallPip({
   camera: () => enabled('video'),
   toggle,
   end: endMeeting,
+  audioInputs: () => audioInputs.value,
+  audioOutputs: () => audioOutputs.value,
+  cameras: () => devices.cameraChoices.value,
+  listAudio: () => void devices.listAudio(),
+  selectMic: (id: string) => void devices.selectMic(id),
+  selectSpeaker: (id: string) => chooseSpeaker(id),
+  selectCamera: (id: string) => void devices.selectCamera(id),
 })
 function popOut() {
   void pip.open()
@@ -1800,6 +1836,15 @@ function escapePanel(e: KeyboardEvent) {
 }
 function syncSettingsWidth() {
   settingsWide.value = settingsWideQuery.matches
+  if (
+    settingsWide.value &&
+    inSettings.value &&
+    trail.value.length === 1 &&
+    trail.value[0].pane === 'Settings' &&
+    railPages.includes(pane.value as SettingsPageName)
+  ) {
+    trail.value = []
+  }
 }
 function syncPipViewport() {
   pipViewport.value = { w: window.innerWidth, h: window.innerHeight }
@@ -2054,7 +2099,8 @@ function show(value: Pane, direction?: 'forward' | 'back' | 'root') {
   swapScroll = scroller.value?.scrollTop ?? 0
   pickerRevision++
   if (!direction) fromSettingsRail.value = false
-  if (value !== 'Audio devices' || direction) audioAnchor.value = undefined
+  if ((value !== 'Audio devices' && value !== 'Camera devices') || direction)
+    audioAnchor.value = undefined
   if (pane.value === 'Sounds') sound.stopPreview()
   if (!direction) trail.value = []
   returning.value = direction === 'back'
@@ -2892,7 +2938,7 @@ function mobileRaise() {
       <div class="tools">
         <Transition name="pop" @before-leave="freezeControl">
           <button
-            v-if="active"
+            v-if="active && !conference"
             type="button"
             class="layout-button"
             title="Call layout"
@@ -3316,7 +3362,47 @@ function mobileRaise() {
           class="controls"
           :aria-hidden="phoneMode"
         >
+          <template v-if="active">
+            <div
+              v-for="k in ['audio', 'video'] as const"
+              :key="k"
+              class="split-control mobile-split"
+              :class="{ stopped: !enabled(k) }"
+            >
+              <button
+                type="button"
+                class="split-chevron"
+                :aria-expanded="
+                  (k === 'audio' ? pane === 'Audio devices' : pane === 'Camera devices') && !closing
+                "
+                :aria-label="k === 'audio' ? 'Audio options' : 'Video options'"
+                :title="k === 'audio' ? 'Audio options' : 'Video options'"
+                @click="
+                  k === 'audio'
+                    ? audioMenu($event.currentTarget as HTMLElement)
+                    : cameraMenu($event.currentTarget as HTMLElement)
+                "
+              >
+                <Icon :icon="ChevronUp" />
+              </button>
+              <button
+                type="button"
+                class="round split-main"
+                :class="{ off: !enabled(k) }"
+                :aria-pressed="enabled(k)"
+                :aria-label="action(k)"
+                :disabled="k === 'video' && cameraLocked"
+                :title="action(k)"
+                @click="toggle(k)"
+              >
+                <MicIcon v-if="k === 'audio'" :muted="!enabled(k)" />
+                <CamIcon v-else :off="!enabled(k)" />
+                <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
+              </button>
+            </div>
+          </template>
           <button
+            v-else
             type="button"
             v-for="k in ['audio', 'video'] as const"
             :key="k"
@@ -3487,6 +3573,7 @@ function mobileRaise() {
           @clear-invite-error="error = ''"
           @use-dial="openDial"
           @create-invite="preflight(start)"
+          @enable-signal="setSignaling(true)"
           @near="
             (person) =>
               preflight(() => {
@@ -3676,6 +3763,19 @@ function mobileRaise() {
       <div class="room-actions">
         <button
           type="button"
+          class="layout-button"
+          title="Call layout"
+          :aria-label="'Call layout ' + count"
+          @click="show('Call layout')"
+        >
+          <Icon :icon="mode === 'Grid' && !pins.length ? LayoutGrid : GalleryVerticalEnd" /><span
+            class="layout-label"
+            >Call layout</span
+          ><span>{{ count }}</span>
+        </button>
+        <button
+          type="button"
+          class="people-button"
           aria-label="People"
           title="People"
           :aria-pressed="panel === 'People'"
@@ -3685,6 +3785,7 @@ function mobileRaise() {
         </button>
         <button
           type="button"
+          class="effects-button"
           v-if="presentation.supported"
           title="Background"
           aria-label="Background"
@@ -3824,6 +3925,7 @@ function mobileRaise() {
         @video="toggle('video')"
         @options="optionsMenu"
         @route="audioMenu"
+        @camera-route="cameraMenu"
         @flip="devices.flip"
         @choose-lens="devices.setFacing"
         @invite="openInvite"
@@ -4513,6 +4615,61 @@ function mobileRaise() {
                 Done
               </button>
             </template>
+            <template v-else-if="pane === 'Camera devices'">
+              <section class="route-group" role="group" aria-labelledby="cameras-heading">
+                <div class="route-heading">
+                  <h3 id="cameras-heading">Camera</h3>
+                </div>
+                <div class="rows route-list">
+                  <template v-if="devices.cameraChoices.value.length">
+                    <button
+                      v-for="cam in devices.cameraChoices.value"
+                      :key="cam.id"
+                      type="button"
+                      :aria-pressed="cam.selected"
+                      @click="devices.selectCamera(cam.id)"
+                    >
+                      <Icon :icon="Video" /><span>{{ cam.label }}</span>
+                      <Transition name="pop"
+                        ><Icon v-if="cam.selected" class="route-check" :icon="Check"
+                      /></Transition>
+                    </button>
+                  </template>
+                  <template v-else-if="canFlip">
+                    <button
+                      type="button"
+                      :aria-pressed="facing !== 'environment'"
+                      @click="devices.setFacing('user')"
+                    >
+                      <Icon :icon="Video" /><span>Front camera</span>
+                      <Transition name="pop"
+                        ><Icon v-if="facing !== 'environment'" class="route-check" :icon="Check"
+                      /></Transition>
+                    </button>
+                    <button
+                      type="button"
+                      :aria-pressed="facing === 'environment'"
+                      @click="devices.setFacing('environment')"
+                    >
+                      <Icon :icon="Video" /><span>Back camera</span>
+                      <Transition name="pop"
+                        ><Icon v-if="facing === 'environment'" class="route-check" :icon="Check"
+                      /></Transition>
+                    </button>
+                  </template>
+                  <button v-else type="button" aria-pressed="true" @click="hide()">
+                    <Icon :icon="Video" /><span>Default camera</span>
+                    <Icon class="route-check" :icon="Check" />
+                  </button>
+                </div>
+                <p v-if="!enabled('video') && !devices.cameraChoices.value.length && !canFlip">
+                  Start your camera to allow access and see available cameras.
+                </p>
+              </section>
+              <button v-if="!audioAnchor" type="button" class="pill primary" @click="goBack()">
+                Done
+              </button>
+            </template>
             <template v-else-if="pane === 'Call layout' || pane === 'Capacity'">
               <CallLayoutPanel
                 v-if="pane === 'Call layout'"
@@ -4740,7 +4897,7 @@ function mobileRaise() {
                   :disabled="active"
                   :aria-checked="inUseSignal"
                   aria-label="Self-hosted signaling"
-                  @click="settings.signal = !settings.signal"
+                  @click="toggleSignaling"
                 >
                   <span class="switch-text"
                     >Self-hosted signaling<small

@@ -272,11 +272,15 @@ function siteFiles(source) {
     }
   }
   visit('')
-  if (
-    !files.has('index.html') ||
-    ![...files.keys()].some((n) => n.startsWith('assets/index-') && n.endsWith('.js'))
+  const mainBundle = [...files.entries()].find(
+    ([n]) => n.startsWith('assets/index-') && n.endsWith('.js'),
   )
-    reject('Incomplete static build')
+  if (!files.has('index.html') || !mainBundle) reject('Incomplete static build')
+  if (
+    !process.env.RIPPLE_ALLOW_SERVERLESS_PAGES &&
+    mainBundle[1].toString('utf8').includes('ripple-unconfigured-signal-origin')
+  )
+    reject('Pages build is missing RIPPLE_SIGNAL_ORIGIN (run: npm run build:pages)')
   for (const name of source.keys())
     if (name.startsWith('public/') && !files.has(name.slice(7))) reject('Missing public asset')
   files.set('.nojekyll', Buffer.alloc(0))

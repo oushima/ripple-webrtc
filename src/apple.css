@@ -767,7 +767,7 @@ dialog.entry-form:not(#_)::backdrop {
   background: rgb(255 255 255 / 0.12);
   color: #fff;
 }
-.shell.conference:not(#_) .room-actions button:not(:first-child) {
+.shell.conference:not(#_) .room-actions .effects-button {
   width: 36px;
 }
 .shell.conference:not(#_)::after {
@@ -1169,6 +1169,9 @@ dialog.entry-form:not(#_)::backdrop {
 .shell:not(#_) dialog .sheet-head.nested {
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(44px, 1fr);
 }
+.shell:not(#_) dialog .sheet-head.nested:has(> .effects-sections) {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
 .shell:not(#_) dialog .sheet-head > .back {
   justify-self: start;
   width: auto;
@@ -1198,7 +1201,7 @@ dialog.entry-form:not(#_)::backdrop {
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(36px, 1fr);
   align-items: center;
   gap: 6px;
-  padding: 0 10px 0 6px;
+  padding: 0 8px;
 }
 .shell:not(#_) .meeting-panel.has-back > .rail-head > h2 {
   grid-column: 2;

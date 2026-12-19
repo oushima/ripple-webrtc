@@ -51,6 +51,7 @@ import CallLayoutPanel from './CallLayoutPanel.vue'
 import QualityPanel from './QualityPanel.vue'
 import CallSettings from './CallSettings.vue'
 import PanelDial from './PanelDial.vue'
+import Stepper from './Stepper.vue'
 
 export type Panel = 'People' | 'Meeting tools' | 'Timer' | 'Meeting details' | 'Keyboard shortcuts' | ''
 type SubPage =
@@ -678,10 +679,10 @@ function onTouchStart(e: TouchEvent) {
               </button>
             </template>
             <div v-else-if="isMod" class="mod-card">
-              <label class="breakout-count-row">
+              <div class="breakout-count-row">
                 <span>Number of rooms</span>
-                <input v-model.number="breakoutCount" type="number" min="2" max="6" />
-              </label>
+                <Stepper v-model="breakoutCount" :min="2" :max="6" label="Number of rooms" />
+              </div>
               <button
                 type="button"
                 class="pill primary"

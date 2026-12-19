@@ -296,6 +296,9 @@ type Content = {
   size?: number
   filename?: string
   kind?: AttachmentKind
+  duration?: number
+  delivery?: 'sending' | 'sent' | 'failed'
+  progress?: number
   poll?: ChatPoll
   dmTo?: string
   dmToName?: string
@@ -383,6 +386,14 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     log.value = next
     if (from && !open.value) unread.value++
     if (from && open.value) markRead()
+  }
+
+  function patchMessage(id: string, fields: Partial<Message>) {
+    const idx = log.value.findIndex((m) => m.id === id)
+    if (idx === -1) return
+    const nextLog = log.value.slice()
+    nextLog[idx] = { ...nextLog[idx], ...fields }
+    log.value = nextLog
   }
 
   function applyReaction(msgId: string, emoji: string, voterId: string) {
@@ -483,6 +494,8 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
       incomingMime = 'image/gif',
       incomingKind: AttachmentKind = 'image',
       incomingName: string | undefined,
+      incomingDm = false,
+      incomingDuration: number | undefined,
       offset = 0,
       timer = 0,
       from = 0,
@@ -494,6 +507,8 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
       incomingMime = 'image/gif'
       incomingKind = 'image'
       incomingName = undefined
+      incomingDm = false
+      incomingDuration = undefined
       offset = 0
     }
     function detach() {
@@ -702,6 +717,14 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
               incomingMime = mime
               incomingKind = kind
               incomingName = fname
+              incomingDm = Boolean(msg.dm)
+              incomingDuration =
+                typeof msg.duration === 'number' &&
+                Number.isFinite(msg.duration) &&
+                msg.duration >= 0 &&
+                msg.duration < 3600
+                  ? msg.duration
+                  : undefined
               buffered += msg.size
               timer = window.setTimeout(discard, Math.max(30000, Math.ceil((msg.size / 65536) * 2000)))
             }
@@ -750,6 +773,9 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
                 kind: 'audio',
                 size: incoming.length,
                 filename: incomingName ?? 'voice-note.webm',
+                duration: incomingDuration,
+                dmTo: incomingDm ? 'self' : undefined,
+                dmToName: incomingDm ? 'You' : undefined,
               },
               person,
             )
@@ -777,6 +803,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     body: string,
     bytes: Uint8Array<ArrayBuffer> | undefined,
     id: number,
+    onProgress?: (ratio: number) => void,
   ) {
     const budget = bytes ? Math.max(25000, Math.ceil((bytes.length / 65536) * 2000)) : 25000
     const until = performance.now() + budget
@@ -793,7 +820,12 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         if (!person.connected || dc.readyState !== 'open' || epoch !== id || performance.now() >= until)
           return false
         if (i < 0) dc.send(body)
-        else dc.send(bytes!.subarray(i, i + chunk))
+        else {
+          dc.send(bytes!.subarray(i, i + chunk))
+          if (onProgress && bytes && bytes.length > 0) {
+            onProgress(Math.min(1, (i + chunk) / bytes.length))
+          }
+        }
       }
       return true
     } catch {
@@ -893,44 +925,87 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         data
           ? kind === 'image'
             ? mime === 'image/gif'
-              ? { size: data.length }
-              : { size: data.length, mime }
-            : { size: data.length, mime, kind, filename }
+              ? { size: data.length, ...(targetId ? { dm: true } : {}) }
+              : { size: data.length, mime, ...(targetId ? { dm: true } : {}) }
+            : {
+                size: data.length,
+                mime,
+                kind,
+                filename,
+                ...(targetId ? { dm: true } : {}),
+                ...(content.duration !== undefined ? { duration: content.duration } : {}),
+              }
           : wireContent,
       )
+      const optimisticAudio = !!data && kind === 'audio'
+      const sendStartedAt = performance.now()
+      if (optimisticAudio && data) {
+        add({
+          id: msgId,
+          url: URL.createObjectURL(new Blob([data], { type: mime })),
+          mime,
+          kind,
+          size: data.length,
+          filename,
+          duration: content.duration,
+          delivery: 'sending',
+          progress: 0.12,
+          dmTo: targetId,
+          dmToName: dmPerson?.name,
+        })
+      }
+      const perPeerProgress = new Array<number>(Math.max(1, recipients.length)).fill(0)
       const results = loopbackLocal
         ? [true]
         : await Promise.all(
-            recipients.map(({ dc, person }) =>
-              person.connected ? deliver(person, dc, packet, data, id) : false,
+            recipients.map(({ dc, person }, idx) =>
+              person.connected
+                ? deliver(person, dc, packet, data, id, (ratio) => {
+                    if (!optimisticAudio) return
+                    perPeerProgress[idx] = ratio
+                    const avg = perPeerProgress.reduce((sum, v) => sum + v, 0) / perPeerProgress.length
+                    patchMessage(msgId, { progress: Math.max(0.12, Math.min(0.96, avg)) })
+                  })
+                : false,
             ),
           )
       if (id !== epoch) return
       if (results.some(Boolean)) {
-        add(
-          data
-            ? {
-                id: msgId,
-                url: URL.createObjectURL(
-                  new Blob([data], {
-                    type: kind === 'file' ? 'application/octet-stream' : mime,
-                  }),
-                ),
-                mime,
-                kind,
-                size: data.length,
-                filename,
-                dmTo: targetId,
-                dmToName: dmPerson?.name,
-              }
-            : { ...content, id: msgId, dmTo: targetId, dmToName: dmPerson?.name },
-        )
+        if (optimisticAudio) {
+          patchMessage(msgId, { progress: 1 })
+          const elapsed = performance.now() - sendStartedAt
+          if (elapsed < 260) await pause(260 - elapsed)
+          if (id === epoch) patchMessage(msgId, { delivery: 'sent', progress: 1 })
+        } else {
+          add(
+            data
+              ? {
+                  id: msgId,
+                  url: URL.createObjectURL(
+                    new Blob([data], {
+                      type: kind === 'file' ? 'application/octet-stream' : mime,
+                    }),
+                  ),
+                  mime,
+                  kind,
+                  size: data.length,
+                  filename,
+                  duration: content.duration,
+                  delivery: 'sent',
+                  dmTo: targetId,
+                  dmToName: dmPerson?.name,
+                }
+              : { ...content, id: msgId, delivery: 'sent', dmTo: targetId, dmToName: dmPerson?.name },
+          )
+        }
         if (content.text !== undefined) {
           draft.value = ''
           typingActive = false
           typingTarget = undefined
           lastTyping = 0
         }
+      } else if (optimisticAudio) {
+        patchMessage(msgId, { delivery: 'failed', progress: 0 })
       }
       if (skipped || results.includes(false))
         error.value = 'Some people disconnected or could not receive this message.'

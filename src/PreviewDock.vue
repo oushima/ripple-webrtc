@@ -38,7 +38,7 @@ import DeviceBar from './DeviceBar.vue'
 import NearbyPanel from './NearbyPanel.vue'
 import EffectsTray from './EffectsTray.vue'
 
-type Tray = 'audio' | 'video' | 'effects' | 'share' | 'invite' | 'nearby' | 'more' | ''
+type Tray = 'audio' | 'video' | 'effects' | 'share' | 'nearby' | 'signal' | 'more' | ''
 type Page = 'meetings' | 'calls' | 'contacts'
 
 const props = defineProps<{
@@ -99,6 +99,7 @@ const emit = defineEmits<{
   clearInviteError: []
   useDial: []
   createInvite: []
+  enableSignal: []
   near: [person: Neighbour]
   access: []
   checkRing: []
@@ -126,7 +127,6 @@ const copyTrackWidth = ref('')
 const copyTrackReady = ref(false)
 const connectLockWidth = ref('')
 const query = ref(props.code)
-const inviteInput = ref('')
 const shownConnectError = ref('')
 let unmountTimer = 0
 let unlockConnectTimer = 0
@@ -254,8 +254,7 @@ watch(tray, async (next, prev) => {
   clearTimeout(unmountTimer)
   cancelAnimationFrame(frameId)
   if (prev === 'nearby' && next !== 'nearby') props.nearby.stop()
-  if (next === 'share') emit('prepareShare')
-  if (next === 'invite') emit('clearInviteError')
+  if (next === 'share' && props.signal) emit('prepareShare')
   if (next) {
     // Hold starting pixel height across the DOM swap so CSS transitions smoothly on the next frame.
     morphPending = true
@@ -334,11 +333,13 @@ const effectiveIsLink = computed(() =>
 
 const canSubmitConnect = computed(() => {
   if (query.value.trim()) {
-    return (!!dialDigits.value && props.lineReady) || (looksLikeLink.value && !props.inviteBusy)
+    if (looksLikeLink.value) return !props.inviteBusy
+    if (dialDigits.value) return props.signal ? props.lineReady : true
+    return false
   }
   const clip = clipboardAction.value
   if (!clip) return false
-  return clip.kind === 'code' ? props.lineReady : !props.inviteBusy
+  return clip.kind === 'code' ? (props.signal ? props.lineReady : true) : !props.inviteBusy
 })
 
 const connectTitle = computed(() => {
@@ -360,13 +361,17 @@ watch(
 
 watch(
   () => props.signal,
-  (signal) => {
+  async (signal) => {
     if (!signal) {
       clearConnectLock()
-      if (tray.value === 'nearby' || tray.value === 'share') {
-        tray.value = ''
-        props.nearby.stop()
-      }
+      props.nearby.stop()
+    } else {
+      if (tray.value === 'signal') tray.value = ''
+      else if (tray.value === 'share') emit('prepareShare')
+    }
+    if (tray.value) {
+      await nextTick()
+      measureTray()
     }
   },
 )
@@ -495,6 +500,12 @@ function submitConnect() {
     const clip = clipboardAction.value
     if (!clip) return
     if (clip.kind === 'code') {
+      if (!props.signal) {
+        query.value = clip.value
+        emit('digits', clip.value)
+        tray.value = 'signal'
+        return
+      }
       if (!props.lineReady) return
       returnTray = ''
       closeTray()
@@ -509,6 +520,10 @@ function submitConnect() {
     return
   }
   if (dialDigits.value) {
+    if (!props.signal) {
+      tray.value = 'signal'
+      return
+    }
     if (!props.lineReady) return
     returnTray = ''
     closeTray()
@@ -520,12 +535,6 @@ function submitConnect() {
     closeTray()
     emit('submitInvite', q)
   }
-}
-
-function submitInviteForm() {
-  const value = inviteInput.value.trim()
-  if (!value || props.inviteBusy) return
-  emit('submitInvite', value)
 }
 
 function focusDial(e: PointerEvent) {
@@ -584,7 +593,7 @@ function runAction(fn: () => void) {
             'more-tray': renderedTray === 'more',
             'effects-tray': renderedTray === 'effects',
             'share-tray': renderedTray === 'share',
-            'invite-tray': renderedTray === 'invite',
+            'signal-tray': renderedTray === 'signal',
           }"
         >
           <template v-if="renderedTray">
@@ -614,111 +623,128 @@ function runAction(fn: () => void) {
               @remove-photo="$emit('removePhoto')"
               @close="closeTray"
             />
-            <div v-else-if="renderedTray === 'share' && signal" key="share" class="dock-inline-sheet">
+            <div v-else-if="renderedTray === 'share'" key="share" class="dock-inline-sheet">
+              <template v-if="signal">
+                <div class="dock-tray-head">
+                  <div class="dock-tray-title">
+                    <Icon :icon="Share2" />
+                    <strong>Share link</strong>
+                    <span :class="{ positive: linkCopied }">{{
+                      linkCopied
+                        ? 'Link copied. Paste it in a message.'
+                        : 'Anyone with this link can join.'
+                    }}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="dock-tray-close"
+                    aria-label="Close share link"
+                    @click="closeTray"
+                  >
+                    <Icon :icon="X" />
+                  </button>
+                </div>
+                <div class="dock-inline-bar">
+                  <input
+                    type="text"
+                    class="dock-inline-input"
+                    aria-label="Share code"
+                    readonly
+                    :value="shareLink"
+                    @focus="($event.target as HTMLInputElement).select()"
+                  />
+                  <button
+                    type="button"
+                    class="dock-action-pill copy-link-pill"
+                    :class="{ copied: linkCopied }"
+                    aria-label="Copy link"
+                    @click="$emit('copyLink')"
+                  >
+                    <span class="copy-swap">
+                      <span class="copy-swap-item copy-swap-idle" :aria-hidden="linkCopied">
+                        <Icon :icon="Clipboard" /><span>Copy</span>
+                      </span>
+                      <span class="copy-swap-item copy-swap-done" :aria-hidden="!linkCopied">
+                        <Icon :icon="Check" /><span>Copied</span>
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    v-if="canShare"
+                    type="button"
+                    class="dock-action-pill"
+                    @click="$emit('nativeShare')"
+                  >
+                    <Icon :icon="Share" /><span>Share</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="dock-action-pill primary"
+                    @click="runAction(() => $emit('enterLink'))"
+                  >
+                    <Icon :icon="Video" /><span>Enter</span>
+                  </button>
+                </div>
+              </template>
+              <template v-else>
+                <div class="dock-tray-head">
+                  <div class="dock-tray-title">
+                    <Icon :icon="Share2" />
+                    <strong>Direct invite</strong>
+                    <span>Create a direct peer-to-peer invite or enable signaling for short links.</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="dock-tray-close"
+                    aria-label="Close share link"
+                    @click="closeTray"
+                  >
+                    <Icon :icon="X" />
+                  </button>
+                </div>
+                <div class="dock-inline-bar dock-inline-actions">
+                  <button
+                    type="button"
+                    class="dock-action-pill primary"
+                    @click="runAction(() => $emit('createInvite'))"
+                  >
+                    <Icon :icon="Video" /><span>Create invite</span>
+                  </button>
+                  <button type="button" class="dock-action-pill" @click="$emit('enableSignal')">
+                    <Icon :icon="Grid3x3" /><span>Enable signaling</span>
+                  </button>
+                </div>
+              </template>
+            </div>
+            <div v-else-if="renderedTray === 'signal'" key="signal" class="dock-inline-sheet">
               <div class="dock-tray-head">
                 <div class="dock-tray-title">
-                  <Icon :icon="Share2" />
-                  <strong>Share link</strong>
-                  <span :class="{ positive: linkCopied }">{{
-                    linkCopied
-                      ? 'Link copied. Paste it in a message.'
-                      : 'Anyone with this link can join.'
-                  }}</span>
+                  <Icon :icon="Grid3x3" />
+                  <strong>Dial codes &amp; signaling</strong>
+                  <span>Turn on signaling to get your 6-digit Ripple code and dial others.</span>
                 </div>
                 <button
                   type="button"
                   class="dock-tray-close"
-                  aria-label="Close share link"
+                  aria-label="Close dial code options"
                   @click="closeTray"
                 >
                   <Icon :icon="X" />
                 </button>
               </div>
-              <div class="dock-inline-bar">
-                <input
-                  type="text"
-                  class="dock-inline-input"
-                  aria-label="Share code"
-                  readonly
-                  :value="shareLink"
-                  @focus="($event.target as HTMLInputElement).select()"
-                />
-                <button
-                  type="button"
-                  class="dock-action-pill copy-link-pill"
-                  :class="{ copied: linkCopied }"
-                  aria-label="Copy link"
-                  @click="$emit('copyLink')"
-                >
-                  <span class="copy-swap">
-                    <span class="copy-swap-item copy-swap-idle" :aria-hidden="linkCopied">
-                      <Icon :icon="Clipboard" /><span>Copy</span>
-                    </span>
-                    <span class="copy-swap-item copy-swap-done" :aria-hidden="!linkCopied">
-                      <Icon :icon="Check" /><span>Copied</span>
-                    </span>
-                  </span>
+              <div class="dock-inline-bar dock-inline-actions">
+                <button type="button" class="dock-action-pill primary" @click="$emit('enableSignal')">
+                  <Icon :icon="Phone" /><span>Enable signaling</span>
                 </button>
                 <button
-                  v-if="canShare"
                   type="button"
                   class="dock-action-pill"
-                  @click="$emit('nativeShare')"
+                  @click="runAction(() => $emit('createInvite'))"
                 >
-                  <Icon :icon="Share" /><span>Share</span>
-                </button>
-                <button
-                  type="button"
-                  class="dock-action-pill primary"
-                  @click="runAction(() => $emit('enterLink'))"
-                >
-                  <Icon :icon="Video" /><span>Enter</span>
+                  <Icon :icon="Video" /><span>Create direct invite</span>
                 </button>
               </div>
             </div>
-            <form
-              v-else-if="renderedTray === 'invite'"
-              key="invite"
-              class="dock-inline-sheet"
-              @submit.prevent="submitInviteForm"
-            >
-              <div class="dock-tray-head">
-                <div class="dock-tray-title">
-                  <Icon :icon="Link2" />
-                  <strong>Join a call</strong>
-                  <span>Paste a Ripple invitation link from someone you trust.</span>
-                </div>
-                <button
-                  type="button"
-                  class="dock-tray-close"
-                  aria-label="Close join call"
-                  @click="closeTray"
-                >
-                  <Icon :icon="X" />
-                </button>
-              </div>
-              <div class="dock-inline-bar">
-                <input
-                  v-model="inviteInput"
-                  type="text"
-                  class="dock-inline-input"
-                  placeholder="Paste an invite link"
-                  aria-label="Invite link"
-                  :aria-invalid="!!inviteError"
-                  spellcheck="false"
-                  autocomplete="off"
-                  @input="$emit('clearInviteError')"
-                />
-                <button
-                  type="submit"
-                  class="dock-action-pill primary"
-                  :disabled="!inviteInput.trim() || inviteBusy"
-                >
-                  <span>Join call</span><Icon :icon="ArrowUpRight" />
-                </button>
-              </div>
-              <p v-if="inviteError" class="dock-inline-error" role="status">{{ inviteError }}</p>
-            </form>
             <NearbyPanel
               v-else-if="renderedTray === 'nearby' && signal"
               key="nearby"
@@ -728,6 +754,28 @@ function runAction(fn: () => void) {
               @close="closeTray"
               @dial="$emit('near', $event)"
             />
+            <div v-else-if="renderedTray === 'nearby'" key="nearby-off" class="dock-inline-sheet">
+              <div class="dock-tray-head">
+                <div class="dock-tray-title">
+                  <Icon :icon="Radar" />
+                  <strong>Nearby</strong>
+                  <span>Turn on signaling to discover and call people on the same network.</span>
+                </div>
+                <button
+                  type="button"
+                  class="dock-tray-close"
+                  aria-label="Close nearby"
+                  @click="closeTray"
+                >
+                  <Icon :icon="X" />
+                </button>
+              </div>
+              <div class="dock-inline-bar dock-inline-actions">
+                <button type="button" class="dock-action-pill primary" @click="$emit('enableSignal')">
+                  <Icon :icon="Radar" /><span>Enable signaling</span>
+                </button>
+              </div>
+            </div>
             <div v-else-if="renderedTray === 'more'" key="more" class="dock-more-menu">
               <button
                 type="button"
@@ -827,114 +875,103 @@ function runAction(fn: () => void) {
         </div>
 
         <span class="dock-sep" aria-hidden="true"></span>
-        <span v-if="signal" class="dock-mid-sep" aria-hidden="true"></span>
+        <span class="dock-mid-sep" aria-hidden="true"></span>
 
-        <template v-if="signal">
-          <div
-            ref="connectGroup"
-            class="dock-group dock-connect"
-            :style="
-              connectLockWidth ? { width: connectLockWidth, flex: `0 0 ${connectLockWidth}` } : undefined
-            "
-          >
-            <div ref="callEntryEl" class="call-entry">
-              <form
-                class="contact-dial"
-                :class="{ number: canSubmitConnect }"
-                @submit.prevent="submitConnect"
-                @pointerdown="focusDial"
-              >
-                <Icon :icon="looksLikeLink ? Link2 : Grip" />
-                <input
-                  type="text"
-                  :value="query"
-                  @input="updateQuery"
-                  aria-label="Six-digit code or invite link"
-                  placeholder="Code or invite link"
-                  autocomplete="off"
-                  spellcheck="false"
-                  maxlength="8192"
-                />
-                <button
-                  type="submit"
-                  class="dock-dial"
-                  :class="{ 'from-clipboard': !!clipboardAction && canSubmitConnect }"
-                  :disabled="!canSubmitConnect"
-                  :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
-                  :title="connectTitle"
-                >
-                  <Icon :icon="effectiveIsLink ? ArrowUpRight : Phone" /><span>{{
-                    effectiveIsLink ? 'Join' : 'Dial'
-                  }}</span>
-                </button>
-              </form>
-            </div>
-
-            <div ref="callShortcutsEl" class="call-shortcuts">
+        <div
+          ref="connectGroup"
+          class="dock-group dock-connect"
+          :style="
+            connectLockWidth ? { width: connectLockWidth, flex: `0 0 ${connectLockWidth}` } : undefined
+          "
+        >
+          <div ref="callEntryEl" class="call-entry">
+            <form
+              class="contact-dial"
+              :class="{ number: canSubmitConnect }"
+              @submit.prevent="submitConnect"
+              @pointerdown="focusDial"
+            >
+              <Icon :icon="looksLikeLink ? Link2 : Grip" />
+              <input
+                type="text"
+                :value="query"
+                @input="updateQuery"
+                aria-label="Six-digit code or invite link"
+                placeholder="Code or invite link"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="8192"
+              />
               <button
-                type="button"
-                class="copy-own"
-                :class="{ copied }"
-                aria-label="Copy your code"
-                :title="address ? 'Your Ripple Code: ' + address + ' — click to copy' : 'Connecting'"
-                :disabled="!address"
-                @click="$emit('copy')"
+                type="submit"
+                class="dock-dial"
+                :class="{ 'from-clipboard': !!clipboardAction && canSubmitConnect }"
+                :disabled="!canSubmitConnect"
+                :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
+                :title="connectTitle"
               >
-                <span
-                  class="copy-own-track"
-                  :class="{ measured: copyTrackReady }"
-                  :style="copyTrackWidth ? { width: copyTrackWidth } : undefined"
-                  @transitionend="onCopyTrackTransitionEnd"
-                >
-                  <span ref="copyCodeEl" class="copy-own-state copy-own-code" :aria-hidden="copied">
-                    <b>{{ address || '···' }}</b><Icon :icon="Copy" />
-                  </span>
-                  <span ref="copyDoneEl" class="copy-own-state copy-own-done" :aria-hidden="!copied">
-                    <b>Copied</b><Icon :icon="Check" />
-                  </span>
-                </span>
+                <Icon :icon="effectiveIsLink ? ArrowUpRight : Phone" /><span>{{
+                  effectiveIsLink ? 'Join' : 'Dial'
+                }}</span>
               </button>
-              <button
-                type="button"
-                aria-label="Share link"
-                title="Share link"
-                :aria-expanded="tray === 'share'"
-                @click="toggle('share')"
-              >
-                <Icon :icon="Share2" />
-              </button>
-              <button
-                type="button"
-                aria-label="Nearby"
-                title="Nearby"
-                :aria-expanded="tray === 'nearby'"
-                @click="toggle('nearby')"
-              >
-                <Icon :icon="Radar" />
-              </button>
-            </div>
+            </form>
           </div>
-        </template>
 
-        <div v-else class="dock-group dock-direct">
-          <button
-            type="button"
-            class="dock-pill dock-primary"
-            @click="runAction(() => $emit('createInvite'))"
-          >
-            <Icon :icon="Video" /><span>Create invite</span>
-          </button>
-          <button type="button" class="dock-pill" @click="runAction(() => $emit('useDial'))">
-            <Icon :icon="Grid3x3" /><span>Use dial</span>
-          </button>
-          <button
-            type="button"
-            class="dock-pill use-invite"
-            :aria-expanded="tray === 'invite'"
-            @click="toggle('invite')"
-          >
-            <Icon :icon="Link2" /><span>Use invite</span>
-          </button>
+          <div ref="callShortcutsEl" class="call-shortcuts">
+            <button
+              v-if="signal"
+              type="button"
+              class="copy-own"
+              :class="{ copied }"
+              aria-label="Copy your code"
+              :title="address ? 'Your Ripple Code: ' + address + ' — click to copy' : 'Connecting'"
+              :disabled="!address"
+              @click="$emit('copy')"
+            >
+              <span
+                class="copy-own-track"
+                :class="{ measured: copyTrackReady }"
+                :style="copyTrackWidth ? { width: copyTrackWidth } : undefined"
+                @transitionend="onCopyTrackTransitionEnd"
+              >
+                <span ref="copyCodeEl" class="copy-own-state copy-own-code" :aria-hidden="copied">
+                  <b>{{ address || '···' }}</b><Icon :icon="Copy" />
+                </span>
+                <span ref="copyDoneEl" class="copy-own-state copy-own-done" :aria-hidden="!copied">
+                  <b>Copied</b><Icon :icon="Check" />
+                </span>
+              </span>
+            </button>
+            <button
+              v-else
+              type="button"
+              class="copy-own signal-off"
+              aria-label="Get dial code"
+              title="Enable signaling to get a 6-digit Ripple Code"
+              :aria-expanded="tray === 'signal'"
+              @click="toggle('signal')"
+            >
+              <span class="signal-off-dot" aria-hidden="true"></span><b>Get code</b>
+            </button>
+            <button
+              type="button"
+              aria-label="Share link"
+              :title="signal ? 'Share link' : 'Direct invite'"
+              :aria-expanded="tray === 'share'"
+              @click="toggle('share')"
+            >
+              <Icon :icon="Share2" />
+            </button>
+            <button
+              type="button"
+              aria-label="Nearby"
+              title="Nearby"
+              :aria-expanded="tray === 'nearby'"
+              @click="toggle('nearby')"
+            >
+              <Icon :icon="Radar" />
+            </button>
+          </div>
         </div>
 
         <button
@@ -951,7 +988,6 @@ function runAction(fn: () => void) {
       </div>
 
       <div
-        v-if="signal"
         class="dock-connect-error-wrap"
         :class="{ open: !!(inviteError && !tray) }"
         :aria-hidden="!(inviteError && !tray)"

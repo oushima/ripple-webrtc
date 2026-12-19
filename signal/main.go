@@ -465,9 +465,21 @@ func routesWithHub(dir, origin string, h *hub) http.Handler {
 			}
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			p := r.URL.Path
+			switch {
+			case strings.Contains(p, "/assets/"):
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			case strings.HasSuffix(p, "/") ||
+				strings.HasSuffix(p, ".html") ||
+				strings.HasSuffix(p, "/sw.js") ||
+				strings.HasSuffix(p, "/manifest.webmanifest") ||
+				tabRoute.MatchString(p):
+				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+				w.Header().Set("Pragma", "no-cache")
+			}
 			// The home tabs are addresses of their own (/calls, /meetings, /contacts), also under a
 			// sub-folder. They all load the app's index page.
-			if m := tabRoute.FindStringSubmatch(r.URL.Path); m != nil {
+			if m := tabRoute.FindStringSubmatch(p); m != nil {
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = m[1]
 				files.ServeHTTP(w, r2)

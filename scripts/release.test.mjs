@@ -147,3 +147,13 @@ test('Pages dry run checks a separate digest and denies extra files and changed 
   write('dist/extra.log', 'extra')
   assert.match(gate('pages', 'example', 'fail'), /Unexpected static file/)
 })
+
+test('Pages dry run rejects a build missing RIPPLE_SIGNAL_ORIGIN unless explicitly allowed', (t) => {
+  const { path, gate, write } = project(t)
+  mkdirSync(path('dist/assets'), { recursive: true })
+  write('dist/index.html', '<title>Test</title>')
+  write('dist/assets/index-Abcd1234.js', 'const tag="ripple-unconfigured-signal-origin";void tag')
+  assert.match(gate('pages', 'example', 'fail'), /missing RIPPLE_SIGNAL_ORIGIN/)
+  write('dist/assets/index-Abcd1234.js', 'const s="https://ripple-webrtc.fly.dev";void s')
+  assert.match(gate('pages', 'example'), /dryRun: true/)
+})

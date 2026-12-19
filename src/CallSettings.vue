@@ -145,7 +145,8 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
               >
             </div>
           </div>
-          <div v-if="canInstall" class="setting-row">
+          <div v-if="canInstall" class="setting-row install-app-row">
+            <img src="/ripple.svg" width="38" height="38" alt="" class="install-app-icon" />
             <div class="setting-row-copy">
               <span>Install Ripple app</span>
               <small>Add Ripple to your device for quick launch and lock-screen call alerts.</small>

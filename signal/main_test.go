@@ -221,3 +221,44 @@ func TestTabRoutesServeTheAppPage(t *testing.T) {
 		t.Fatalf("/callsx: status %d, want 404", res.StatusCode)
 	}
 }
+
+func TestStaticCacheHeaders(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"assets", "calls"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		"index.html":           "<!doctype html>ripple",
+		"calls/index.html":     "<!doctype html>ripple",
+		"sw.js":                "// sw",
+		"manifest.webmanifest": "{}",
+		"assets/index-abc.js":  "console.log(1)",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := httptest.NewServer(routes(dir, ""))
+	defer s.Close()
+	for _, path := range []string{"/", "/calls", "/calls/", "/sw.js", "/manifest.webmanifest"} {
+		res, err := http.Get(s.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if got := res.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
+			t.Fatalf("%s: Cache-Control = %q, want no-store", path, got)
+		}
+	}
+	res, err := http.Get(s.URL + "/assets/index-abc.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if got := res.Header.Get("Cache-Control"); !strings.Contains(got, "immutable") {
+		t.Fatalf("/assets/index-abc.js: Cache-Control = %q, want immutable", got)
+	}
+}

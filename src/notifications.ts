@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { service, type PushEndpoint } from './dial'
 import { appleMobile } from './effects'
 import type { Options } from './library'
+import { appRoot } from './route'
 
 export const isEdge = /\bEdg\//.test(navigator.userAgent)
 
@@ -148,14 +149,18 @@ export function useNotifications(o: NotificationBindings) {
   }
 
   let swReg: ServiceWorkerRegistration | undefined
+  const swScope = location.origin + appRoot
   const swPromise: Promise<ServiceWorkerRegistration | undefined> =
     window.isSecureContext && 'serviceWorker' in navigator && window.self === window.top
       ? navigator.serviceWorker
-          .register(new URL('sw.js', document.baseURI).href, {
-            scope: new URL('./', document.baseURI).href,
+          .register(new URL('sw.js', swScope).href, {
+            scope: swScope,
+            updateViaCache: 'none',
           })
           .then((reg) => {
             swReg = reg
+            if (reg.waiting) reg.waiting.postMessage({ type: 'ripple-skip-waiting' })
+            void reg.update().catch(() => {})
             return reg
           })
           .catch(() => undefined)

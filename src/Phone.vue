@@ -8,8 +8,8 @@ import {
   Volume2,
   Ellipsis,
   Link2,
-  SwitchCamera,
   MessageCircle,
+  ChevronUp,
 } from 'lucide'
 import Icon from './Icon.vue'
 import MicIcon from './MicIcon.vue'
@@ -43,6 +43,7 @@ const emit = defineEmits<{
   audio: []
   options: []
   route: [button: HTMLElement]
+  cameraRoute: [button: HTMLElement]
   flip: []
   chooseLens: [lens: 'user' | 'environment']
   retry: []
@@ -50,13 +51,6 @@ const emit = defineEmits<{
   chat: []
 }>()
 const live = computed(() => props.stage === 'connected' || props.stage === 'connecting')
-const isBackLens = computed(() => props.facing === 'environment')
-const showLensPicker = computed(
-  () =>
-    !live.value &&
-    !(props.video && props.blocked) &&
-    (!desktop.value || props.flip === 'Front' || props.flip === 'Back'),
-)
 const avatarInitials = computed(() => {
   const raw = (props.label || '').trim()
   if (!raw || /^\d+$/.test(raw)) return ''
@@ -201,35 +195,6 @@ function click(e: MouseEvent) {
               ? 'Your camera isn’t visible to others'
               : 'Your camera won’t be visible to others when you connect'
       }}</span>
-      <div
-        v-if="showLensPicker"
-        class="phone-lens-switch"
-        :class="{ back: isBackLens }"
-        role="group"
-        aria-label="Camera lens"
-      >
-        <span class="phone-lens-thumb" aria-hidden="true"></span>
-        <button
-          type="button"
-          :class="{ active: !isBackLens }"
-          :aria-pressed="!isBackLens"
-          :aria-label="!isBackLens ? 'Front camera' : 'Switch camera to Front'"
-          :disabled="switching"
-          @click="emit('chooseLens', 'user')"
-        >
-          Front
-        </button>
-        <button
-          type="button"
-          :class="{ active: isBackLens }"
-          :aria-pressed="isBackLens"
-          :aria-label="isBackLens ? 'Back camera' : 'Switch camera to Back'"
-          :disabled="switching"
-          @click="emit('chooseLens', 'environment')"
-        >
-          Back
-        </button>
-      </div>
       <Transition name="pop"
         ><p v-if="warning" :key="warning" role="status" class="phone-warning">
           {{ warning }}
@@ -250,34 +215,54 @@ function click(e: MouseEvent) {
         <button v-if="video && blocked" type="button" class="phone-flip" @click="emit('retry')">
           Retry camera
         </button>
-        <button
-          v-else-if="!live && video && flip && !showLensPicker"
-          type="button"
-          class="phone-flip"
-          :aria-label="'Switch camera to ' + flip"
-          :disabled="switching"
-          @click="emit('flip')"
-        >
-          <Icon :icon="SwitchCamera" />{{ flip }}
-        </button>
         <div class="phone-actions">
-          <button
-            type="button"
-            aria-label="Audio devices"
-            aria-haspopup="dialog"
-            @click="emit('route', $event.currentTarget as HTMLElement)"
-          >
-            <i><Icon :icon="Volume2" /></i>Audio
-          </button>
-          <button
-            type="button"
-            :class="{ off: !video }"
-            :aria-label="video ? 'Stop video' : 'Start video'"
-            :aria-pressed="video"
-            @click="emit('video')"
-          >
-            <i><CamIcon :off="!video" /></i>Camera
-          </button>
+          <div class="phone-action-item">
+            <div class="phone-split-capsule">
+              <button
+                type="button"
+                class="phone-split-chev"
+                aria-label="Audio options"
+                aria-haspopup="dialog"
+                @click="emit('route', $event.currentTarget as HTMLElement)"
+              >
+                <Icon :icon="ChevronUp" />
+              </button>
+              <button
+                type="button"
+                class="phone-split-main"
+                aria-label="Audio devices"
+                aria-haspopup="dialog"
+                @click="emit('route', $event.currentTarget as HTMLElement)"
+              >
+                <i><Icon :icon="Volume2" /></i>
+              </button>
+            </div>
+            <span class="phone-action-label">Audio</span>
+          </div>
+          <div class="phone-action-item">
+            <div class="phone-split-capsule" :class="{ off: !video }">
+              <button
+                type="button"
+                class="phone-split-chev"
+                aria-label="Camera options"
+                aria-haspopup="dialog"
+                @click="emit('cameraRoute', $event.currentTarget as HTMLElement)"
+              >
+                <Icon :icon="ChevronUp" />
+              </button>
+              <button
+                type="button"
+                class="phone-split-main"
+                :class="{ off: !video }"
+                :aria-label="video ? 'Stop video' : 'Start video'"
+                :aria-pressed="video"
+                @click="emit('video')"
+              >
+                <i><CamIcon :off="!video" /></i>
+              </button>
+            </div>
+            <span class="phone-action-label">Camera</span>
+          </div>
           <button
             type="button"
             :class="{ off: !audio }"

@@ -109,11 +109,13 @@ function restart() {
         placeholder="Paste YouTube link or MP4/WebM URL..."
         aria-label="Video URL"
       />
-      <button type="submit" class="pill primary">Load</button>
-      <label class="pill secondary watch-file-btn">
-        <Icon :icon="Upload" />Local file
-        <input type="file" hidden accept="video/*" @change="chooseLocalFile" />
-      </label>
+      <div class="watch-url-actions">
+        <button type="submit" class="pill primary watch-load-btn">Load</button>
+        <label class="pill secondary watch-file-btn">
+          <Icon :icon="Upload" /><span>Local file</span>
+          <input type="file" hidden accept="video/*" @change="chooseLocalFile" />
+        </label>
+      </div>
     </form>
 
     <div class="watch-viewport">

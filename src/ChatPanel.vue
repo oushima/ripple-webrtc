@@ -19,7 +19,9 @@ import {
   Reply,
   Pencil,
   Mic,
-  Square,
+  Play,
+  Pause,
+  ChevronDown,
   Lock,
 } from 'lucide'
 import Icon from './Icon.vue'
@@ -107,9 +109,102 @@ function triggerDelete(msgId: string) {
   props.messages.deleteMessage(msgId)
 }
 const recordingVoice = ref(false)
+const voiceSeconds = ref(0)
+const voiceBars = ref<number[]>([0.24, 0.42, 0.3, 0.56, 0.34, 0.48, 0.28, 0.44, 0.36, 0.5, 0.32, 0.26])
 let voiceRecorder: MediaRecorder | undefined
 let voiceStream: MediaStream | undefined
 let voiceChunks: Blob[] = []
+let voiceCancelled = false
+let voiceStartAt = 0
+let voiceTimer = 0
+let voiceAudioCtx: AudioContext | undefined
+let voiceMeterRaf = 0
+
+const playingVoiceId = ref('')
+const voiceProgress = ref<Record<string, number>>({})
+const voiceDurations = ref<Record<string, number>>({})
+const voiceAudios = new Map<string, HTMLAudioElement>()
+const voiceWavePattern = [
+  0.34, 0.62, 0.48, 0.85, 0.56, 0.92, 0.44, 0.72, 0.6, 0.88, 0.42, 0.76, 0.52, 0.96, 0.66, 0.46, 0.8,
+  0.58, 0.7, 0.4, 0.64, 0.48, 0.36, 0.52,
+]
+
+function formatDuration(sec?: number) {
+  if (sec == null || !Number.isFinite(sec) || sec < 0) return '0:00'
+  const whole = Math.max(0, Math.round(sec))
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
+function bindVoiceAudio(id: string, el: unknown) {
+  if (el instanceof HTMLAudioElement) {
+    voiceAudios.set(id, el)
+  } else {
+    voiceAudios.delete(id)
+  }
+}
+
+function onVoiceMeta(m: Message, e: Event) {
+  const audio = e.target as HTMLAudioElement | null
+  if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return
+  voiceDurations.value = { ...voiceDurations.value, [m.id]: audio.duration }
+}
+
+function onVoiceTime(m: Message, e: Event) {
+  const audio = e.target as HTMLAudioElement | null
+  if (!audio) return
+  const dur =
+    Number.isFinite(audio.duration) && audio.duration > 0
+      ? audio.duration
+      : voiceDurations.value[m.id] || m.duration || 0
+  const ratio = dur > 0 ? Math.min(1, Math.max(0, audio.currentTime / dur)) : 0
+  voiceProgress.value = { ...voiceProgress.value, [m.id]: ratio }
+}
+
+function onVoiceEnded(m: Message) {
+  if (playingVoiceId.value === m.id) playingVoiceId.value = ''
+  voiceProgress.value = { ...voiceProgress.value, [m.id]: 0 }
+}
+
+function toggleVoicePlay(m: Message) {
+  const el = voiceAudios.get(m.id)
+  if (!el) return
+  if (playingVoiceId.value === m.id && !el.paused) {
+    el.pause()
+    playingVoiceId.value = ''
+    return
+  }
+  for (const [otherId, otherEl] of voiceAudios) {
+    if (otherId !== m.id && !otherEl.paused) otherEl.pause()
+  }
+  playingVoiceId.value = m.id
+  void el.play().catch(() => {
+    if (playingVoiceId.value === m.id) playingVoiceId.value = ''
+  })
+}
+
+function seekVoice(m: Message, e: MouseEvent) {
+  const el = voiceAudios.get(m.id)
+  const target = e.currentTarget as HTMLElement | null
+  if (!el || !target) return
+  const rect = target.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+  const dur =
+    Number.isFinite(el.duration) && el.duration > 0
+      ? el.duration
+      : voiceDurations.value[m.id] || m.duration || 0
+  if (dur > 0) el.currentTime = ratio * dur
+  voiceProgress.value = { ...voiceProgress.value, [m.id]: ratio }
+}
+
+function voiceDisplayTime(m: Message) {
+  const dur = voiceDurations.value[m.id] ?? m.duration
+  const el = voiceAudios.get(m.id)
+  if (playingVoiceId.value === m.id && el && Number.isFinite(el.currentTime)) {
+    return formatDuration(el.currentTime)
+  }
+  return formatDuration(dur)
+}
 
 const typingLabel = computed(() => {
   const list = typingPeers.value
@@ -119,7 +214,10 @@ const typingLabel = computed(() => {
   return `${list.length} people are typing`
 })
 
+const mentionIndex = ref(0)
+const mentionDismissed = ref(false)
 const mentionMatch = computed(() => {
+  if (mentionDismissed.value) return null
   const m = /(?:^|\s)@([a-zA-Z0-9_-]{0,24})$/.exec(draft.value)
   if (!m) return null
   const q = m[1].toLowerCase()
@@ -129,6 +227,8 @@ const mentionMatch = computed(() => {
 
 function insertMention(name: string) {
   draft.value = draft.value.replace(/@([a-zA-Z0-9_-]{0,24})$/, `@${name} `)
+  mentionIndex.value = 0
+  mentionDismissed.value = false
   inputEl.value?.focus()
 }
 
@@ -161,47 +261,133 @@ function cancelContext() {
   }
 }
 
-async function toggleVoiceNote() {
-  if (recordingVoice.value) {
-    voiceRecorder?.stop()
-    recordingVoice.value = false
-    return
+function cleanupVoiceCapture() {
+  clearInterval(voiceTimer)
+  voiceTimer = 0
+  cancelAnimationFrame(voiceMeterRaf)
+  voiceMeterRaf = 0
+  if (voiceAudioCtx) {
+    void voiceAudioCtx.close().catch(() => {})
+    voiceAudioCtx = undefined
   }
+  voiceStream?.getTracks().forEach((t) => t.stop())
+  voiceStream = undefined
+}
+
+function cancelVoiceNote() {
+  if (!recordingVoice.value && !voiceRecorder && !voiceStream) return
+  voiceCancelled = true
+  recordingVoice.value = false
+  voiceSeconds.value = 0
+  const rec = voiceRecorder
+  voiceRecorder = undefined
+  if (rec) {
+    rec.ondataavailable = null
+    rec.onstop = null
+    if (rec.state !== 'inactive') {
+      try {
+        rec.stop()
+      } catch {
+        /* ignore recorder already stopped */
+      }
+    }
+  }
+  voiceChunks = []
+  cleanupVoiceCapture()
+  void nextTick(() => inputEl.value?.focus())
+}
+
+function sendVoiceNote() {
+  if (!recordingVoice.value || !voiceRecorder) return
+  voiceCancelled = false
+  recordingVoice.value = false
+  if (voiceRecorder.state !== 'inactive') {
+    voiceRecorder.stop()
+  }
+}
+
+async function startVoiceNote() {
+  if (recordingVoice.value) return
   if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     error.value = 'Voice notes are not supported on this browser.'
     return
   }
   try {
+    voiceCancelled = false
     voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (voiceCancelled) {
+      cleanupVoiceCapture()
+      return
+    }
     voiceChunks = []
+    voiceSeconds.value = 0
+    voiceStartAt = Date.now()
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
       ? 'audio/webm;codecs=opus'
       : MediaRecorder.isTypeSupported('audio/mp4')
         ? 'audio/mp4'
         : ''
-    voiceRecorder = mime
+    const rec = mime
       ? new MediaRecorder(voiceStream, { mimeType: mime })
       : new MediaRecorder(voiceStream)
-    voiceRecorder.ondataavailable = (ev) => {
-      if (ev.data.size > 0) voiceChunks.push(ev.data)
+    voiceRecorder = rec
+    rec.ondataavailable = (ev) => {
+      if (!voiceCancelled && ev.data.size > 0) voiceChunks.push(ev.data)
     }
-    voiceRecorder.onstop = () => {
-      voiceStream?.getTracks().forEach((t) => t.stop())
-      voiceStream = undefined
-      const type = voiceRecorder?.mimeType || 'audio/webm'
-      const blob = new Blob(voiceChunks, { type })
+    rec.onstop = () => {
+      const wasCancelled = voiceCancelled
+      const durationSec = Math.max(1, Math.round((Date.now() - voiceStartAt) / 1000))
+      const chunks = voiceChunks
       voiceChunks = []
+      if (voiceRecorder === rec) voiceRecorder = undefined
+      cleanupVoiceCapture()
+      if (wasCancelled) return
+      const type = rec.mimeType || 'audio/webm'
+      const blob = new Blob(chunks, { type })
       if (blob.size > 128) {
         const ext = type.includes('mp4') ? 'm4a' : 'webm'
         const fileObj = new File([blob], `voice-note.${ext}`, { type })
-        void props.messages.send({}, fileObj, dmTargetId.value || undefined)
+        void props.messages.send({ duration: durationSec }, fileObj, dmTargetId.value || undefined)
       }
     }
-    voiceRecorder.start()
+    rec.start()
     recordingVoice.value = true
+    voiceTimer = window.setInterval(() => {
+      voiceSeconds.value = Math.floor((Date.now() - voiceStartAt) / 1000)
+    }, 250)
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (Ctx && voiceStream) {
+        voiceAudioCtx = new Ctx()
+        const src = voiceAudioCtx.createMediaStreamSource(voiceStream)
+        const analyser = voiceAudioCtx.createAnalyser()
+        analyser.fftSize = 64
+        src.connect(analyser)
+        const bins = new Uint8Array(analyser.frequencyBinCount)
+        let lastFrame = 0
+        const sample = (ts: number) => {
+          if (!recordingVoice.value) return
+          if (ts - lastFrame > 85) {
+            lastFrame = ts
+            analyser.getByteFrequencyData(bins)
+            let energy = 0
+            for (let i = 0; i < bins.length; i++) energy += bins[i]
+            const norm = Math.min(1, Math.max(0.16, (energy / (bins.length * 160)) * 1.4))
+            voiceBars.value = [...voiceBars.value.slice(1), norm]
+          }
+          voiceMeterRaf = requestAnimationFrame(sample)
+        }
+        voiceMeterRaf = requestAnimationFrame(sample)
+      }
+    } catch {
+      /* AudioContext visualization is optional */
+    }
   } catch {
     error.value = 'Microphone access is required to record a voice note.'
     recordingVoice.value = false
+    cleanupVoiceCapture()
   }
 }
 
@@ -485,11 +671,19 @@ function onDocumentPointerDown(e: PointerEvent) {
     const insideSlash = el?.closest('.chat-float-tray, .compose-pill')
     if (!insideSlash) slashDismissed.value = true
   }
+  if (mentionMatch.value) {
+    const insideMention = el?.closest('.mention-menu, .compose-pill')
+    if (!insideMention) mentionDismissed.value = true
+  }
 }
 
 function onDocumentKeyDown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
-  if (tray.value) {
+  if (recordingVoice.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelVoiceNote()
+  } else if (tray.value) {
     e.preventDefault()
     e.stopPropagation()
     tray.value = false
@@ -497,6 +691,10 @@ function onDocumentKeyDown(e: KeyboardEvent) {
     e.preventDefault()
     e.stopPropagation()
     pollOpen.value = false
+  } else if (mentionMatch.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    mentionDismissed.value = true
   } else if (slash.value) {
     e.preventDefault()
     e.stopPropagation()
@@ -515,6 +713,7 @@ onMounted(() => {
   bottom(true)
 })
 onUnmounted(() => {
+  cancelVoiceNote()
   open.value = false
   clearTimeout(gifTimer)
   gifAbort?.abort()
@@ -534,6 +733,8 @@ watch(log, () => {
 watch(draft, () => {
   slashDismissed.value = false
   slashIndex.value = 0
+  mentionDismissed.value = false
+  mentionIndex.value = 0
   void nextTick(resizeInput)
 })
 
@@ -772,6 +973,31 @@ function onDrop(e: DragEvent) {
 }
 
 function onInputKeydown(e: KeyboardEvent) {
+  const mention = mentionMatch.value
+  if (mention && mention.peers.length) {
+    const n = mention.peers.length
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
+      e.preventDefault()
+      const chosen = mention.peers[mentionIndex.value] ?? mention.peers[0]
+      if (chosen) insertMention(chosen.name)
+      return
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      mentionIndex.value = (mentionIndex.value + 1) % n
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      mentionIndex.value = (mentionIndex.value - 1 + n) % n
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      mentionDismissed.value = true
+      return
+    }
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     void submit()
@@ -980,13 +1206,16 @@ function face(index: number) {
   >
     <div v-if="props.messages.connectedPeers().length || log.length" class="chat-top-bar">
       <label class="chat-dm-select">
-        <span>To:</span>
-        <select v-model="dmTargetId" aria-label="Message recipient">
-          <option value="">Everyone</option>
-          <option v-for="p in props.messages.connectedPeers()" :key="p.id" :value="p.id">
-            {{ p.name }} (Direct)
-          </option>
-        </select>
+        <span class="chat-dm-label">To:</span>
+        <span class="chat-dm-select-wrap">
+          <select v-model="dmTargetId" aria-label="Message recipient">
+            <option value="">Everyone</option>
+            <option v-for="p in props.messages.connectedPeers()" :key="p.id" :value="p.id">
+              {{ p.name }} (Direct)
+            </option>
+          </select>
+          <Icon :icon="ChevronDown" class="chat-dm-chevron" aria-hidden="true" />
+        </span>
       </label>
       <button
         v-if="log.length"
@@ -1356,8 +1585,55 @@ function face(index: number) {
               </div>
             </div>
 
-            <div v-else-if="m.url && m.kind === 'audio'" class="chat-voice-card">
-              <audio :src="m.url" controls preload="metadata"></audio>
+            <div
+              v-else-if="m.url && m.kind === 'audio'"
+              class="chat-voice-card"
+              :class="{ sending: m.delivery === 'sending', failed: m.delivery === 'failed' }"
+            >
+              <audio
+                :ref="(el) => bindVoiceAudio(m.id, el)"
+                :src="m.url"
+                preload="metadata"
+                class="sr"
+                @loadedmetadata="onVoiceMeta(m, $event)"
+                @timeupdate="onVoiceTime(m, $event)"
+                @ended="onVoiceEnded(m)"
+              ></audio>
+              <div class="chat-voice-bubble">
+                <button
+                  type="button"
+                  class="chat-voice-play"
+                  :aria-label="playingVoiceId === m.id ? 'Pause voice note' : 'Play voice note'"
+                  @click.stop="toggleVoicePlay(m)"
+                >
+                  <Icon :icon="playingVoiceId === m.id ? Pause : Play" />
+                </button>
+                <div
+                  class="chat-voice-wave"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Voice note progress"
+                  :aria-valuemin="0"
+                  :aria-valuemax="100"
+                  :aria-valuenow="Math.round((voiceProgress[m.id] || 0) * 100)"
+                  @click.stop="seekVoice(m, $event)"
+                >
+                  <span
+                    v-for="(bar, bi) in voiceWavePattern"
+                    :key="bi"
+                    class="chat-voice-bar"
+                    :class="{ played: bi / voiceWavePattern.length < (voiceProgress[m.id] || 0) }"
+                    :style="{ height: Math.round(bar * 22) + 'px' }"
+                  />
+                </div>
+                <span class="chat-voice-time">{{ voiceDisplayTime(m) }}</span>
+              </div>
+              <div v-if="m.delivery === 'sending'" class="chat-voice-progress-track" aria-hidden="true">
+                <span
+                  class="chat-voice-progress-fill"
+                  :style="{ transform: `scaleX(${m.progress ?? 0.25})` }"
+                />
+              </div>
             </div>
 
             <div v-else-if="m.url && m.kind === 'video'" class="chat-video-card">
@@ -1425,7 +1701,11 @@ function face(index: number) {
                 !m.deleted &&
                 ((m.reactions && Object.keys(m.reactions).length) ||
                   m.edited ||
-                  (m.mine && m.readBy?.length))
+                  (m.mine &&
+                    (m.readBy?.length ||
+                      m.kind === 'audio' ||
+                      m.delivery === 'sending' ||
+                      m.delivery === 'failed')))
               "
               class="chat-msg-meta"
             >
@@ -1456,11 +1736,38 @@ function face(index: number) {
                   <span class="chat-react-count">{{ voters.length }}</span>
                 </button>
               </TransitionGroup>
-              <small v-if="m.edited || (m.mine && m.readBy?.length)" class="chat-msg-status">
+              <small
+                v-if="
+                  m.edited ||
+                  (m.mine &&
+                    (m.readBy?.length ||
+                      m.kind === 'audio' ||
+                      m.delivery === 'sending' ||
+                      m.delivery === 'failed'))
+                "
+                class="chat-msg-status"
+                :class="{
+                  'is-sending': m.delivery === 'sending',
+                  'is-failed': m.delivery === 'failed',
+                }"
+              >
                 <span v-if="m.edited">Edited</span>
-                <span v-if="m.mine && m.readBy?.length">
-                  {{ m.edited ? ' · ' : '' }}Seen{{ m.readBy.length > 1 ? ` (${m.readBy.length})` : '' }}
-                </span>
+                <template v-if="m.mine">
+                  <span v-if="m.delivery === 'sending'" class="chat-delivery-pill">
+                    <span class="chat-sending-spinner" aria-hidden="true" />Sending…
+                  </span>
+                  <span v-else-if="m.delivery === 'failed'" class="chat-delivery-pill failed">
+                    Not delivered
+                  </span>
+                  <span v-else-if="m.readBy?.length">
+                    {{ m.edited ? ' · ' : '' }}Seen{{
+                      m.readBy.length > 1 ? ` (${m.readBy.length})` : ''
+                    }}
+                  </span>
+                  <span v-else-if="m.kind === 'audio'" class="chat-delivery-pill sent">
+                    <Icon :icon="Check" />Sent
+                  </span>
+                </template>
               </small>
             </div>
           </div>
@@ -1755,13 +2062,19 @@ function face(index: number) {
           aria-label="Mention participant"
         >
           <button
-            v-for="p in mentionMatch.peers"
+            v-for="(p, idx) in mentionMatch.peers"
             :key="p.id"
             type="button"
+            role="option"
             class="slash-item"
+            :class="{ active: idx === mentionIndex }"
+            :aria-selected="idx === mentionIndex"
+            @mouseenter="mentionIndex = idx"
+            @mousedown.prevent="insertMention(p.name)"
             @click="insertMention(p.name)"
           >
             <strong>@{{ p.name }}</strong>
+            <span>Tab to select</span>
           </button>
         </div>
       </Transition>
@@ -1802,134 +2115,167 @@ function face(index: number) {
           aria-label="Choose GIF"
           @change="choose"
         />
-        <div class="compose-pill">
-          <Transition
-            name="pending-collapse"
-            @before-enter="onPendingBeforeEnter"
-            @enter="onPendingEnter"
-            @after-enter="onPendingAfterEnter"
-            @enter-cancelled="onPendingAfterEnter"
-            @before-leave="onPendingBeforeLeave"
-            @leave="onPendingLeave"
-            @after-leave="onPendingAfterLeave"
-            @leave-cancelled="onPendingAfterLeave"
-          >
-            <div v-if="pending" class="chat-pending-collapse">
-              <div class="chat-pending" :class="{ 'chat-pending-media': !!pending.previewUrl }">
-                <template v-if="pending.previewUrl">
-                  <img :src="pending.previewUrl" :alt="pending.label" @load="onPendingImageLoad" />
-                  <button
-                    type="button"
-                    class="round chat-pending-remove"
-                    aria-label="Remove attachment"
-                    @mousedown.prevent
-                    @click="clearPending(true)"
-                  >
-                    <Icon :icon="X" />
-                  </button>
-                </template>
-                <template v-else>
+        <div class="compose-pill" :class="{ 'is-recording': recordingVoice }">
+          <template v-if="recordingVoice">
+            <div class="voice-record-bar" role="status" aria-live="polite">
+              <button
+                type="button"
+                class="round voice-record-cancel"
+                aria-label="Cancel voice recording"
+                title="Cancel recording"
+                @click="cancelVoiceNote"
+              >
+                <Icon :icon="Trash2" />
+              </button>
+              <div class="voice-record-live">
+                <span class="voice-record-dot" aria-hidden="true" />
+                <span class="voice-record-timer">{{ formatDuration(voiceSeconds) }}</span>
+                <div class="voice-record-bars" aria-hidden="true">
                   <span
-                    class="chat-pending-icon"
-                    :style="{ '--badge-tone': fileBadge(pending.file.name, pending.file.type).tone }"
-                  >
-                    <Icon :icon="pending.kind === 'video' ? Film : FileText" />
-                  </span>
-                  <div class="chat-pending-copy">
-                    <strong>{{ pending.label }}</strong>
-                    <small>{{ pending.meta }}</small>
-                  </div>
-                  <button
-                    type="button"
-                    class="round chat-pending-remove"
-                    aria-label="Remove attachment"
-                    @mousedown.prevent
-                    @click="clearPending(true)"
-                  >
-                    <Icon :icon="X" />
-                  </button>
-                </template>
+                    v-for="(lvl, bi) in voiceBars"
+                    :key="bi"
+                    :style="{ height: Math.round(6 + lvl * 18) + 'px' }"
+                  />
+                </div>
               </div>
-            </div>
-          </Transition>
-          <textarea
-            ref="inputEl"
-            class="compose-input"
-            rows="2"
-            maxlength="2000"
-            aria-label="Message"
-            enterkeyhint="send"
-            autocomplete="off"
-            :placeholder="
-              disabled
-                ? 'Chat disabled by host'
-                : dmTargetId
-                  ? 'Private message...'
-                  : 'Message, @mention, or /'
-            "
-            v-model="draft"
-            :disabled="sending || disabled"
-            @input="onDraftInput"
-            @keydown="onInputKeydown"
-            @paste="onPaste"
-          />
-          <div class="compose-bar">
-            <div class="compose-actions">
-              <button
-                ref="stickerBtnEl"
-                type="button"
-                class="round compose-action"
-                :aria-pressed="tray"
-                aria-label="Stickers"
-                title="Animated stickers"
-                @click="toggleTray"
-              >
-                <Icon :icon="Smile" />
-              </button>
               <button
                 type="button"
-                class="round compose-action"
-                aria-label="Attach file, image, or video"
-                title="Attach image, video, or document"
-                :disabled="sending"
-                @click="file?.click()"
+                class="compose-send voice-record-send"
+                aria-label="Send voice note"
+                title="Send voice note"
+                @click="sendVoiceNote"
               >
-                <Icon :icon="Paperclip" />
-              </button>
-              <button
-                ref="pollBtnEl"
-                type="button"
-                class="round compose-action"
-                :aria-pressed="pollOpen"
-                aria-label="Create poll"
-                title="Create poll (/poll)"
-                :disabled="sending"
-                @click="togglePoll"
-              >
-                <Icon :icon="BarChart3" />
-              </button>
-              <button
-                type="button"
-                class="round compose-action"
-                :class="{ recording: recordingVoice }"
-                :aria-pressed="recordingVoice"
-                :aria-label="recordingVoice ? 'Stop & send voice note' : 'Record voice note'"
-                :title="recordingVoice ? 'Stop & send voice note' : 'Voice note'"
-                :disabled="sending || disabled"
-                @click="toggleVoiceNote"
-              >
-                <Icon :icon="recordingVoice ? Square : Mic" />
+                <Icon :icon="ArrowUp" />
               </button>
             </div>
-            <button
-              class="compose-send"
-              type="submit"
-              :disabled="sending || disabled || (!draft.trim() && !pending)"
-              aria-label="Send message"
+          </template>
+          <template v-else>
+            <Transition
+              name="pending-collapse"
+              @before-enter="onPendingBeforeEnter"
+              @enter="onPendingEnter"
+              @after-enter="onPendingAfterEnter"
+              @enter-cancelled="onPendingAfterEnter"
+              @before-leave="onPendingBeforeLeave"
+              @leave="onPendingLeave"
+              @after-leave="onPendingAfterLeave"
+              @leave-cancelled="onPendingAfterLeave"
             >
-              <Icon :icon="ArrowUp" />
-            </button>
-          </div>
+              <div v-if="pending" class="chat-pending-collapse">
+                <div class="chat-pending" :class="{ 'chat-pending-media': !!pending.previewUrl }">
+                  <template v-if="pending.previewUrl">
+                    <img :src="pending.previewUrl" :alt="pending.label" @load="onPendingImageLoad" />
+                    <button
+                      type="button"
+                      class="round chat-pending-remove"
+                      aria-label="Remove attachment"
+                      @mousedown.prevent
+                      @click="clearPending(true)"
+                    >
+                      <Icon :icon="X" />
+                    </button>
+                  </template>
+                  <template v-else>
+                    <span
+                      class="chat-pending-icon"
+                      :style="{ '--badge-tone': fileBadge(pending.file.name, pending.file.type).tone }"
+                    >
+                      <Icon :icon="pending.kind === 'video' ? Film : FileText" />
+                    </span>
+                    <div class="chat-pending-copy">
+                      <strong>{{ pending.label }}</strong>
+                      <small>{{ pending.meta }}</small>
+                    </div>
+                    <button
+                      type="button"
+                      class="round chat-pending-remove"
+                      aria-label="Remove attachment"
+                      @mousedown.prevent
+                      @click="clearPending(true)"
+                    >
+                      <Icon :icon="X" />
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </Transition>
+            <textarea
+              ref="inputEl"
+              class="compose-input"
+              rows="2"
+              maxlength="2000"
+              aria-label="Message"
+              enterkeyhint="send"
+              autocomplete="off"
+              :placeholder="
+                disabled
+                  ? 'Chat disabled by host'
+                  : dmTargetId
+                    ? 'Private message...'
+                    : 'Message, @mention, or /'
+              "
+              v-model="draft"
+              :disabled="sending || disabled"
+              @input="onDraftInput"
+              @keydown="onInputKeydown"
+              @paste="onPaste"
+            />
+            <div class="compose-bar">
+              <div class="compose-actions">
+                <button
+                  ref="stickerBtnEl"
+                  type="button"
+                  class="round compose-action"
+                  :aria-pressed="tray"
+                  aria-label="Stickers"
+                  title="Animated stickers"
+                  @click="toggleTray"
+                >
+                  <Icon :icon="Smile" />
+                </button>
+                <button
+                  type="button"
+                  class="round compose-action"
+                  aria-label="Attach file, image, or video"
+                  title="Attach image, video, or document"
+                  :disabled="sending"
+                  @click="file?.click()"
+                >
+                  <Icon :icon="Paperclip" />
+                </button>
+                <button
+                  ref="pollBtnEl"
+                  type="button"
+                  class="round compose-action"
+                  :aria-pressed="pollOpen"
+                  aria-label="Create poll"
+                  title="Create poll (/poll)"
+                  :disabled="sending"
+                  @click="togglePoll"
+                >
+                  <Icon :icon="BarChart3" />
+                </button>
+                <button
+                  type="button"
+                  class="round compose-action"
+                  aria-label="Record voice note"
+                  title="Record voice note"
+                  :disabled="sending || disabled"
+                  @click="startVoiceNote"
+                >
+                  <Icon :icon="Mic" />
+                </button>
+              </div>
+              <button
+                class="compose-send"
+                type="submit"
+                :disabled="sending || disabled || (!draft.trim() && !pending)"
+                aria-label="Send message"
+              >
+                <Icon :icon="ArrowUp" />
+              </button>
+            </div>
+          </template>
         </div>
       </form>
       <small class="chat-footnote">{{

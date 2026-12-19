@@ -234,7 +234,7 @@ function pressMore() {
                 }}</span>
               </button>
               <button v-if="hasSecondCamera" type="button" @click="run(() => $emit('secondCamera'))">
-                <Icon :icon="Camera" /><span>2nd camera</span>
+                <Icon :icon="Camera" /><span>Extra camera</span>
               </button>
               <button
                 v-if="anyScreenActive"
@@ -307,8 +307,12 @@ function pressMore() {
               <button v-if="pipSupported" type="button" @click="run(() => $emit('popOut'))">
                 <Icon :icon="PictureInPicture2" /><span>Pop out call</span>
               </button>
-              <button type="button" @click="run(() => $emit('dualMonitor'))">
-                <Icon :icon="Monitor" /><span>2nd monitor</span>
+              <button
+                type="button"
+                title="Open call feeds on an extra display"
+                @click="run(() => $emit('dualMonitor'))"
+              >
+                <Icon :icon="Monitor" /><span>Extra display</span>
               </button>
               <button
                 type="button"

@@ -29,7 +29,22 @@ export function normalizeNumber(input: string) {
   const digits = cleanNumber(input)
   return numberPattern.test(digits) ? digits : ''
 }
-export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+const hostedPagesOrigins: Record<string, string> = {
+  'oushima.github.io': 'https://ripple-webrtc.fly.dev',
+  'ripple-unconfigured-signal-origin': '',
+}
+
+function resolveSignalOrigin(): string {
+  if (import.meta.env.RIPPLE_SIGNAL_ORIGIN) {
+    return import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+  }
+  if (typeof location !== 'undefined' && location.protocol === 'https:') {
+    return hostedPagesOrigins[location.hostname.toLowerCase()] ?? ''
+  }
+  return ''
+}
+
+export const service = resolveSignalOrigin()
 
 export type InviteState = 'idle' | 'calling' | 'ringing' | 'connecting'
 

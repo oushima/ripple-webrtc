@@ -62,7 +62,7 @@
   width: auto;
   max-width: none;
   min-height: 0;
-  margin: 0 16px 88px;
+  margin: 0 16px calc(max(16px, env(safe-area-inset-bottom)) + 84px);
   padding: 0;
   flex: 1;
   /* KEEP: the stage resizes with the side sheet instead of snapping when it closes. */
@@ -231,13 +231,11 @@
   color: var(--ink);
   box-shadow: none;
 }
-.room-actions button:first-child {
+.room-actions .people-button {
   width: auto;
   padding: 0 14px;
 }
-.shell.conference .tools .layout-button {
-  top: 12px;
-  right: 144px;
+.room-actions .layout-button {
   width: 56px;
   font-size: 0;
   gap: 0;
@@ -462,24 +460,27 @@
 }
 .call-dock .dock-more-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
   width: 100%;
+}
+.call-dock .dock-more-grid > button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 .call-dock .dock-more-grid > button {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  height: 38px;
-  min-height: 38px;
-  padding: 0 11px;
-  border-radius: 11px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
   background: rgb(255 255 255 / 0.07);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.09);
   color: #f5f5f7;
-  font: 500 13px/18px var(--ui);
+  font: 500 13.5px/18px var(--ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -489,10 +490,18 @@
   text-overflow: ellipsis;
 }
 .call-dock .dock-more-grid > button .icon {
-  width: 15px;
-  height: 15px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgb(52 211 153 / 0.14);
   color: var(--brand-light);
   flex: none;
+}
+.call-dock .dock-more-grid > button .icon svg {
+  width: 15px;
+  height: 15px;
 }
 .call-dock .dock-more-people {
   display: flex;
@@ -667,9 +676,25 @@
   }
 }
 .reaction-all {
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 100%;
+  margin-top: 0;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reaction-all.open {
+  grid-template-rows: 1fr;
+  margin-top: 6px;
+}
+.reaction-all-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.call-dock .reaction-all {
   display: flex;
   flex-direction: column;
-  width: 100%;
   margin-top: 6px;
   opacity: 1;
   animation: reaction-grid-in 180ms ease;
@@ -682,9 +707,6 @@
   to {
     opacity: 1;
   }
-}
-.reaction-picker.collapsing .reaction-all {
-  display: none;
 }
 .call-dock .reaction-picker.collapsing .reaction-all {
   display: flex;
@@ -745,7 +767,7 @@
 }
 .shell .meeting-panel {
   margin: 0;
-  inset: 64px 16px 88px auto;
+  inset: 64px 16px calc(max(16px, env(safe-area-inset-bottom)) + 84px) auto;
   /* KEEP: stays above the stage while the stage resizes under it. */
   position: fixed;
   z-index: 9;
@@ -762,7 +784,7 @@
   overflow: hidden;
 }
 .shell .meeting-panel.rail-left {
-  inset: 64px auto 88px 16px;
+  inset: 64px auto calc(max(16px, env(safe-area-inset-bottom)) + 84px) 16px;
 }
 .shell dialog.meeting-panel:not([open]) {
   display: none;
@@ -819,7 +841,7 @@
   gap: 10px;
   flex: 1;
   min-height: 0;
-  padding: 0 16px 20px;
+  padding: 12px 16px 20px;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -1236,6 +1258,15 @@
   font-size: 13px;
   color: var(--muted);
 }
+.timer-form input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.timer-form input[type='number']::-webkit-inner-spin-button,
+.timer-form input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
 .timer-form button {
   grid-column: 1 / -1;
 }
@@ -1276,7 +1307,7 @@
   min-height: 0;
 }
 .shell .chat-rail .sheet {
-  padding: 0 6px;
+  padding: 0 2px 12px;
 }
 .shell .chat-rail .conversation-wrap,
 .shell .chat-rail .conversation,
@@ -2053,12 +2084,6 @@ button.tile-hand {
   }
   .shell.conference:not(:has(.chat-open)) .room-actions {
     right: 124px;
-  }
-  .shell.conference .tools .layout-button {
-    right: 304px;
-  }
-  .shell.conference:not(:has(.chat-open)) .tools .layout-button {
-    right: 256px;
   }
   .shell.conference:after {
     bottom: auto;

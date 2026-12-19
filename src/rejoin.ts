@@ -1,8 +1,9 @@
 import { validId } from './invites'
 import { appRoot } from './route'
+import { service as signalService } from './dial'
 
 const key = 'ripple:reload:' + appRoot
-const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN || location.origin
+const service = signalService || location.origin
 export type ReturnCall = { room: string; phone: boolean; ice: boolean; anonymous?: boolean }
 
 // Only a reload of this tab can redeem the hint. Never persist SDP, identity,

@@ -485,7 +485,8 @@ test('dialed video fills the phone background and leaves controls clear at every
     await expect(button(b, 'Answer')).toBeVisible()
     await button(b, 'Camera').click()
     await expect(b.locator('.telephone .local.live')).toBeVisible()
-    await expect(button(b, 'Switch camera to Back')).toBeVisible()
+    await expect(button(b, 'Camera options')).toBeVisible()
+    await expect(b.locator('.phone-lens-switch')).toHaveCount(0)
     for (const [width, height] of [
       [402, 714],
       [1366, 680],
@@ -528,7 +529,7 @@ test('dialed video fills the phone background and leaves controls clear at every
             ),
         )
         return {
-          bounds: [x, y, width, height].map(Math.round),
+          bounds: [x, y, width, height].map((n) => Math.round(n) || 0),
           fit: getComputedStyle(video).objectFit,
           blocked: blocked.map((e) => e.className),
           overlap,
@@ -542,8 +543,10 @@ test('dialed video fills the phone background and leaves controls clear at every
       })
       expect(await b.evaluate(() => [window.sources.length, window.pcs.length])).toEqual([1, 0])
     }
-    await button(b, 'Switch camera to Back').click()
+    await button(b, 'Camera options').click()
+    await button(b, 'Back camera').click()
     await expect(b.locator('.phone-camera')).toHaveText('Back camera')
+    await b.keyboard.press('Escape')
     await button(b, 'Camera').click()
     await expect(b.getByText('Your camera won’t be visible to others when you connect')).toBeVisible()
     await expect(b.locator('.phone-wash')).toHaveCSS('opacity', '1')

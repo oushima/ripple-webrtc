@@ -4,6 +4,7 @@ import { stickers, useMessages } from './messages'
 import { frameRates, monitor, defaultQuality, resolutions } from './quality'
 import { token, encode, validId, type Invitation } from './invites'
 import { appRoot } from './route'
+import { service as signalService } from './dial'
 
 export type MediaKind = 'audio' | 'video'
 export type AuxSlot = 'screen' | 'screen-audio'
@@ -1533,7 +1534,7 @@ export function useCall(
     }
     return link
   }
-  const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
+  const service = signalService
   function retrySignal() {
     clearTimeout(joinTimeout)
     clearTimeout(reconnect)
