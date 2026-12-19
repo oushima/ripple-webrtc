@@ -2086,12 +2086,18 @@ watch(ringing, (value) => {
   }
 })
 watch(
-  [() => people.value.length, () => people.value.some((p) => p.video === 'on'), () => state.video],
+  [
+    () => people.value.length,
+    () => people.value.some((p) => p.video === 'on' || p.video === 'starting'),
+    () => state.video,
+  ],
   () => {
     if (
       active.value &&
       phoneName.value &&
-      (people.value.length > 1 || people.value.some((p) => p.video === 'on') || state.video === 'on')
+      (people.value.length > 1 ||
+        people.value.some((p) => p.video === 'on' || p.video === 'starting') ||
+        state.video === 'on')
     )
       phoneName.value = ''
   },
@@ -2468,6 +2474,7 @@ function mobileRaise() {
               :reactions="tileReactions(person.id)"
               :reaction-motion="prefs.motion"
               :auto-pip="person.id === pip.targetId.value"
+              @need-video="call.requestVideo(person.id)"
               @remove="call.drop(person.id)"
             />
           </TransitionGroup>

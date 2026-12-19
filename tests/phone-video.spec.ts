@@ -324,3 +324,66 @@ test('remote video renders onto ios-preview on iPhone and restores camera and pl
     await other.close()
   }
 })
+test('turning on camera mid-call immediately shows a loading indicator on the remote tile and latches late frames', async ({
+  browser,
+  page: p,
+}) => {
+  await portrait(p)
+  const guestBrowser = await guests(browser)
+  const other = await guestBrowser.newPage(
+    guestBrowser !== browser
+      ? { baseURL: 'http://127.0.0.1:4297', permissions: ['camera', 'microphone'] }
+      : undefined,
+  )
+  await other.addInitScript(() => localStorage.setItem('ripple-name', 'Moon'))
+  await portrait(other)
+  try {
+    for (const tab of [p, other]) {
+      await button(tab, 'Settings').click()
+      await tab.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+      await button(tab, 'Close').click()
+      await expect(tab.locator('dialog')).not.toBeVisible()
+      await expect(tab.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
+    }
+    // Prime media permissions once before dialing so WebKit exposes local host candidates in sandbox, then turn cameras off.
+    for (const tab of [p, other]) {
+      await button(tab, 'Camera').click()
+      await expect(tab.locator('.local.live')).toBeVisible()
+      await button(tab, 'Camera').click()
+      await expect(tab.locator('.local.live')).toHaveCount(0)
+    }
+    await other
+      .getByLabel('Their six-digit code')
+      .fill((await p.locator('.your-number span:not(.icon)').textContent())!)
+    await button(other, 'Dial').click()
+    await button(p, 'Answer').click()
+    await connected(p, 1)
+    await connected(other, 1)
+    await expect(other.locator('.phone-state')).toHaveText(/^\d+:\d\d$/)
+
+    // Gate p's camera grant so we can assert other immediately sees Starting camera + spinner while p's camera opens.
+    await p.evaluate(() => {
+      const base = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = (c) =>
+        new Promise((resolve) => {
+          window.addEventListener('release-camera', () => resolve(base(c)), { once: true })
+        })
+    })
+    await button(p, 'Camera').click()
+    await expect(other.locator('.tile:not(.local).loading-video .status')).toHaveText('Starting camera')
+    await expect(other.locator('.tile:not(.local) .status-spinner')).toBeVisible()
+
+    // Release p's camera and verify other smoothly transitions from Starting camera spinner to live moving video.
+    await p.evaluate(() => window.dispatchEvent(new Event('release-camera')))
+    await expect(other.locator('.tile:not(.local)')).toHaveClass(/live/)
+    await expect(other.locator('.tile:not(.local) .ios-preview')).toHaveClass(/ready/)
+    await expect(other.locator('.tile:not(.local) .status')).toHaveCount(0)
+    await expect
+      .poll(() => pixels(other, '.tile:not(.local) .ios-preview'))
+      .toEqual(['portrait', true, true])
+  } finally {
+    await p.evaluate(() => dispatchEvent(new Event('stop-sensor'))).catch(() => {})
+    await other.evaluate(() => dispatchEvent(new Event('stop-sensor'))).catch(() => {})
+    await other.close()
+  }
+})

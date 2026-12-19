@@ -71,6 +71,7 @@ interface Link {
   queuedCandidates: RTCIceCandidateInit[]
   pendingCandidates: Map<string, RTCIceCandidateInit[]>
   candidateTimer?: number
+  lastKeyframeNudge?: number
   abort: AbortController
 }
 interface Description {
@@ -477,16 +478,36 @@ export function useCall(
     update()
   }
   function replace(kind: MediaKind, only?: Link) {
-    for (const link of only ? [only] : links.values())
+    const targets = only ? [only] : Array.from(links.values())
+    for (const link of targets) if (current(link)) send(link, { kind: 'state', ...stateFor(link) })
+    for (const link of targets)
       serial(link, async () => {
         const trans = link.pc.getTransceivers().find((t) => t.receiver.track.kind === kind)
         if (trans) {
           try {
-            if (trans.sender.track !== source(link, kind))
-              await trans.sender.replaceTrack(source(link, kind))
+            const next = source(link, kind)
+            if (trans.direction !== 'sendrecv') trans.direction = 'sendrecv'
+            if (trans.sender.track !== next) await trans.sender.replaceTrack(next)
+            if (next && trans.sender.getParameters && trans.sender.setParameters) {
+              const params = trans.sender.getParameters()
+              if (params.encodings?.length && params.encodings[0].active === false) {
+                params.encodings[0].active = true
+                await trans.sender.setParameters(params).catch(() => {})
+              }
+            }
             if (!current(link)) return
             link.failed.delete(kind)
             link.quality.refresh(recipients())
+            if (
+              next &&
+              assisted.value &&
+              link.pc.signalingState === 'stable' &&
+              trans.currentDirection &&
+              trans.currentDirection !== 'sendrecv'
+            ) {
+              if (self < link.person.id) startOffer(link)
+              else transmit(link.person.id, { type: 'restart' })
+            }
           } catch {
             if (!current(link)) return
             link.failed.add(kind)
@@ -500,6 +521,10 @@ export function useCall(
         )
           notice.value = ''
       })
+  }
+  function requestVideo(id: string) {
+    const link = links.get(id)
+    if (link && healthy(link)) send(link, { kind: 'keyframe' })
   }
   function transmit(to: string, signal: Signal, via?: string) {
     const forward = (through?: Link) =>
@@ -567,6 +592,13 @@ export function useCall(
       }
       bindChannel(link, pc.createDataChannel('ripple'))
       messages.attach(link.person, pc.createDataChannel('ripple-chat'), link.abort.signal)
+    } else {
+      for (const t of pc.getTransceivers()) {
+        t.direction = 'sendrecv'
+        const kind = t.receiver.track.kind as MediaKind
+        if (t.sender.track !== source(link, kind))
+          await t.sender.replaceTrack(source(link, kind)).catch(() => {})
+      }
     }
     const desc = await pc.createOffer({ iceRestart: restart })
     return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
@@ -966,6 +998,26 @@ export function useCall(
         }
         if (msg?.kind === 'photo') {
           if (validPhoto(msg.photo)) link.person.photo = msg.photo
+          return
+        }
+        if (msg?.kind === 'keyframe') {
+          const now = performance.now()
+          if (now - (link.lastKeyframeNudge ?? -Infinity) < 2500) return
+          link.lastKeyframeNudge = now
+          serial(link, async () => {
+            const activeTrack = source(link, 'video')
+            if (!activeTrack || activeTrack.readyState !== 'live') return
+            const trans = link.pc.getTransceivers().find((t) => t.receiver.track.kind === 'video')
+            if (!trans) return
+            if (trans.direction !== 'sendrecv') trans.direction = 'sendrecv'
+            await trans.sender.replaceTrack(null).catch(() => {})
+            if (!current(link)) return
+            await trans.sender.replaceTrack(source(link, 'video')).catch(() => {})
+            if (current(link)) {
+              link.quality.refresh(recipients())
+              send(link, { kind: 'state', ...stateFor(link) })
+            }
+          })
           return
         }
         if (
@@ -1687,5 +1739,6 @@ export function useCall(
     retune,
     connections: () => Array.from(links.values(), (link) => ({ person: link.person, pc: link.pc })),
     replace,
+    requestVideo,
   }
 }

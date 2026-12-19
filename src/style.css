@@ -848,6 +848,38 @@ video.mirror,
   width: 32px;
   height: 32px;
 }
+.status-spinner {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.28);
+  border-top-color: #fff;
+  animation: status-spin 0.8s linear infinite;
+}
+.tile.loading-video .avatar {
+  animation: video-establish-pulse 1.5s ease-in-out infinite;
+}
+@keyframes status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes video-establish-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(255 255 255 / 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 14px rgb(255 255 255 / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-spinner,
+  .tile.loading-video .avatar {
+    animation: none;
+  }
+}
 .tap {
   position: absolute;
   inset: 0;

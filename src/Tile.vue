@@ -42,6 +42,7 @@ import Popover from './Popover.vue'
 import SelfViewHandle from './SelfView.vue'
 import type { SelfView } from './layout'
 import { appleMobile } from './effects'
+const nativePhotoPicker = appleMobile || /Android/i.test(navigator.userAgent)
 import { usePicture } from './picture'
 import { reducedMotion } from './motion'
 import type { Presence, Reaction } from './call'
@@ -96,6 +97,7 @@ const emit = defineEmits<{
   flip: []
   effects: []
   routeError: []
+  needVideo: []
   playbackBlocked: [blocked: boolean]
   statusChange: [value: { audio: string; video: string; text: string }]
   dock: [right: boolean, bottom: boolean, large: boolean]
@@ -324,6 +326,7 @@ onBeforeUnmount(() => {
   clearTimeout(fadeStill)
 })
 function ready() {
+  if (playing.value && !blockedVideo.value && !props.swapping) return
   const el = player.value
   if (!el?.srcObject || el.paused || !el.videoWidth || el.readyState < 2) return
   if (props.swapping && (el.srcObject === prior || el.srcObject !== props.stream)) return
@@ -340,6 +343,12 @@ const tap = computed(() => blockedVideo.value || (blockedAudio.value && props.us
 const playing = ref(false)
 const videoOn = computed(
   () => held.value || ((props.user.video === 'on' || props.user.video === 'paused') && playing.value),
+)
+const loadingVideo = computed(
+  () =>
+    !videoOn.value &&
+    (props.user.video === 'starting' ||
+      (props.user.video === 'on' && !blockedVideo.value && !props.swapping)),
 )
 const enableAutoPip = computed(() =>
   Boolean(!props.local && !props.testCall && videoOn.value && props.autoPip),
@@ -558,6 +567,8 @@ function bind(kind: 'audio' | 'video') {
     ([el, stream, on], _, cleanup) => {
       if (!el) return
       let timer = 0,
+        nudge1 = 0,
+        nudge2 = 0,
         frame = 0,
         attachedTrack: MediaStreamTrack | undefined
       deferredCheck = false
@@ -610,8 +621,25 @@ function bind(kind: 'audio' | 'video') {
         if (kind === 'video') {
           const video = el as HTMLVideoElement
           if (frame) video.cancelVideoFrameCallback(frame)
-          if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(ready)
-          scheduleCheck(3500)
+          const waitFrame = () => {
+            frame = 0
+            ready()
+            if (!playing.value && video.srcObject && video.requestVideoFrameCallback)
+              frame = video.requestVideoFrameCallback(waitFrame)
+          }
+          if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(waitFrame)
+          clearTimeout(nudge1)
+          clearTimeout(nudge2)
+          if (!props.local && !props.testCall) {
+            const nudge = () => {
+              if (playing.value || document.hidden || props.user.video !== 'on') return
+              ready()
+              if (!playing.value) emit('needVideo')
+            }
+            nudge1 = window.setTimeout(nudge, 2500)
+            nudge2 = window.setTimeout(nudge, 5000)
+          }
+          scheduleCheck(props.local ? 3500 : 7500)
         }
         void play()
       }
@@ -642,7 +670,18 @@ function bind(kind: 'audio' | 'video') {
       const stopWatching = watch(
         () => props.user[kind],
         (state, old) => {
-          if (state === 'on' && old !== 'on') resumeInterrupted()
+          if (state === 'on' && old !== 'on') {
+            resumeInterrupted()
+            if (kind === 'video' && !props.local && !props.testCall && !playing.value) {
+              clearTimeout(nudge1)
+              nudge1 = window.setTimeout(() => {
+                if (!playing.value && !document.hidden && props.user.video === 'on') {
+                  ready()
+                  if (!playing.value) emit('needVideo')
+                }
+              }, 2500)
+            }
+          }
         },
       )
       attach()
@@ -653,6 +692,8 @@ function bind(kind: 'audio' | 'video') {
       stream.addEventListener('addtrack', attach)
       cleanup(() => {
         clearTimeout(timer)
+        clearTimeout(nudge1)
+        clearTimeout(nudge2)
         if (frame) (el as HTMLVideoElement).cancelVideoFrameCallback(frame)
         detachTrack()
         stream.removeEventListener('addtrack', attach)
@@ -688,6 +729,7 @@ function resume() {
     :class="{
       local,
       live: videoOn,
+      'loading-video': loadingVideo,
       featured,
       speaking,
       pinned,
@@ -707,8 +749,11 @@ function resume() {
       :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
       :autopictureinpicture="enableAutoPip || undefined"
       :class="{ mirror, fill }"
+      @loadedmetadata="ready"
       @loadeddata="ready"
       @canplay="ready"
+      @resize="ready"
+      @timeupdate="ready"
       autoplay
       muted
       playsinline
@@ -737,9 +782,9 @@ function resume() {
           class="avatar avatar-editable"
           :class="{ filled: !!photo }"
           aria-label="Profile photo"
-          aria-haspopup="menu"
-          :aria-expanded="expanded"
-          @click="toggle"
+          :aria-haspopup="nativePhotoPicker && !photo ? undefined : 'menu'"
+          :aria-expanded="nativePhotoPicker && !photo ? undefined : expanded"
+          @click="nativePhotoPicker && !photo ? emit('choosePhoto') : toggle()"
         >
           <Transition name="pop" mode="out-in">
             <img v-if="photo" :key="photo" :src="photo" alt="" decoding="async" />
@@ -751,7 +796,7 @@ function resume() {
           </Transition>
           <span class="avatar-overlay" aria-hidden="true"><Icon :icon="Camera" /></span></button
       ></template>
-      <button type="button" role="menuitem" @click="emit('takePhoto')">
+      <button v-if="!nativePhotoPicker" type="button" role="menuitem" @click="emit('takePhoto')">
         <Icon :icon="Camera" />Take photo
       </button>
       <button type="button" role="menuitem" @click="emit('choosePhoto')">
@@ -929,6 +974,11 @@ function resume() {
     </button>
     <Transition name="pop" mode="out-in">
       <div v-if="statusText && !hideStatus" :key="statusText" class="status" role="status">
+        <i
+          v-if="loadingVideo || status === 'Connecting' || status === 'Reconnecting'"
+          class="status-spinner"
+          aria-hidden="true"
+        ></i>
         {{ statusText }}
         <button
           v-if="status === 'Connection lost'"
