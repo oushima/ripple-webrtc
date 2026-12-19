@@ -59,6 +59,36 @@ const dmTargetId = ref('')
 const replyingTo = ref<ReplyRef | null>(null)
 const editingMsg = ref<{ id: string; text: string } | null>(null)
 const quickEmojis = ['👍', '❤️', '😂', '🔥', '👏']
+const activeToolMsgId = ref('')
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+const fullTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+function formatMsgTime(at: number) {
+  return timeFmt.format(at || Date.now())
+}
+function formatMsgFull(at: number) {
+  return fullTimeFmt.format(at || Date.now())
+}
+function onMessageTap(m: Message, e: MouseEvent) {
+  if (m.deleted) return
+  if ((e.target as Element)?.closest('a, button, audio, video, input, textarea, select')) return
+  activeToolMsgId.value = activeToolMsgId.value === m.id ? '' : m.id
+}
+function pickQuickEmoji(msgId: string, emoji: string) {
+  props.messages.reactMessage(msgId, emoji)
+  activeToolMsgId.value = ''
+}
+function triggerReply(m: Message) {
+  activeToolMsgId.value = ''
+  startReply(m)
+}
+function triggerEdit(m: Message) {
+  activeToolMsgId.value = ''
+  startEdit(m)
+}
+function triggerDelete(msgId: string) {
+  activeToolMsgId.value = ''
+  props.messages.deleteMessage(msgId)
+}
 const recordingVoice = ref(false)
 let voiceRecorder: MediaRecorder | undefined
 let voiceStream: MediaStream | undefined
@@ -1072,20 +1102,79 @@ function face(index: number) {
           <p>Only people in this call receive messages. Chat clears when you leave.</p>
         </div>
       </Transition>
-      <div ref="scroll" class="conversation" role="log" aria-label="Call messages" aria-live="polite">
+      <div
+        ref="scroll"
+        class="conversation"
+        role="log"
+        aria-label="Call messages"
+        aria-live="polite"
+        @click.self="activeToolMsgId = ''"
+      >
         <TransitionGroup name="msg">
           <div
             v-for="m in log"
             :key="m.key"
             class="message"
-            :class="{ mine: m.mine, 'has-poll': !!m.poll }"
+            :class="{ mine: m.mine, 'has-poll': !!m.poll, 'tools-open': activeToolMsgId === m.id }"
+            @click="onMessageTap(m, $event)"
           >
-            <small v-if="!m.mine || m.dmTo">
-              {{ m.mine ? 'You' : m.name }}
-              <span v-if="m.dmTo" class="chat-dm-tag">
-                <Icon :icon="Lock" />{{ m.mine ? `Private to ${m.dmToName || 'peer'}` : 'Private' }}
+            <div v-if="!m.deleted" class="chat-msg-tools" role="toolbar" aria-label="Message actions">
+              <button
+                v-for="e in quickEmojis"
+                :key="e"
+                type="button"
+                class="chat-tool-emoji"
+                :aria-label="'React ' + e"
+                @click.stop="pickQuickEmoji(m.id, e)"
+              >
+                {{ e }}
+              </button>
+              <span class="chat-tool-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class="chat-tool-btn"
+                title="Reply"
+                aria-label="Reply"
+                @click.stop="triggerReply(m)"
+              >
+                <Icon :icon="Reply" />
+              </button>
+              <button
+                v-if="m.mine && m.text"
+                type="button"
+                class="chat-tool-btn"
+                title="Edit"
+                aria-label="Edit message"
+                @click.stop="triggerEdit(m)"
+              >
+                <Icon :icon="Pencil" />
+              </button>
+              <button
+                v-if="m.mine"
+                type="button"
+                class="chat-tool-btn danger"
+                title="Delete"
+                aria-label="Delete message"
+                @click.stop="triggerDelete(m.id)"
+              >
+                <Icon :icon="Trash2" />
+              </button>
+            </div>
+
+            <div class="chat-msg-head" :class="{ mine: m.mine }">
+              <span v-if="!m.mine || m.dmTo" class="chat-msg-author">
+                {{ m.mine ? 'You' : m.name }}
+                <span v-if="m.dmTo" class="chat-dm-tag">
+                  <Icon :icon="Lock" />{{ m.mine ? `Private to ${m.dmToName || 'peer'}` : 'Private' }}
+                </span>
               </span>
-            </small>
+              <time
+                class="chat-msg-time"
+                :datetime="new Date(m.at).toISOString()"
+                :title="formatMsgFull(m.at)"
+                >{{ formatMsgTime(m.at) }}</time
+              >
+            </div>
             <div v-if="m.replyTo && !m.deleted" class="chat-reply-quote">
               <strong>{{ m.replyTo.name }}</strong>
               <span>{{ m.replyTo.excerpt }}</span>
@@ -1292,52 +1381,33 @@ function face(index: number) {
               <img :src="m.url" alt="Shared image" @load="imageReady" />
             </button>
 
-            <div v-if="!m.deleted" class="chat-msg-meta">
-              <div v-if="m.reactions && Object.keys(m.reactions).length" class="chat-msg-reactions">
+            <div
+              v-if="
+                !m.deleted &&
+                ((m.reactions && Object.keys(m.reactions).length) ||
+                  m.edited ||
+                  (m.mine && m.readBy?.length))
+              "
+              class="chat-msg-meta"
+            >
+              <TransitionGroup
+                v-if="m.reactions && Object.keys(m.reactions).length"
+                name="react-pill"
+                tag="div"
+                class="chat-msg-reactions"
+              >
                 <button
                   v-for="(voters, emoji) in m.reactions"
                   :key="emoji"
                   type="button"
                   class="chat-react-pill"
                   :class="{ active: voters.includes('me') }"
-                  @click="props.messages.reactMessage(m.id, String(emoji))"
+                  @click.stop="props.messages.reactMessage(m.id, String(emoji))"
                 >
-                  {{ emoji }} <span>{{ voters.length }}</span>
+                  <span class="chat-react-emoji">{{ emoji }}</span>
+                  <span class="chat-react-count">{{ voters.length }}</span>
                 </button>
-              </div>
-              <div class="chat-msg-tools">
-                <button
-                  v-for="e in quickEmojis"
-                  :key="e"
-                  type="button"
-                  class="chat-tool-emoji"
-                  :aria-label="'React ' + e"
-                  @click="props.messages.reactMessage(m.id, e)"
-                >
-                  {{ e }}
-                </button>
-                <button type="button" class="chat-tool-btn" title="Reply" @click="startReply(m)">
-                  <Icon :icon="Reply" />
-                </button>
-                <button
-                  v-if="m.mine && m.text"
-                  type="button"
-                  class="chat-tool-btn"
-                  title="Edit"
-                  @click="startEdit(m)"
-                >
-                  <Icon :icon="Pencil" />
-                </button>
-                <button
-                  v-if="m.mine"
-                  type="button"
-                  class="chat-tool-btn"
-                  title="Delete"
-                  @click="props.messages.deleteMessage(m.id)"
-                >
-                  <Icon :icon="Trash2" />
-                </button>
-              </div>
+              </TransitionGroup>
               <small v-if="m.edited || (m.mine && m.readBy?.length)" class="chat-msg-status">
                 <span v-if="m.edited">Edited</span>
                 <span v-if="m.mine && m.readBy?.length">
