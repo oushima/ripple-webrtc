@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Ripple Quick Meet",
+  "version": "1.0.0",
+  "description": "Start instant peer-to-peer Ripple video calls and add Ripple links to Google Calendar.",
+  "permissions": ["clipboardWrite", "tabs"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Start a Ripple call"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://calendar.google.com/*"],
+      "js": ["calendar.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{6c82f1b0-7b6d-4e52-9d61-2f8a3c4e9a11}",
+      "strict_min_version": "115.0"
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { Moon, Sun, Monitor } from 'lucide'
 import { settingsTabs as tabs } from './settingsTabs'
 import { themeMode, setTheme, type ThemeMode } from './theme'
+import { LOCALES, locale, applyLocale, t } from './i18n'
 import Icon from './Icon.vue'
 import SwitchRow from './SwitchRow.vue'
 import DeviceBar from './DeviceBar.vue'
@@ -62,15 +63,19 @@ function lang(target = false) {
   return list
 }
 function limits(key: 'send' | 'receive') {
-  // Same four choices as Call quality; Audio only lives in Call layout.
-  return [0, 360, 720, 1080].map((n) => ({
+  // Auto, 360p, 720p, 1080p, and 4K (2160p).
+  return [0, 360, 720, 1080, 2160].map((n) => ({
     id: String(n),
-    label: n ? n + 'p' : 'Auto',
+    label: n === 2160 ? '4K' : n ? n + 'p' : 'Auto',
     selected: props.quality[key] === n,
   }))
 }
 function update(fields: Partial<Options>) {
   emit('change', fields)
+}
+function chooseLocale(id: string) {
+  applyLocale(id)
+  update({ locale: id })
 }
 const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
   { id: 'dark', label: 'Dark', icon: Moon },
@@ -149,6 +154,26 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
               <button type="button" class="pill secondary" @click="emit('install')">Install</button>
             </div>
           </div>
+          <div class="setting-row">
+            <div class="setting-row-copy">
+              <span>{{ t.language }}</span>
+              <small>{{ t.languageDesc }}</small>
+            </div>
+            <div class="setting-row-control">
+              <Choice
+                compact
+                label="Interface language"
+                :items="LOCALES.map((l) => ({ id: l.id, label: l.label, selected: locale === l.id }))"
+                @choose="chooseLocale($event)"
+              />
+            </div>
+          </div>
+          <SwitchRow
+            label="Call waiting"
+            description="Notify you of a second incoming call so you can merge or put your current call on hold."
+            :checked="options.callWaiting"
+            @change="update({ callWaiting: $event })"
+          />
           <SwitchRow
             label="Leave empty meetings"
             description="Leave after five minutes alone in a shared meeting."
@@ -178,6 +203,25 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
               @change="emit('quality', { noiseSuppression: $event })"
             />
             <SwitchRow
+              label="Studio noise suppression (Local)"
+              description="On-device AudioWorklet spectral noise gate for fans, typing, and room hum."
+              :checked="quality.studioNoise"
+              :disabled="quality.musicMode"
+              @change="emit('quality', { studioNoise: $event })"
+            />
+            <SwitchRow
+              label="Music mode (Stereo 128 kbps)"
+              description="High-fidelity stereo Opus audio. Disables voice processing for instruments and vocals."
+              :checked="quality.musicMode"
+              @change="emit('quality', { musicMode: $event })"
+            />
+            <SwitchRow
+              label="Spatial audio (HRTF)"
+              description="Place each participant's voice across a 3D soundstage matching their position."
+              :checked="quality.spatialAudio"
+              @change="emit('quality', { spatialAudio: $event })"
+            />
+            <SwitchRow
               label="Push to talk"
               description="Hold the spacebar to unmute while the call has focus."
               :checked="options.push"
@@ -188,6 +232,19 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
         <template v-else>
           <h3>Video Quality</h3>
           <div class="rows">
+            <SwitchRow
+              v-if="supported"
+              label="Auto-framing (Center Stage)"
+              description="Gently zooms and frames your camera to keep you centered."
+              :checked="quality.autoFrame"
+              @change="emit('quality', { autoFrame: $event })"
+            />
+            <SwitchRow
+              label="HDR video"
+              description="Prefer high-dynamic-range color capture when supported by your camera."
+              :checked="quality.hdr"
+              @change="emit('quality', { hdr: $event })"
+            />
             <SwitchRow
               v-if="supported"
               label="Adjust video lighting"
@@ -297,6 +354,23 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
           </div>
         </div>
         <p role="status" v-if="captions.status.value">{{ captions.status.value }}</p>
+        <div v-if="captions.transcript.value.length" class="setting-row">
+          <div class="setting-row-copy">
+            <span>Saved transcript ({{ captions.transcript.value.length }} lines)</span>
+            <small>Download captions captured during this call.</small>
+          </div>
+          <div class="setting-row-control attendance-export-btns">
+            <button type="button" class="pill secondary" @click="captions.exportTranscript('txt')">
+              .txt
+            </button>
+            <button type="button" class="pill secondary" @click="captions.exportTranscript('vtt')">
+              .vtt
+            </button>
+            <button type="button" class="pill secondary" @click="captions.exportTranscript('md')">
+              .md
+            </button>
+          </div>
+        </div>
         <h3>Appearance</h3>
         <div class="rows">
           <div v-for="[key, label, desc, list] in styleFields" :key="key" class="setting-row">

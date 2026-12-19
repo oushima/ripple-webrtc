@@ -46,16 +46,86 @@ export const fonts = {
   Cursive: 'cursive',
 }
 export const colors = ['Default', 'White', 'Black', 'Blue', 'Green', 'Red', 'Yellow', 'Cyan', 'Magenta']
+export interface TranscriptLine {
+  id: number
+  at: number
+  speaker: string
+  text: string
+}
+
 export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: Options) {
-  const available =
+  const localSupported =
     !!SpeechAPI && 'processLocally' in SpeechAPI.prototype && typeof SpeechAPI.available === 'function'
+  const available = localSupported || !!SpeechAPI
   const enabled = ref(false),
     text = ref(''),
     status = ref(''),
-    pending = ref(false)
+    pending = ref(false),
+    transcript = ref<TranscriptLine[]>([])
+  let lineSerial = 0
+  let lastSavedLine = ''
   let revision = 0,
     expiry = 0,
     translator: Engine | undefined
+
+  function pushTranscript(speaker: string, line: string) {
+    const clean = line.trim()
+    if (!clean || clean === lastSavedLine) return
+    lastSavedLine = clean
+    transcript.value = [
+      ...transcript.value.slice(-500),
+      { id: ++lineSerial, at: Date.now(), speaker, text: clean },
+    ]
+  }
+
+  function exportTranscript(format: 'txt' | 'vtt' | 'md') {
+    const lines = transcript.value
+    let body: string
+    if (format === 'vtt') {
+      const startAt = lines[0]?.at ?? Date.now()
+      const fmtTs = (ms: number) => {
+        const s = Math.max(0, Math.floor(ms / 1000))
+        const hh = String(Math.floor(s / 3600)).padStart(2, '0')
+        const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+        const ss = String(s % 60).padStart(2, '0')
+        return `${hh}:${mm}:${ss}.000`
+      }
+      body =
+        'WEBVTT\n\n' +
+        lines
+          .map((l, idx) => {
+            const from = fmtTs(l.at - startAt)
+            const to = fmtTs((lines[idx + 1]?.at ?? l.at + 4000) - startAt)
+            return `${from} --> ${to}\n${l.speaker}: ${l.text}\n`
+          })
+          .join('\n')
+    } else if (format === 'md') {
+      body =
+        '# Ripple Call Transcript\n\n' +
+        lines
+          .map((l) => {
+            const t = new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            return `- **${l.speaker}** (${t}): ${l.text}`
+          })
+          .join('\n') +
+        '\n'
+    } else {
+      body =
+        lines
+          .map((l) => {
+            const t = new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            return `[${t}] ${l.speaker}: ${l.text}`
+          })
+          .join('\n') + '\n'
+    }
+    const blob = new Blob([body], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ripple-transcript-${new Date().toISOString().slice(0, 10)}.${format}`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   const style = computed(() => ({
     fontSize: (sizes[prefs.size as keyof typeof sizes] || 20) + 'px',
     fontFamily: fonts[prefs.font as keyof typeof fonts] || fonts.Default,
@@ -80,12 +150,14 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
     pending.value = true
     const config = { langs: [prefs.language], processLocally: true as const }
     try {
-      const support = await SpeechAPI.available(config)
-      if (id !== revision) return
-      if (support !== 'available') {
-        if (support === 'unavailable' || !SpeechAPI.install) throw Error()
-        status.value = 'Installing the on-device language pack'
-        if (!(await SpeechAPI.install(config))) throw Error()
+      if (localSupported) {
+        const support = await SpeechAPI.available(config)
+        if (id !== revision) return
+        if (support !== 'available') {
+          if (support === 'unavailable' || !SpeechAPI.install) throw Error()
+          status.value = 'Installing the on-device language pack'
+          if (!(await SpeechAPI.install(config))) throw Error()
+        }
       }
       if (id !== revision) return
       if (prefs.target !== 'Off' && prefs.target !== prefs.language) {
@@ -163,15 +235,17 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
         clearTimeout(retry)
         recognition.abort()
       })
-      // Never fall back to the microphone or a hosted recognition service.
-      recognition.processLocally = true
+      if (localSupported) recognition.processLocally = true
       recognition.lang = prefs.language
       recognition.continuous = true
       recognition.interimResults = !translator
 
       function listen() {
         try {
-          if (!disposed) recognition.start(track)
+          if (!disposed) {
+            if (localSupported) recognition.start(track)
+            else (recognition as unknown as { start: () => void }).start()
+          }
         } catch {
           fail()
         }
@@ -185,10 +259,16 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
       recognition.onresult = async (event) => {
         const id = ++request
         try {
-          const last = event.results[event.results.length - 1][0].transcript.slice(-360)
+          const item = event.results[event.results.length - 1]
+          const last = item[0].transcript.slice(-360)
+          const isFinal = Boolean((item as unknown as { isFinal?: boolean }).isFinal)
           const output = translator ? await translator.translate(last) : last
           if (disposed || id !== request) return
           text.value = output
+          if (isFinal || output.length > 48) {
+            const speaker = people.value.find((p) => p.audio === 'on')?.name || 'Speaker'
+            pushTranscript(speaker, output)
+          }
           clearTimeout(expiry)
           expiry = window.setTimeout(() => (text.value = ''), 5500)
         } catch {
@@ -201,7 +281,25 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
       for (const release of resources.splice(0).reverse()) release()
     }
   })
-  watch([active, () => prefs.language, () => prefs.target], stop)
+  watch(active, (live) => {
+    if (!live) {
+      stop()
+      transcript.value = []
+      lastSavedLine = ''
+    }
+  })
+  watch([() => prefs.language, () => prefs.target], stop)
   onBeforeUnmount(stop)
-  return { available, enabled, text, style, status, toggle, pending }
+  return {
+    available,
+    localSupported,
+    enabled,
+    text,
+    style,
+    status,
+    toggle,
+    pending,
+    transcript,
+    exportTranscript,
+  }
 }

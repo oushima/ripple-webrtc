@@ -79,6 +79,7 @@ export function useDial(
   feedback: (event: 'unavailable' | 'noAnswer') => void,
   inviteAnswered?: (room: string, peer: string) => void,
   onAutoAnswer?: () => void,
+  onWaitingSwitch?: (room: string, peer: string, label: string) => void,
 ) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
     'offline',
@@ -91,10 +92,14 @@ export function useDial(
     inviteState = ref<InviteState>('idle'),
     invitePeer = ref(''),
     inviteMessage = ref(''),
-    inviteStartedAt = ref(0)
+    inviteStartedAt = ref(0),
+    waitingCall = ref<{ id: string; number: string; name: string } | null>(null)
   let socket: WebSocket | undefined,
     wanted = false,
     occupied = false,
+    callWaitingEnabled = true,
+    waitingMergeRoom = '',
+    waitingTimer = 0,
     key = '',
     previous = '',
     busyId = '',
@@ -163,6 +168,12 @@ export function useDial(
   }
   const nearby = useNearby(transmit)
   let selectedNearby = false
+  function clearWaiting() {
+    clearTimeout(waitingTimer)
+    waitingTimer = 0
+    waitingMergeRoom = ''
+    waitingCall.value = null
+  }
   function clearInvite(reason = '') {
     clearTimeout(inviteTimer)
     clearTimeout(inviteAckTimer)
@@ -186,6 +197,7 @@ export function useDial(
     clearTimeout(ackTimer)
     ackTimer = 0
     clearInvite()
+    clearWaiting()
     nearby.stop('', false)
     const prev = socket
     socket = undefined
@@ -231,14 +243,33 @@ export function useDial(
     if (!number.value) return
     if (occupied && !busyId) {
       busyId = token()
-      if (send('busy', undefined, undefined, busyId)) clear('busy')
+      if (transmit({ type: 'busy', id: busyId, waiting: callWaitingEnabled })) clear('busy')
     } else if (!occupied && busyId) {
       clearInvite()
+      clearWaiting()
       if (send('available', undefined, undefined, busyId)) {
         busyId = ''
         clear('ready')
       }
     }
+  }
+  function setCallWaiting(enabled: boolean) {
+    callWaitingEnabled = enabled
+    if (occupied && busyId && socket?.readyState === WebSocket.OPEN) {
+      transmit({ type: 'busy', id: busyId, waiting: callWaitingEnabled })
+    }
+  }
+  function answerWaiting(mergeRoom = '') {
+    const w = waitingCall.value
+    if (!w) return
+    waitingMergeRoom = mergeRoom
+    transmit({ type: 'accept', id: w.id, room: mergeRoom || undefined })
+  }
+  function declineWaiting() {
+    const w = waitingCall.value
+    if (!w) return
+    transmit({ type: 'decline', id: w.id })
+    clearWaiting()
   }
   function cancel() {
     pendingDial = undefined
@@ -317,6 +348,17 @@ export function useDial(
           return
         }
         if (m.type === 'incoming' && typeof m.number === 'string' && numberPattern.test(m.number)) {
+          if (occupied && m.waiting && callWaitingEnabled && !waitingCall.value) {
+            ws.send(JSON.stringify({ type: 'ring-ack', id: m.id }))
+            waitingCall.value = {
+              id: m.id,
+              number: m.number,
+              name: typeof m.name === 'string' ? m.name.slice(0, 65).trim() : '',
+            }
+            clearTimeout(waitingTimer)
+            waitingTimer = window.setTimeout(clearWaiting, 47000)
+            return
+          }
           if (occupied || state.value !== 'ready') {
             ws.send(JSON.stringify({ type: 'decline', id: m.id }))
             return
@@ -337,6 +379,19 @@ export function useDial(
             }
           }
           return
+        }
+        if (waitingCall.value && m.id === waitingCall.value.id) {
+          const w = waitingCall.value
+          if (m.type === 'answered' && validId(m.room)) {
+            const merged = waitingMergeRoom && waitingMergeRoom === m.room
+            clearWaiting()
+            if (!merged) onWaitingSwitch?.(m.room, w.number, w.name)
+            return
+          }
+          if (['cancelled', 'expired', 'declined', 'unavailable'].includes(m.type)) {
+            clearWaiting()
+            return
+          }
         }
         if (inviteRequest && m.id === inviteRequest) {
           clearTimeout(inviteAckTimer)
@@ -606,6 +661,10 @@ export function useDial(
     invitePeer,
     inviteMessage,
     inviteStartedAt,
+    waitingCall,
+    answerWaiting,
+    declineWaiting,
+    setCallWaiting,
     nearby,
     dialNearby,
     start,

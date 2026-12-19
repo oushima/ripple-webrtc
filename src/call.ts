@@ -6,12 +6,37 @@ import { token, encode, validId, type Invitation } from './invites'
 import { appRoot } from './route'
 
 export type MediaKind = 'audio' | 'video'
+export type AuxSlot = 'screen' | 'screen-audio'
 export type DeviceState = 'on' | 'off' | 'blocked' | 'paused' | 'unavailable' | 'starting'
+export interface BreakoutRoom {
+  id: string
+  name: string
+  room: string
+}
+export interface WaitingGuest {
+  id: string
+  name: string
+}
+export interface RoomPolicy {
+  locked?: boolean
+  lobby?: boolean
+  hasPasscode?: boolean
+  disallowUnmute?: boolean
+  disableChat?: boolean
+  disableVideo?: boolean
+  spotlight?: string
+  host?: string
+  cohosts?: string[]
+  waiting?: WaitingGuest[]
+  breakouts?: BreakoutRoom[]
+}
+export type ModEvent = { action: string; id?: string; reason?: string }
 export interface Presence {
   mirror?: boolean
   callback?: string
   hand?: boolean
   presenting?: boolean
+  screenAudio?: boolean
   role?: string
   name: string
   audio: DeviceState
@@ -33,6 +58,7 @@ export interface Person extends Presence {
   shade: number
   id: string
   stream: MediaStream
+  screenStream: MediaStream
   status: string
   weak: boolean
   connected: boolean
@@ -121,22 +147,34 @@ function isSignal(value: Signal) {
   )
 }
 
-function enhanceAudioResilience(sdp: string) {
+function enhanceAudioResilience(sdp: string, music = false) {
   const map = /^a=rtpmap:(\d+) opus\/48000\/2\b/im.exec(sdp)
   if (!map) return sdp
   const prefix = 'a=fmtp:' + map[1] + ' '
   return sdp
     .split('\r\n')
-    .map((line) =>
-      line.startsWith(prefix) && !/\buseinbandfec=/i.test(line) ? line + ';useinbandfec=1' : line,
-    )
+    .map((line) => {
+      if (!line.startsWith(prefix)) return line
+      let next = line
+      if (!/\buseinbandfec=/i.test(next)) next += ';useinbandfec=1'
+      if (music) {
+        if (!/\bstereo=/i.test(next)) next += ';stereo=1'
+        if (!/\bsprop-stereo=/i.test(next)) next += ';sprop-stereo=1'
+        if (!/\bmaxaveragebitrate=/i.test(next)) next += ';maxaveragebitrate=128000'
+      }
+      return next
+    })
     .join('\r\n')
 }
 
 // Assisted calls trickle late STUN/TURN candidates over signaling. Briefly capture
 // immediately available local or pre-pooled candidates first so loopback and fast paths
 // carry usable candidates inside the initial SDP.
-async function quickDescribe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescriptionInit) {
+async function quickDescribe(
+  link: Pick<Link, 'pc' | 'abort'>,
+  desc: RTCSessionDescriptionInit,
+  music = false,
+) {
   const {
     pc,
     abort: { signal },
@@ -168,13 +206,17 @@ async function quickDescribe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionD
     })
   }
   if (!pc.localDescription) throw Error('No local description')
-  return enhanceAudioResilience(pc.localDescription.sdp)
+  return enhanceAudioResilience(pc.localDescription.sdp, music)
 }
 
 // KEEP: collect the final local description. The direct invitation is a single
 // message, so a snapshot taken before ICE completes drops late candidates.
 // Covered by the cross-context call without signaling in calls.spec.ts.
-async function describe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescriptionInit) {
+async function describe(
+  link: Pick<Link, 'pc' | 'abort'>,
+  desc: RTCSessionDescriptionInit,
+  music = false,
+) {
   const {
     pc,
     abort: { signal },
@@ -229,7 +271,7 @@ async function describe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescri
     (desc.type === 'offer' && !pc.localDescription.sdp.includes('a=candidate:'))
   )
     throw Error('No network candidates')
-  return enhanceAudioResilience(pc.localDescription.sdp)
+  return enhanceAudioResilience(pc.localDescription.sdp, music)
 }
 
 // Only a small, inline JPEG is a profile image. Never resolve a peer-supplied URL.
@@ -261,7 +303,19 @@ export function useCall(
   track: (kind: MediaKind) => MediaStreamTrack | null,
   settings = defaultQuality(),
   showPhoto = () => true,
+  auxTrack: (slot: AuxSlot) => MediaStreamTrack | null = () => null,
 ) {
+  const musicMode = ref(false)
+  const roomPolicy = ref<RoomPolicy>({})
+  const waitingInLobby = ref(false)
+  const roomDenied = ref('')
+  const joinPasscode = ref('')
+  const modHandlers = new Set<(ev: ModEvent) => void>()
+  const channelHandlers = new Map<
+    string,
+    (person: Person, channel: RTCDataChannel, signal: AbortSignal) => void
+  >()
+  const controlHandlers = new Set<(person: Person, msg: Record<string, unknown>) => void>()
   const people = shallowRef<Person[]>([])
   const messages = useMessages(
     () => people.value,
@@ -522,6 +576,51 @@ export function useCall(
   function source(link: Link, kind: MediaKind) {
     return kind === 'video' && link.requested === -1 ? null : track(kind)
   }
+  function transceiverFor(pc: RTCPeerConnection, kind: MediaKind, index = 0) {
+    let seen = 0
+    for (const t of pc.getTransceivers()) {
+      if (t.receiver.track.kind === kind) {
+        if (seen === index) return t
+        seen++
+      }
+    }
+    return undefined
+  }
+  function replaceAux(slot: AuxSlot, only?: Link) {
+    const kind: MediaKind = slot === 'screen' ? 'video' : 'audio'
+    const targets = only ? [only] : Array.from(links.values())
+    for (const link of targets) if (current(link)) send(link, { kind: 'state', ...stateFor(link) })
+    for (const link of targets)
+      serial(link, async () => {
+        const trans = transceiverFor(link.pc, kind, 1)
+        if (!trans) return
+        try {
+          const next = auxTrack(slot)
+          if (trans.direction !== 'sendrecv') trans.direction = 'sendrecv'
+          if (trans.sender.track !== next) await trans.sender.replaceTrack(next)
+          if (next && trans.sender.getParameters && trans.sender.setParameters) {
+            const params = trans.sender.getParameters()
+            if (params.encodings?.length && params.encodings[0].active === false) {
+              params.encodings[0].active = true
+              await trans.sender.setParameters(params).catch(() => {})
+            }
+          }
+        } catch {
+          // Aux slot unavailable on legacy peer; ignore silently.
+        }
+        if (current(link)) send(link, { kind: 'state', ...stateFor(link) })
+      })
+  }
+  function sendControl(payload: Record<string, unknown>, targetId?: string) {
+    const msg = { kind: 'ctrl', ...payload }
+    if (targetId) {
+      const link = links.get(targetId)
+      return link ? send(link, msg) : false
+    }
+    let any = false
+    for (const link of links.values()) if (send(link, msg)) any = true
+    return any
+  }
   function retune() {
     for (const link of links.values()) link.quality.refresh(recipients(), link.requested)
     update()
@@ -531,7 +630,7 @@ export function useCall(
     for (const link of targets) if (current(link)) send(link, { kind: 'state', ...stateFor(link) })
     for (const link of targets)
       serial(link, async () => {
-        const trans = link.pc.getTransceivers().find((t) => t.receiver.track.kind === kind)
+        const trans = transceiverFor(link.pc, kind, 0)
         if (trans) {
           try {
             const next = source(link, kind)
@@ -639,18 +738,35 @@ export function useCall(
         const t = pc.addTransceiver(kind, { direction: 'sendrecv' })
         await t.sender.replaceTrack(source(link, kind))
       }
+      const screenVideo = pc.addTransceiver('video', { direction: 'sendrecv' })
+      await screenVideo.sender.replaceTrack(auxTrack('screen'))
+      const screenAudio = pc.addTransceiver('audio', { direction: 'sendrecv' })
+      await screenAudio.sender.replaceTrack(auxTrack('screen-audio'))
       bindChannel(link, pc.createDataChannel('ripple'))
       messages.attach(link.person, pc.createDataChannel('ripple-chat'), link.abort.signal)
+      const collabChannel = pc.createDataChannel('ripple-collab')
+      channelHandlers.get('ripple-collab')?.(link.person, collabChannel, link.abort.signal)
     } else {
+      let audioIdx = 0
+      let videoIdx = 0
       for (const t of pc.getTransceivers()) {
         t.direction = 'sendrecv'
         const kind = t.receiver.track.kind as MediaKind
-        if (t.sender.track !== source(link, kind))
-          await t.sender.replaceTrack(source(link, kind)).catch(() => {})
+        const next =
+          kind === 'audio'
+            ? audioIdx++ === 0
+              ? source(link, 'audio')
+              : auxTrack('screen-audio')
+            : videoIdx++ === 0
+              ? source(link, 'video')
+              : auxTrack('screen')
+        if (t.sender.track !== next) await t.sender.replaceTrack(next).catch(() => {})
       }
     }
     const desc = await pc.createOffer({ iceRestart: restart })
-    return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
+    return assisted.value
+      ? quickDescribe(link, desc, musicMode.value)
+      : describe(link, desc, musicMode.value)
   }
   async function answer(link: Link, sdp: string, request?: string) {
     const pc = link.pc
@@ -663,9 +779,20 @@ export function useCall(
     }
     // KEEP: reuse the incoming slots, even for an initially silent participant.
     // Adding new transceivers here breaks turning the camera on after joining.
+    let audioIdx = 0
+    let videoIdx = 0
     for (const t of pc.getTransceivers()) {
       t.direction = 'sendrecv'
-      await t.sender.replaceTrack(source(link, t.receiver.track.kind as MediaKind))
+      const kind = t.receiver.track.kind as MediaKind
+      const next =
+        kind === 'audio'
+          ? audioIdx++ === 0
+            ? source(link, 'audio')
+            : auxTrack('screen-audio')
+          : videoIdx++ === 0
+            ? source(link, 'video')
+            : auxTrack('screen')
+      await t.sender.replaceTrack(next)
     }
     const desc = await pc.createAnswer()
     if (request) {
@@ -675,7 +802,9 @@ export function useCall(
       clearTimeout(link.candidateTimer)
       link.candidateTimer = undefined
     }
-    return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
+    return assisted.value
+      ? quickDescribe(link, desc, musicMode.value)
+      : describe(link, desc, musicMode.value)
   }
   function healthy(link: Link) {
     return (
@@ -1168,6 +1297,10 @@ export function useCall(
           })
           return
         }
+        if (msg?.kind === 'ctrl') {
+          for (const handler of controlHandlers) handler(link.person, msg)
+          return
+        }
         if (
           msg?.kind === 'record' &&
           validId(msg.id) &&
@@ -1217,6 +1350,7 @@ export function useCall(
                 : undefined,
             hand: msg.hand === true,
             presenting: msg.presenting === true,
+            screenAudio: msg.screenAudio === true,
             signalRetry: assisted.value && msg.signalRetry === true,
           })
         } else if (msg?.kind === 'bye') {
@@ -1266,6 +1400,7 @@ export function useCall(
     const person = shallowReactive<Person>({
       id,
       stream: new MediaStream(),
+      screenStream: new MediaStream(),
       name: 'Guest',
       shade: nextShade(),
       audio: 'off',
@@ -1322,7 +1457,7 @@ export function useCall(
       if (candidate?.candidate && / typ (srflx|prflx|relay)\b/.test(candidate.candidate))
         link.sawSrflx = true
       if (pc.localDescription?.sdp) {
-        const updatedSdp = enhanceAudioResilience(pc.localDescription.sdp)
+        const updatedSdp = enhanceAudioResilience(pc.localDescription.sdp, musicMode.value)
         if (link.outgoing && link.outgoing.request === link.localRequest)
           link.outgoing = { ...link.outgoing, sdp: updatedSdp }
         if (link.response && link.response.request === link.localRequest)
@@ -1344,15 +1479,25 @@ export function useCall(
     pc.ondatachannel = ({ channel }) => {
       if (channel.label === 'ripple-chat') messages.attach(person, channel, link.abort.signal)
       else if (channel.label === 'ripple') bindChannel(link, channel)
+      else if (channelHandlers.has(channel.label))
+        channelHandlers.get(channel.label)!(person, channel, link.abort.signal)
       else channel.close()
     }
     pc.ontrack = ({ track, receiver }) => {
       if (testing.value) return // The far end of the local test supplies its decoded track.
-      person.stream.addTrack(track)
+      const existing =
+        track.kind === 'video'
+          ? person.stream.getVideoTracks().length
+          : person.stream.getAudioTracks().length
+      if (existing === 0) {
+        person.stream.addTrack(track)
+        if (track.kind === 'audio') person.receiver = receiver
+      } else {
+        person.screenStream.addTrack(track)
+      }
       track.onunmute = () => {
         if (current(link)) quality.refresh(recipients())
       }
-      if (track.kind === 'audio') person.receiver = receiver
     }
     pc.oniceconnectionstatechange = () => {
       if (!current(link)) return
@@ -1456,7 +1601,11 @@ export function useCall(
     ws.onopen = () => {
       if (socket === ws && generation === epoch) {
         lastSocketActivity = Date.now()
-        ws.send(JSON.stringify({ type: 'join', room, id: self }))
+        const payload: Record<string, string> = { type: 'join', room, id: self }
+        if (joinPasscode.value) payload.passcode = joinPasscode.value
+        const myName = local().name?.trim()
+        if (myName) payload.name = myName.slice(0, 48)
+        ws.send(JSON.stringify(payload))
       }
     }
     ws.onmessage = ({ data }) => {
@@ -1469,6 +1618,33 @@ export function useCall(
         return
       }
       if (!msg || typeof msg !== 'object') return
+      if (msg.type === 'waiting') {
+        clearTimeout(joinTimeout)
+        waitingInLobby.value = true
+        roomDenied.value = ''
+        return
+      }
+      if (msg.type === 'room-denied') {
+        clearTimeout(joinTimeout)
+        waitingInLobby.value = false
+        roomDenied.value = String(msg.reason || 'denied')
+        terminal = true
+        return
+      }
+      if (msg.type === 'room-state') {
+        if (msg.policy && typeof msg.policy === 'object') roomPolicy.value = msg.policy as RoomPolicy
+        return
+      }
+      if (msg.type === 'mod-event') {
+        const ev: ModEvent = {
+          action: String(msg.action || ''),
+          id: typeof msg.id === 'string' ? msg.id : undefined,
+          reason: typeof msg.reason === 'string' ? msg.reason : undefined,
+        }
+        if (ev.action === 'kicked' || ev.action === 'ended-all') terminal = true
+        for (const fn of modHandlers) fn(ev)
+        return
+      }
       if (msg.type !== 'peers' && msg.type !== 'turn' && msg.type !== 'pong' && !validId(msg.id)) return
       if (msg.type === 'pong') {
         clearTimeout(pongTimer)
@@ -1497,10 +1673,13 @@ export function useCall(
       if (msg.type === 'peers') {
         if (msg.ids !== undefined && (!Array.isArray(msg.ids) || !msg.ids.every(validId))) return
         clearTimeout(joinTimeout)
+        waitingInLobby.value = false
+        roomDenied.value = ''
         online.value = true
         attempt = 0
         serverSupportsPong = Boolean(msg.pong)
         if (msg.turn) serverSupportsTurn = true
+        if (msg.policy && typeof msg.policy === 'object') roomPolicy.value = msg.policy as RoomPolicy
         if (reconnecting.value) {
           reconnecting.value = false
           update()
@@ -1675,6 +1854,10 @@ export function useCall(
     problem.value = ''
     busy.value = false
     answering.value = false
+    roomPolicy.value = {}
+    waitingInLobby.value = false
+    roomDenied.value = ''
+    joinPasscode.value = ''
     clearTimeout(reconnect)
     clearTimeout(joinTimeout)
     terminal = false
@@ -1999,6 +2182,42 @@ export function useCall(
     retune,
     connections: () => Array.from(links.values(), (link) => ({ person: link.person, pc: link.pc })),
     replace,
+    replaceAux,
+    sendControl,
+    onControl: (handler: (person: Person, msg: Record<string, unknown>) => void) => {
+      controlHandlers.add(handler)
+      return () => controlHandlers.delete(handler)
+    },
+    onChannel: (
+      label: string,
+      handler: (person: Person, channel: RTCDataChannel, signal: AbortSignal) => void,
+    ) => {
+      channelHandlers.set(label, handler)
+    },
+    musicMode,
+    roomPolicy,
+    waitingInLobby,
+    roomDenied,
+    joinPasscode,
+    sendMod: (mod: Record<string, unknown>) => {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'mod', mod }))
+        return true
+      }
+      return false
+    },
+    onModEvent: (handler: (ev: ModEvent) => void) => {
+      modHandlers.add(handler)
+      return () => modHandlers.delete(handler)
+    },
+    retryWithPasscode: (passcode: string) => {
+      joinPasscode.value = passcode.trim()
+      roomDenied.value = ''
+      waitingInLobby.value = false
+      terminal = false
+      void connect()
+    },
+    selfId: () => self,
     requestVideo,
   }
 }

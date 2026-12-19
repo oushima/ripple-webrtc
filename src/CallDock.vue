@@ -2,15 +2,20 @@
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Bell,
+  Camera,
   Captions,
   ChevronUp,
   CircleDot,
   EllipsisVertical,
+  FileText,
   Hand,
   LayoutGrid,
   Maximize,
+  Monitor,
+  PenTool,
   Phone,
   PictureInPicture2,
+  Play,
   ScreenShare,
   ScreenShareOff,
   Settings,
@@ -23,13 +28,14 @@ import {
 } from 'lucide'
 import type { Person } from './call'
 import type { useDevices } from './devices'
+import type { OverlayMode } from './presenterOverlay'
 import Icon from './Icon.vue'
 import MicIcon from './MicIcon.vue'
 import CamIcon from './CamIcon.vue'
 import ReactionBar from './ReactionBar.vue'
 import DeviceBar from './DeviceBar.vue'
 
-type Tray = 'audio' | 'video' | 'reactions' | 'captions' | 'more' | ''
+type Tray = 'audio' | 'video' | 'share' | 'reactions' | 'captions' | 'more' | ''
 
 const props = defineProps<{
   devices: ReturnType<typeof useDevices>
@@ -38,6 +44,12 @@ const props = defineProps<{
   hand: boolean
   presenting: boolean
   sharing: boolean
+  shareAudio?: boolean
+  overlayMode?: OverlayMode
+  hasSecondCamera?: boolean
+  anyScreenActive?: boolean
+  activeActivity?: '' | 'whiteboard' | 'notes' | 'watch'
+  annotating?: boolean
   manual: boolean
   reply: boolean
   recording: boolean
@@ -58,6 +70,12 @@ const emit = defineEmits<{
   end: []
   raise: []
   share: []
+  toggleShareAudio: []
+  setOverlayMode: [mode: OverlayMode]
+  secondCamera: []
+  dualMonitor: []
+  annotate: []
+  activity: [kind: '' | 'whiteboard' | 'notes' | 'watch']
   react: [face: number]
   background: []
   speaker: [value: string]
@@ -203,6 +221,81 @@ function pressMore() {
               <Icon :icon="Settings" />Caption settings
             </button>
           </div>
+          <div v-else-if="renderedTray === 'share'" key="share" class="dock-more-menu dock-share-menu">
+            <div class="dock-more-grid">
+              <button
+                v-if="sharing"
+                type="button"
+                :aria-pressed="presenting"
+                @click="run(() => $emit('share'))"
+              >
+                <Icon :icon="presenting ? ScreenShareOff : ScreenShare" /><span>{{
+                  presenting ? 'Stop sharing' : 'Share screen'
+                }}</span>
+              </button>
+              <button v-if="hasSecondCamera" type="button" @click="run(() => $emit('secondCamera'))">
+                <Icon :icon="Camera" /><span>2nd camera</span>
+              </button>
+              <button
+                v-if="anyScreenActive"
+                type="button"
+                :aria-pressed="annotating"
+                @click="run(() => $emit('annotate'))"
+              >
+                <Icon :icon="PenTool" /><span>{{ annotating ? 'Stop drawing' : 'Annotate' }}</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="activeActivity === 'whiteboard'"
+                @click="
+                  run(() => $emit('activity', activeActivity === 'whiteboard' ? '' : 'whiteboard'))
+                "
+              >
+                <Icon :icon="PenTool" /><span>Whiteboard</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="activeActivity === 'notes'"
+                @click="run(() => $emit('activity', activeActivity === 'notes' ? '' : 'notes'))"
+              >
+                <Icon :icon="FileText" /><span>Shared notes</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="activeActivity === 'watch'"
+                @click="run(() => $emit('activity', activeActivity === 'watch' ? '' : 'watch'))"
+              >
+                <Icon :icon="Play" /><span>Watch together</span>
+              </button>
+            </div>
+            <div v-if="sharing" class="dock-share-opts">
+              <button
+                type="button"
+                class="share-chip"
+                :aria-pressed="shareAudio"
+                @click="$emit('toggleShareAudio')"
+              >
+                <Icon :icon="shareAudio ? Volume2 : VolumeX" /><span>Tab/system audio</span>
+              </button>
+              <div
+                v-if="presenting"
+                class="share-overlay-seg"
+                role="radiogroup"
+                aria-label="Presenter overlay"
+              >
+                <button
+                  v-for="mode in ['off', 'corner', 'circle'] as const"
+                  :key="mode"
+                  type="button"
+                  role="radio"
+                  :aria-checked="overlayMode === mode"
+                  @click="$emit('setOverlayMode', mode)"
+                >
+                  {{ mode === 'off' ? 'No overlay' : mode === 'corner' ? 'Corner cam' : 'Bubble cam' }}
+                </button>
+              </div>
+            </div>
+          </div>
           <div v-else-if="renderedTray === 'more'" key="more" class="dock-more-menu">
             <div class="dock-more-grid">
               <button type="button" @click="run(() => $emit('layout'))">
@@ -214,8 +307,10 @@ function pressMore() {
               <button v-if="pipSupported" type="button" @click="run(() => $emit('popOut'))">
                 <Icon :icon="PictureInPicture2" /><span>Pop out call</span>
               </button>
+              <button type="button" @click="run(() => $emit('dualMonitor'))">
+                <Icon :icon="Monitor" /><span>2nd monitor</span>
+              </button>
               <button
-                v-if="!presenting"
                 type="button"
                 title="Backgrounds and effects"
                 @click="run(() => $emit('background'))"
@@ -271,21 +366,10 @@ function pressMore() {
         </button>
         <button
           type="button"
-          :disabled="k === 'video' && presenting"
           :aria-label="
             k === 'audio' ? (audio ? 'Mute' : 'Unmute') : video ? 'Stop video' : 'Start video'
           "
-          :title="
-            k === 'audio'
-              ? audio
-                ? 'Mute'
-                : 'Unmute'
-              : presenting
-                ? 'Stop presenting to use your camera'
-                : video
-                  ? 'Stop video'
-                  : 'Start video'
-          "
+          :title="k === 'audio' ? (audio ? 'Mute' : 'Unmute') : video ? 'Stop video' : 'Start video'"
           @click="k === 'audio' ? $emit('audio') : $emit('video')"
         >
           <MicIcon v-if="k === 'audio'" :muted="!audio" /><CamIcon v-else :off="!video" />
@@ -293,22 +377,13 @@ function pressMore() {
       </div>
       <button
         type="button"
-        v-if="sharing"
-        :aria-pressed="presenting"
-        :aria-label="presenting ? 'Stop presenting' : 'Present now'"
-        :title="presenting ? 'Stop presenting' : 'Present now'"
-        @click="$emit('share')"
+        :aria-expanded="tray === 'share'"
+        :aria-pressed="presenting || !!activeActivity"
+        :aria-label="presenting ? 'Sharing & activities' : 'Share & activities'"
+        :title="presenting ? 'Sharing & activities' : 'Share & activities'"
+        @click="toggle('share')"
       >
         <Icon :icon="presenting ? ScreenShareOff : ScreenShare" />
-      </button>
-      <button
-        v-else
-        type="button"
-        title="Background"
-        aria-label="Background"
-        @click="$emit('background')"
-      >
-        <Icon :icon="Sparkles" />
       </button>
       <button
         type="button"

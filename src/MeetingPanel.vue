@@ -17,8 +17,25 @@ import {
   AudioLines,
   ChevronLeft,
   ChevronRight,
+  ShieldCheck,
+  Lock,
+  LockOpen,
+  DoorOpen,
+  LayoutGrid,
+  MessageSquare,
+  ThumbsUp,
+  Download,
+  UserX,
+  Star,
+  MicOff,
+  PhoneOff,
+  Megaphone,
+  Crown,
 } from 'lucide'
-import type { Person } from './call'
+import type { BreakoutRoom, Person, RoomPolicy } from './call'
+import type { QaItem } from './collab'
+import type { SafetyNumber } from './e2ee'
+import { encodedTransformSupported } from './e2ee'
 import type { InviteState } from './dial'
 import type { LayoutMode } from './layout'
 import type { Options } from './library'
@@ -36,7 +53,16 @@ import PanelDial from './PanelDial.vue'
 
 export type Panel = 'People' | 'Meeting tools' | 'Timer' | 'Meeting details' | 'Keyboard shortcuts' | ''
 type SubPage =
-  '' | 'Live captions' | 'Timer' | 'Adjust view' | 'Quality' | 'Keyboard shortcuts' | 'Call settings'
+  | ''
+  | 'Live captions'
+  | 'Timer'
+  | 'Adjust view'
+  | 'Quality'
+  | 'Keyboard shortcuts'
+  | 'Call settings'
+  | 'Q&A'
+  | 'Breakout rooms'
+  | 'Security'
 
 const props = defineProps<{
   panel: Panel
@@ -69,8 +95,15 @@ const props = defineProps<{
   dialMessage?: string
   ownCode?: string
   currentRoom?: string
+  selfId?: string
+  policy?: RoomPolicy
+  qaItems?: QaItem[]
+  safetyNumber?: SafetyNumber | null
+  e2eeActive?: boolean
+  inBreakout?: string
+  togetherMode?: boolean
 }>()
-defineEmits<{
+const emit = defineEmits<{
   close: []
   pin: [id: string]
   invite: []
@@ -82,6 +115,8 @@ defineEmits<{
   lower: []
   chooseLayout: [view: LayoutMode]
   'update:fill': [value: boolean]
+  'update:togetherMode': [value: boolean]
+  handoff: []
   quality: [value: Partial<Quality>]
   toggleCaptions: []
   speaker: [value: string]
@@ -90,7 +125,58 @@ defineEmits<{
   notify: []
   install: []
   changeOptions: [fields: Partial<Options>]
+  mod: [cmd: Record<string, unknown>]
+  joinBreakout: [room: BreakoutRoom]
+  leaveBreakout: []
+  qaAdd: [text: string]
+  qaVote: [id: string]
+  qaAnswer: [id: string, answered: boolean]
+  qaRemove: [id: string]
+  exportAttendance: [format: 'csv' | 'json']
+  refreshSafety: []
+  applyE2ee: [passphrase: string]
 }>()
+
+const isHost = computed(
+  () => !!props.selfId && (!props.policy?.host || props.policy.host === props.selfId),
+)
+const isMod = computed(
+  () => isHost.value || (!!props.selfId && !!props.policy?.cohosts?.includes(props.selfId)),
+)
+const passcodeDraft = ref('')
+const qaDraft = ref('')
+const breakoutCount = ref(2)
+const broadcastDraft = ref('')
+const e2eePassphrase = ref('')
+const sortedQa = computed(() =>
+  [...(props.qaItems ?? [])].sort((a, b) => {
+    if (a.answered !== b.answered) return a.answered ? 1 : -1
+    return b.votes.length - a.votes.length || a.at - b.at
+  }),
+)
+function submitQa() {
+  const clean = qaDraft.value.trim()
+  if (!clean) return
+  emit('qaAdd', clean)
+  qaDraft.value = ''
+}
+function submitBroadcast() {
+  const clean = broadcastDraft.value.trim()
+  if (!clean) return
+  emit('mod', { action: 'breakout-broadcast', text: clean })
+  broadcastDraft.value = ''
+}
+function savePasscode() {
+  emit('mod', { action: 'passcode', passcode: passcodeDraft.value.trim() })
+}
+function submitE2ee() {
+  if (!e2eePassphrase.value.trim()) return
+  emit('applyE2ee', e2eePassphrase.value.trim())
+}
+function openSecurity() {
+  push('Security')
+  emit('refreshSafety')
+}
 
 const filter = ref('')
 const matches = computed(() =>
@@ -244,20 +330,181 @@ function onTouchStart(e: TouchEvent) {
                 v-model="filter"
               />
             </label>
+            <div v-if="isMod && policy?.waiting?.length" class="mod-card waiting-card">
+              <h3>Waiting room ({{ policy.waiting.length }})</h3>
+              <div v-for="guest in policy.waiting" :key="guest.id" class="waiting-guest-row">
+                <span>{{ guest.name || 'Guest' }}</span>
+                <div class="waiting-guest-btns">
+                  <button
+                    type="button"
+                    class="pill primary"
+                    @click="$emit('mod', { action: 'admit', target: guest.id })"
+                  >
+                    Admit
+                  </button>
+                  <button
+                    type="button"
+                    class="pill secondary"
+                    @click="$emit('mod', { action: 'deny', target: guest.id })"
+                  >
+                    Deny
+                  </button>
+                </div>
+              </div>
+            </div>
             <h3>Contributors ({{ people.length + 1 }})</h3>
-            <button
-              v-for="p in matches"
-              :key="p.id"
-              type="button"
-              :disabled="!people.length"
-              :aria-pressed="pins.includes(p.id)"
-              @click="$emit('pin', p.id)"
-            >
-              <b>{{ p.name.slice(0, 1).toUpperCase() }}</b><span
-                >{{ p.name }}{{ p.id === 'self' && name ? ' (You)' : '' }}</span
-              ><Icon v-if="p.hand" :icon="Hand" /><Icon :icon="pins.includes(p.id) ? PinOff : Pin" />
-            </button>
+            <div v-for="p in matches" :key="p.id" class="person-entry">
+              <button
+                type="button"
+                class="person-main-btn"
+                :disabled="!people.length"
+                :aria-pressed="pins.includes(p.id)"
+                @click="$emit('pin', p.id)"
+              >
+                <b>{{ p.name.slice(0, 1).toUpperCase() }}</b><span
+                  >{{ p.name }}{{ p.id === 'self' && name ? ' (You)' : '' }}
+                  <em v-if="policy?.host === (p.id === 'self' ? selfId : p.id)" class="role-badge"
+                    >Host</em
+                  >
+                  <em
+                    v-else-if="policy?.cohosts?.includes(p.id === 'self' ? selfId || '' : p.id)"
+                    class="role-badge"
+                    >Co-host</em
+                  >
+                  <em
+                    v-if="policy?.spotlight === (p.id === 'self' ? selfId : p.id)"
+                    class="role-badge spotlight"
+                    >Spotlight</em
+                  ></span
+                ><Icon v-if="p.hand" :icon="Hand" /><Icon :icon="pins.includes(p.id) ? PinOff : Pin" />
+              </button>
+              <div v-if="isMod && p.id !== 'self' && !testCall" class="person-mod-actions">
+                <button
+                  type="button"
+                  class="icon-ghost"
+                  :title="policy?.spotlight === p.id ? 'Clear spotlight' : 'Spotlight for everyone'"
+                  @click="
+                    $emit('mod', {
+                      action: 'spotlight',
+                      target: policy?.spotlight === p.id ? '' : p.id,
+                    })
+                  "
+                >
+                  <Icon :icon="Star" />
+                </button>
+                <button
+                  v-if="isHost"
+                  type="button"
+                  class="icon-ghost"
+                  :title="policy?.cohosts?.includes(p.id) ? 'Remove co-host' : 'Make co-host'"
+                  @click="
+                    $emit('mod', {
+                      action: policy?.cohosts?.includes(p.id) ? 'demote' : 'promote',
+                      target: p.id,
+                    })
+                  "
+                >
+                  <Icon :icon="Crown" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-ghost danger"
+                  title="Remove from meeting"
+                  @click="$emit('mod', { action: 'kick', target: p.id })"
+                >
+                  <Icon :icon="UserX" />
+                </button>
+              </div>
+            </div>
             <button v-if="hand" type="button" @click="$emit('lower')">Lower my hand</button>
+            <div v-if="isMod && !testCall" class="mod-card">
+              <h3>Host controls</h3>
+              <div class="mod-grid">
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.locked"
+                  @click="$emit('mod', { action: 'lock', enabled: !policy?.locked })"
+                >
+                  <Icon :icon="policy?.locked ? Lock : LockOpen" />{{
+                    policy?.locked ? 'Locked' : 'Lock room'
+                  }}
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.lobby"
+                  @click="$emit('mod', { action: 'lobby', enabled: !policy?.lobby })"
+                >
+                  <Icon :icon="DoorOpen" />Waiting room
+                </button>
+                <button type="button" class="stage-chip" @click="$emit('mod', { action: 'mute-all' })">
+                  <Icon :icon="MicOff" />Mute all
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  @click="$emit('mod', { action: 'lower-all-hands' })"
+                >
+                  <Icon :icon="Hand" />Lower hands
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.disallowUnmute"
+                  @click="$emit('mod', { action: 'policy', disallowUnmute: !policy?.disallowUnmute })"
+                >
+                  Lock mics
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.disableChat"
+                  @click="$emit('mod', { action: 'policy', disableChat: !policy?.disableChat })"
+                >
+                  Disable chat
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.disableVideo"
+                  @click="$emit('mod', { action: 'policy', disableVideo: !policy?.disableVideo })"
+                >
+                  Disable video
+                </button>
+                <button
+                  v-if="isHost"
+                  type="button"
+                  class="stage-chip danger"
+                  @click="$emit('mod', { action: 'end-all' })"
+                >
+                  <Icon :icon="PhoneOff" />End for all
+                </button>
+              </div>
+              <form class="mod-passcode-form" @submit.prevent="savePasscode">
+                <input
+                  v-model="passcodeDraft"
+                  type="text"
+                  maxlength="32"
+                  :placeholder="
+                    policy?.hasPasscode ? 'Passcode set (clear to remove)' : 'Set room passcode'
+                  "
+                  aria-label="Room passcode"
+                />
+                <button type="submit" class="pill secondary">Set</button>
+              </form>
+            </div>
+            <div class="attendance-export-row">
+              <span>Attendance log</span>
+              <div class="attendance-export-btns">
+                <button type="button" class="stage-chip" @click="$emit('exportAttendance', 'csv')">
+                  <Icon :icon="Download" />CSV
+                </button>
+                <button type="button" class="stage-chip" @click="$emit('exportAttendance', 'json')">
+                  <Icon :icon="Download" />JSON
+                </button>
+              </div>
+            </div>
             <h3>Call or join</h3>
             <PanelDial
               :state="dialState"
@@ -286,6 +533,16 @@ function onTouchStart(e: TouchEvent) {
               <button v-if="recordable" type="button" class="rail-row" @click="$emit('record')">
                 <Icon :icon="CircleDot" /><span>Record call</span><Icon :icon="ChevronRight" />
               </button>
+              <button type="button" class="rail-row" @click="push('Q&A')">
+                <Icon :icon="MessageSquare" /><span>Q&amp;A ({{ qaItems?.length || 0 }})</span
+                ><Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="rail-row" @click="push('Breakout rooms')">
+                <Icon :icon="LayoutGrid" /><span>Breakout rooms</span><Icon :icon="ChevronRight" />
+              </button>
+              <button type="button" class="rail-row" @click="openSecurity">
+                <Icon :icon="ShieldCheck" /><span>Security &amp; E2EE</span><Icon :icon="ChevronRight" />
+              </button>
               <button type="button" class="rail-row" @click="push('Live captions')">
                 <Icon :icon="FileText" /><span>Live captions</span><Icon :icon="ChevronRight" />
               </button>
@@ -305,6 +562,155 @@ function onTouchStart(e: TouchEvent) {
               <button type="button" class="rail-row" @click="push('Call settings')">
                 <Icon :icon="Settings" /><span>Call settings</span><Icon :icon="ChevronRight" />
               </button>
+            </div>
+          </template>
+
+          <template v-else-if="activeView === 'Q&A'">
+            <form class="qa-form" @submit.prevent="submitQa">
+              <input
+                v-model="qaDraft"
+                type="text"
+                maxlength="400"
+                placeholder="Ask a question..."
+                aria-label="Ask a question"
+              />
+              <button type="submit" class="pill primary" :disabled="!qaDraft.trim()">Ask</button>
+            </form>
+            <p v-if="!sortedQa.length" class="rail-note">
+              Questions are synced peer-to-peer and sorted by upvotes.
+            </p>
+            <div v-for="q in sortedQa" :key="q.id" class="qa-card" :class="{ answered: q.answered }">
+              <div class="qa-body">
+                <strong>{{ q.author }}</strong>
+                <p>{{ q.text }}</p>
+              </div>
+              <div class="qa-actions">
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="q.votes.includes(selfId || 'self')"
+                  @click="$emit('qaVote', q.id)"
+                >
+                  <Icon :icon="ThumbsUp" />{{ q.votes.length }}
+                </button>
+                <button
+                  v-if="isMod"
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="q.answered"
+                  @click="$emit('qaAnswer', q.id, !q.answered)"
+                >
+                  <Icon :icon="Check" />{{ q.answered ? 'Answered' : 'Mark' }}
+                </button>
+                <button
+                  v-if="isMod"
+                  type="button"
+                  class="icon-ghost"
+                  aria-label="Remove question"
+                  @click="$emit('qaRemove', q.id)"
+                >
+                  <Icon :icon="X" />
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="activeView === 'Breakout rooms'">
+            <p class="rail-note">
+              Split into smaller peer-to-peer rooms and return to the main call anytime.
+            </p>
+            <div v-if="inBreakout" class="mod-card">
+              <p>
+                You are currently in breakout room <strong>{{ inBreakout }}</strong>.
+              </p>
+              <button type="button" class="pill primary" @click="$emit('leaveBreakout')">
+                Return to main room
+              </button>
+            </div>
+            <template v-if="policy?.breakouts?.length">
+              <div v-for="br in policy.breakouts" :key="br.id" class="breakout-row">
+                <span>{{ br.name }}</span>
+                <button type="button" class="pill secondary" @click="$emit('joinBreakout', br)">
+                  Join
+                </button>
+              </div>
+              <form v-if="isMod" class="mod-passcode-form" @submit.prevent="submitBroadcast">
+                <input
+                  v-model="broadcastDraft"
+                  type="text"
+                  maxlength="280"
+                  placeholder="Broadcast message to all rooms..."
+                  aria-label="Broadcast to breakouts"
+                />
+                <button type="submit" class="pill secondary" :disabled="!broadcastDraft.trim()">
+                  <Icon :icon="Megaphone" />
+                </button>
+              </form>
+              <button
+                v-if="isMod"
+                type="button"
+                class="pill danger"
+                @click="$emit('mod', { action: 'breakouts-close' })"
+              >
+                Close all breakouts
+              </button>
+            </template>
+            <div v-else-if="isMod" class="mod-card">
+              <label class="breakout-count-row">
+                <span>Number of rooms</span>
+                <input v-model.number="breakoutCount" type="number" min="2" max="6" />
+              </label>
+              <button
+                type="button"
+                class="pill primary"
+                @click="$emit('mod', { action: 'breakouts-open', count: breakoutCount })"
+              >
+                Open {{ breakoutCount }} breakout rooms
+              </button>
+            </div>
+            <p v-else class="rail-note">No breakout rooms are open yet.</p>
+          </template>
+
+          <template v-else-if="activeView === 'Security'">
+            <div class="mod-card">
+              <h3>Safety number (SAS)</h3>
+              <p class="rail-note">
+                Compare these 6 emojis aloud with other participants to verify end-to-end DTLS
+                certificates with zero interception.
+              </p>
+              <div v-if="safetyNumber" class="safety-box">
+                <div class="safety-emojis">{{ safetyNumber.emojis.join(' ') }}</div>
+                <code class="safety-hex">{{ safetyNumber.hex }}</code>
+              </div>
+              <p v-else class="rail-note">Connect with a participant to generate a safety number.</p>
+              <button type="button" class="pill secondary" @click="$emit('refreshSafety')">
+                Refresh fingerprint
+              </button>
+            </div>
+            <div class="mod-card">
+              <h3>Encoded Transform E2EE</h3>
+              <p class="rail-note">
+                {{
+                  encodedTransformSupported
+                    ? 'Add an extra AES-256-GCM media-frame encryption layer using a shared room passphrase.'
+                    : 'WebRTC Encoded Transform is not supported by this browser. Standard DTLS-SRTP encryption remains active.'
+                }}
+              </p>
+              <form
+                v-if="encodedTransformSupported"
+                class="mod-passcode-form"
+                @submit.prevent="submitE2ee"
+              >
+                <input
+                  v-model="e2eePassphrase"
+                  type="password"
+                  placeholder="Shared room passphrase"
+                  aria-label="E2EE passphrase"
+                />
+                <button type="submit" class="pill primary" :disabled="!e2eePassphrase.trim()">
+                  {{ e2eeActive ? 'Active' : 'Enable' }}
+                </button>
+              </form>
             </div>
           </template>
 
@@ -356,10 +762,12 @@ function onTouchStart(e: TouchEvent) {
               :mode="layoutMode"
               :pins="pins"
               :fill="fill"
+              :together-mode="togetherMode"
               :audio-only="preferences.receive === -1"
               :count="count"
               @choose="$emit('chooseLayout', $event)"
               @update:fill="$emit('update:fill', $event)"
+              @update:together-mode="$emit('update:togetherMode', $event)"
               @update:audio-only="$emit('quality', { receive: $event ? -1 : 0 })"
             />
           </template>
@@ -439,6 +847,9 @@ function onTouchStart(e: TouchEvent) {
               />
               <button type="button" @click="copy">
                 <Icon :icon="copied ? Check : FileText" />{{ copied ? 'Copied' : 'Copy joining info' }}
+              </button>
+              <button type="button" @click="$emit('handoff')">
+                <Icon :icon="Monitor" />Move call to another device
               </button>
             </template>
             <p v-else>

@@ -25,8 +25,14 @@ import {
   Check,
   PanelLeft,
   Settings,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  Trash2,
+  Clock,
 } from 'lucide'
 import { themeMode, setTheme, sidebarCollapsed, toggleSidebar, type ThemeMode } from './theme'
+import { t } from './i18n'
 import type { Nearby, Neighbour } from './nearby'
 import NearbyPanel from './NearbyPanel.vue'
 import CalendarBar from './CalendarBar.vue'
@@ -41,7 +47,7 @@ import DateTimeField from './DateTimeField.vue'
 import { token, compact } from './invites'
 import { clampCode, normalizeNumber } from './dial'
 import { appRoot } from './route'
-import type { Entry, useLibrary } from './library'
+import type { CallRecord, Entry, useLibrary } from './library'
 export type Page = 'meetings' | 'calls' | 'contacts'
 const props = defineProps<{
   library: ReturnType<typeof useLibrary>
@@ -60,7 +66,37 @@ const props = defineProps<{
   initialPage: Page
   expanded: boolean
 }>()
-const { entries, ready, temporary, options } = props.library
+const { entries, history, ready, temporary, options } = props.library
+const peopleSub = ref<'contacts' | 'recents'>('contacts')
+const missedCount = computed(() => history.value.filter((item) => item.status === 'missed').length)
+function formatDuration(sec: number) {
+  if (!sec || sec < 1) return ''
+  const m = Math.floor(sec / 60)
+  const s = Math.round(sec % 60)
+  return m ? `${m}m ${s}s` : `${s}s`
+}
+function formatWhen(iso: string) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+function recordIcon(item: CallRecord) {
+  if (item.status === 'missed') return PhoneMissed
+  if (item.direction === 'in') return PhoneIncoming
+  if (item.direction === 'out') return PhoneOutgoing
+  return Video
+}
+function saveRecentAsContact(item: CallRecord) {
+  if (!/^\d{6}$/.test(item.code)) return
+  edit({ id: token(), title: item.peer || item.code, date: '', code: item.code })
+}
 const permissionIcon = computed(() => (props.permissionsAttention ? CircleAlert : LockKeyhole))
 const themes: { id: ThemeMode; label: string; title: string; icon: typeof Moon }[] = [
   { id: 'dark', label: 'Dark', title: 'Dark theme', icon: Moon },
@@ -323,24 +359,24 @@ function focusSearch(e: PointerEvent) {
       </div>
     </header>
     <nav class="home-tabs" aria-label="Navigation">
-      <button type="button" :aria-pressed="page === 'calls'" title="Calls" @click="tab('calls')">
-        <span><Icon :icon="Phone" /></span><span class="nav-label">Calls</span>
+      <button type="button" :aria-pressed="page === 'calls'" :title="t.calls" @click="tab('calls')">
+        <span><Icon :icon="Phone" /></span><span class="nav-label">{{ t.calls }}</span>
       </button>
       <button
         type="button"
         :aria-pressed="page === 'meetings'"
-        title="Meetings"
+        :title="t.meetings"
         @click="tab('meetings')"
       >
-        <span><Icon :icon="CalendarDays" /></span><span class="nav-label">Meetings</span>
+        <span><Icon :icon="CalendarDays" /></span><span class="nav-label">{{ t.meetings }}</span>
       </button>
       <button
         type="button"
         :aria-pressed="page === 'contacts'"
-        title="Contacts"
+        :title="t.contacts"
         @click="tab('contacts')"
       >
-        <span><Icon :icon="BookUser" /></span><span class="nav-label">Contacts</span>
+        <span><Icon :icon="BookUser" /></span><span class="nav-label">{{ t.contacts }}</span>
       </button>
       <button type="button" class="nav-bottom" title="Capacity" @click="emit('capacity')">
         <span><Icon :icon="UsersRound" /></span><span class="nav-label">Capacity</span>
@@ -364,10 +400,31 @@ function focusSearch(e: PointerEvent) {
         <CalendarBar :day="day" @select="selectDay" />
       </template>
       <template v-else>
+        <div v-if="contactsTab" class="people-segment" role="tablist" aria-label="People views">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="peopleSub === 'contacts'"
+            @click="peopleSub = 'contacts'"
+          >
+            <Icon :icon="BookUser" />{{ t.contacts }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="peopleSub === 'recents'"
+            @click="peopleSub = 'recents'"
+          >
+            <Icon :icon="Clock" />{{ t.recents
+            }}<span v-if="missedCount" class="recents-badge">{{
+              missedCount > 9 ? '9+' : missedCount
+            }}</span>
+          </button>
+        </div>
         <!-- KEEP: Calls uses this form while the camera preview is inline. App.vue
              renders the standalone dialer separately (automatic-invites.spec.ts). -->
         <div
-          v-if="contactsTab ? contacts.length || query : signal"
+          v-if="contactsTab ? peopleSub === 'contacts' && (contacts.length || query) : signal"
           class="find-box"
           :class="{ 'call-entry': !contactsTab }"
         >
@@ -437,8 +494,75 @@ function focusSearch(e: PointerEvent) {
         }}
       </div>
       <section
+        v-if="contactsTab && peopleSub === 'recents'"
+        class="agenda recents-list"
+        aria-label="Recent calls"
+      >
+        <div class="recents-head">
+          <h1 class="agenda-title">Recents</h1>
+          <button
+            v-if="history.length"
+            type="button"
+            class="text recents-clear"
+            @click="library.clearHistory()"
+          >
+            Clear all
+          </button>
+        </div>
+        <div v-if="!history.length" class="home-empty recents-empty">
+          <Icon :icon="Clock" class="recents-empty-icon" />
+          <h1>No recent calls</h1>
+          <p>Answered, missed, and dialed calls appear here on this device.</p>
+        </div>
+        <div
+          v-else
+          class="agenda-item recent-row"
+          :class="{ missed: item.status === 'missed' }"
+          v-for="item in history"
+          :key="item.id"
+        >
+          <Icon :icon="recordIcon(item)" class="recent-dir" />
+          <div class="agenda-details">
+            <strong>{{ item.peer || item.code || 'Room call' }}</strong><span
+              >{{
+                item.status === 'missed'
+                  ? 'Missed'
+                  : item.status === 'declined'
+                    ? 'Declined'
+                    : item.status === 'no-answer'
+                      ? 'No answer'
+                      : formatDuration(item.duration) || 'Answered'
+              }}
+              · {{ formatWhen(item.at) }}</span
+            >
+          </div>
+          <button
+            v-if="/^\d{6}$/.test(item.code) && !contacts.some((c) => c.code === item.code)"
+            type="button"
+            class="icon-ghost"
+            aria-label="Save contact"
+            title="Save contact"
+            @click="saveRecentAsContact(item)"
+          >
+            <Icon :icon="UserRoundPlus" />
+          </button>
+          <button
+            type="button"
+            class="icon-ghost"
+            aria-label="Remove entry"
+            title="Remove entry"
+            @click="library.removeHistory(item.id)"
+          >
+            <Icon :icon="Trash2" />
+          </button>
+          <button v-if="item.code" class="new-action" type="button" @click="emit('join', item.code)">
+            {{ /^\d{6}$/.test(item.code) ? 'Dial' : 'Rejoin' }}
+          </button>
+        </div>
+      </section>
+      <section
         class="home-empty"
-        v-if="!found.length && ready && !(page === 'calls' && expanded) && !(finding && signal)"
+        v-else-if="!found.length && ready && !(page === 'calls' && expanded) && !(finding && signal)"
       >
         <HomeArt :calls="calls" :contacts="contactsTab" />
         <h1>

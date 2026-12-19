@@ -11,6 +11,7 @@ import {
 import { useAudioDevices } from './audioDevices'
 import { cameraBudget, defaultQuality, type CameraMode } from './quality'
 import { appleMobile, processVideo, type Effect } from './effects'
+import { createStudioDenoiser, type StudioAudioPipeline } from './audioEnhance'
 import { SCENES, STUDIO_DEFAULT_COLOR, sceneById, type AnimatedId, type SceneId } from './backgrounds'
 import type { DeviceState, MediaKind } from './call'
 
@@ -78,12 +79,41 @@ export function useDevices(
     cameraRate.value = t?.getSettings().frameRate ?? 0
   }
   const audioSettings = () => ({
-    echoCancellation: quality.echoCancellation,
-    noiseSuppression: quality.noiseSuppression,
-    autoGainControl: quality.autoGainControl,
-    channelCount: 1,
+    echoCancellation: quality.musicMode ? false : quality.echoCancellation,
+    noiseSuppression: quality.musicMode ? false : quality.noiseSuppression,
+    autoGainControl: quality.musicMode ? false : quality.autoGainControl,
+    channelCount: quality.musicMode ? 2 : 1,
   })
+  let audioPipeline: StudioAudioPipeline | undefined
   let audioVersion = 0
+  function stopAudioPipeline() {
+    audioPipeline?.stop()
+    audioPipeline = undefined
+  }
+  async function syncAudioPipeline() {
+    const version = ++audioVersion
+    const src = raw.audio
+    if (!src || !quality.studioNoise || quality.musicMode) {
+      if (audioPipeline) {
+        stopAudioPipeline()
+        publish('audio')
+      }
+      return
+    }
+    if (audioPipeline) {
+      audioPipeline.setEnabled(true)
+      return
+    }
+    const next = await createStudioDenoiser(src, true)
+    if (version !== audioVersion || disposed || raw.audio !== src) {
+      next?.stop()
+      return
+    }
+    if (next) {
+      audioPipeline = next
+      publish('audio')
+    }
+  }
   function retuneAudio() {
     audioVersion++
     const t = raw.audio
@@ -91,6 +121,7 @@ export function useDevices(
       void t.applyConstraints(audioSettings()).catch(() => {
         if (t === raw.audio) notify('The microphone could not apply all audio settings.')
       })
+    void syncAudioPipeline()
   }
   function constraints() {
     // KEEP: a 640 × 360 ideal cropped a 360 × 640 sensor to 360 × 203
@@ -198,7 +229,7 @@ export function useDevices(
   const secure = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
   function track(kind: MediaKind) {
     if (kind === 'video') return (mode.value === 'raw' ? outgoing : filtered) ?? null
-    return raw[kind] ?? null
+    return (audioPipeline ? audioPipeline.track : raw[kind]) ?? null
   }
   function publish(kind: MediaKind) {
     const media = track(kind)
@@ -342,6 +373,7 @@ export function useDevices(
           },
           fail,
         )
+        pipeline.setAutoFrame(!!quality.autoFrame)
       } catch {
         fail()
         return
@@ -788,6 +820,11 @@ export function useDevices(
     setShade,
     resizeCall,
     retuneAudio,
+    setAutoFrame: (on: boolean) => {
+      quality.autoFrame = on
+      pipeline?.setAutoFrame(on)
+      if (on && mode.value === 'raw' && raw.video) void applyEffect('Original')
+    },
     canFlip,
     preview,
     rawVideo,

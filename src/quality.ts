@@ -1,6 +1,6 @@
 export type CameraMode = 'raw' | 'blur' | 'effect'
 export const frameRates = [0, 5, 10, 15, 24, 30, 60]
-export const resolutions = [0, 180, 360, 540, 720, 1080]
+export const resolutions = [0, 180, 360, 540, 720, 1080, 1440, 2160]
 export function defaultQuality() {
   return {
     send: 0,
@@ -13,6 +13,11 @@ export function defaultQuality() {
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
+    studioNoise: false,
+    musicMode: false,
+    spatialAudio: false,
+    hdr: false,
+    autoFrame: false,
   }
 }
 export type Quality = ReturnType<typeof defaultQuality>
@@ -49,7 +54,18 @@ export function cameraBudget(peers: number, preferences: Quality = defaults, mod
   const mobile = mobileConstraint()
   const autoCap = mobile === 2 ? 270 : mobile === 1 ? 360 : 540
   const autoFps = mobile === 2 ? 15 : mobile === 1 ? 20 : 24
-  const size = peers >= 12 ? 180 : peers >= 8 ? 270 : peers >= 4 ? 360 : peers >= 2 ? 720 : 1080
+  const size =
+    peers >= 12
+      ? 180
+      : peers >= 8
+        ? 270
+        : peers >= 4
+          ? 360
+          : peers >= 2
+            ? 720
+            : preferences.send >= 1440
+              ? 2160
+              : 1080
   const height = Math.min(size, preferences.send || autoCap, mode === 'blur' ? 360 : Infinity)
   const fps = Math.min(
     peers >= 12 ? 10 : peers >= 4 ? 15 : peers >= 2 ? 20 : 60,
@@ -156,6 +172,8 @@ export function monitor(
     for (const sender of pc.getSenders()) {
       const track = sender.track
       if (!track || !sender.getParameters || !sender.setParameters) continue
+      // Screen shares set contentHint = 'detail'; keep them sharp without camera downscaling.
+      if (track.kind === 'video' && track.contentHint === 'detail') continue
       const options = sender.getParameters()
       const layer = options.encodings?.[0]
       if (!layer) continue

@@ -7,12 +7,14 @@ defineProps<{
   pins: string[]
   fill: boolean
   audioOnly: boolean
+  togetherMode?: boolean
   count: number
 }>()
 defineEmits<{
   choose: [view: LayoutMode]
   'update:fill': [value: boolean]
   'update:audioOnly': [value: boolean]
+  'update:togetherMode': [value: boolean]
 }>()
 
 const descriptions: Record<LayoutMode, string> = {
@@ -76,6 +78,12 @@ const descriptions: Record<LayoutMode, string> = {
           description="Turn off to see the full camera frame as devices rotate."
           :checked="fill"
           @change="$emit('update:fill', $event)"
+        />
+        <SwitchRow
+          label="Together mode"
+          description="Place everyone in a shared virtual studio scene."
+          :checked="!!togetherMode"
+          @change="$emit('update:togetherMode', $event)"
         />
         <SwitchRow
           label="Audio only"

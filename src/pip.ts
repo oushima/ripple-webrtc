@@ -405,3 +405,78 @@ export function useCallPip(o: Options) {
   })
   return { open: () => open(false), targetId }
 }
+
+// Dual-monitor secondary pop-out window (works across all desktop browsers, no Document PiP needed).
+export function openDualMonitorWindow(
+  getFeeds: () => Array<{
+    id: string
+    name: string
+    stream?: MediaStream
+    video: boolean
+    screen?: boolean
+  }>,
+  active: Ref<boolean>,
+) {
+  const popup = window.open('', 'ripple-dual-monitor', 'width=1120,height=680,resizable=yes')
+  if (!popup) return false
+  popup.document.title = 'Ripple — Second Monitor'
+  popup.document.head.innerHTML = `<style>
+    html,body{margin:0;height:100%;background:#0a0b0e;color:#f5f5f7;font:500 13px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden}
+    .grid{display:grid;gap:10px;padding:12px;height:100%;box-sizing:border-box;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-content:center}
+    .cell{position:relative;border-radius:16px;overflow:hidden;background:#16181d;aspect-ratio:16/9;display:grid;place-items:center}
+    video{width:100%;height:100%;object-fit:contain;background:#000}
+    .label{position:absolute;left:10px;bottom:10px;padding:4px 10px;border-radius:10px;background:rgba(0,0,0,0.58);backdrop-filter:blur(10px);font-size:12px}
+  </style>`
+  popup.document.body.innerHTML = '<div class="grid" id="grid"></div>'
+  const grid = popup.document.getElementById('grid')!
+  const els = new Map<string, { cell: HTMLDivElement; video: HTMLVideoElement; label: HTMLDivElement }>()
+
+  const sync = () => {
+    if (popup.closed) return
+    const feeds = getFeeds().filter((f) => f.video && f.stream?.getVideoTracks().length)
+    const liveIds = new Set(feeds.map((f) => f.id))
+    for (const [id, item] of els) {
+      if (!liveIds.has(id)) {
+        item.video.srcObject = null
+        item.cell.remove()
+        els.delete(id)
+      }
+    }
+    for (const feed of feeds) {
+      let item = els.get(feed.id)
+      if (!item) {
+        const cell = popup.document.createElement('div')
+        cell.className = 'cell'
+        const video = popup.document.createElement('video')
+        video.autoplay = true
+        video.muted = true
+        video.playsInline = true
+        const label = popup.document.createElement('div')
+        label.className = 'label'
+        cell.append(video, label)
+        grid.append(cell)
+        item = { cell, video, label }
+        els.set(feed.id, item)
+      }
+      item.label.textContent = feed.screen ? `${feed.name} · Screen` : feed.name
+      if (item.video.srcObject !== feed.stream) {
+        item.video.srcObject = feed.stream ?? null
+        void item.video.play().catch(() => {})
+      }
+    }
+  }
+
+  const stopWatch = watch(active, (on) => {
+    if (!on && !popup.closed) popup.close()
+  })
+  const interval = window.setInterval(() => {
+    if (popup.closed) {
+      window.clearInterval(interval)
+      stopWatch()
+      return
+    }
+    sync()
+  }, 500)
+  sync()
+  return true
+}

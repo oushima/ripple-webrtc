@@ -34,6 +34,8 @@ import {
   Hand,
   SwitchCamera,
   Sparkles,
+  Maximize2,
+  Minimize2,
 } from 'lucide'
 import Aura from './Aura.vue'
 import { hue, type AuraBands } from './aura'
@@ -100,8 +102,35 @@ const emit = defineEmits<{
   needVideo: []
   playbackBlocked: [blocked: boolean]
   statusChange: [value: { audio: string; video: string; text: string }]
-  dock: [right: boolean, bottom: boolean, large: boolean]
+  dock: [
+    right: boolean,
+    bottom: boolean,
+    large: boolean,
+    tucked?: boolean,
+    freeX?: number | null,
+    freeY?: number | null,
+  ]
 }>()
+const tileEl = ref<HTMLElement>()
+const tileFullscreen = ref(false)
+const canTileFullscreen =
+  typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function'
+function syncTileFullscreen() {
+  tileFullscreen.value = !!tileEl.value && document.fullscreenElement === tileEl.value
+}
+async function toggleTileFullscreen() {
+  if (!tileEl.value) return
+  try {
+    if (document.fullscreenElement === tileEl.value) await document.exitFullscreen()
+    else await tileEl.value.requestFullscreen()
+  } catch {
+    /* Fullscreen rejected by browser policy */
+  }
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('fullscreenchange', syncTileFullscreen)
+  onBeforeUnmount(() => document.removeEventListener('fullscreenchange', syncTileFullscreen))
+}
 const player = ref<HTMLVideoElement>()
 const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
@@ -723,6 +752,7 @@ function resume() {
 </script>
 <template>
   <div
+    ref="tileEl"
     class="tile"
     @selectstart.prevent
     @dragstart.prevent
@@ -736,6 +766,9 @@ function resume() {
       swapping,
       inspecting: !!viewer,
       floating: !!inset,
+      tucked: !!inset?.tucked,
+      'edge-right': !!inset?.right,
+      'edge-left': !!inset && !inset.right,
       expanded: inset?.large,
       anchored: cell?.position === 'sticky',
     }"
@@ -822,8 +855,12 @@ function resume() {
         </svg>
       </Transition>
     </div>
-    <SelfViewHandle v-if="inset && !tap" :view="inset" @dock="(r, b, l) => emit('dock', r, b, l)" />
-    <template v-if="local && inset && !tap">
+    <SelfViewHandle
+      v-if="inset && !tap"
+      :view="inset"
+      @dock="(r, b, l, t, fx, fy) => emit('dock', r, b, l, t, fx, fy)"
+    />
+    <template v-if="local && inset && !inset.tucked && !tap">
       <button
         v-if="showEffects"
         type="button"
@@ -919,6 +956,18 @@ function resume() {
         @click="toggleWindow"
       >
         <Icon :icon="poppedOut ? Shrink : PictureInPicture2" />
+      </button>
+    </Transition>
+    <Transition name="pop">
+      <button
+        v-if="canTileFullscreen && !inset && playing && !hideStatus"
+        type="button"
+        class="tile-fullscreen round"
+        :aria-label="(tileFullscreen ? 'Exit full screen for ' : 'Full screen ') + label"
+        :title="tileFullscreen ? 'Exit full screen' : 'Full screen'"
+        @click.stop="toggleTileFullscreen"
+      >
+        <Icon :icon="tileFullscreen ? Minimize2 : Maximize2" />
       </button>
     </Transition>
     <Transition name="pop">

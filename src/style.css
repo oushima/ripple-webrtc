@@ -417,14 +417,78 @@ main {
   border-radius: 26px;
 }
 .calling .tile.floating {
-  position: absolute;
+  position: fixed;
   grid-area: auto;
-  z-index: 4;
+  z-index: 14;
   border-radius: clamp(15px, 4vw, 23px);
   box-shadow:
-    0 6px 20px rgb(0 0 0/0.24),
-    0 1px 3px rgb(0 0 0/0.12);
+    0 8px 26px rgb(0 0 0 / 0.3),
+    0 1px 3px rgb(0 0 0 / 0.14);
   touch-action: none;
+  transition:
+    left 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+.calling .tile.floating.dragging-pip {
+  transition: none;
+}
+.calling .tile.floating.tucked {
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.34);
+}
+.calling .tile.floating.tucked :is(video, canvas, .avatar, .tag, .status) {
+  opacity: 0.18;
+  transition: opacity 180ms ease;
+}
+.calling .tile.floating .view-handle.tucked {
+  align-items: center;
+  padding: 0;
+}
+.calling .tile.floating .view-handle.tucked.edge-right {
+  justify-content: flex-start;
+}
+.calling .tile.floating .view-handle.tucked.edge-left {
+  justify-content: flex-end;
+}
+.pip-edge-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgb(22 24 28 / 0.84);
+  color: #fff;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.18),
+    0 4px 14px rgb(0 0 0 / 0.3);
+}
+.pip-edge-tab .icon {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.tile.floating .tile-tuck {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calling .tile.floating {
+    transition: none;
+  }
 }
 .tile.floating .avatar {
   width: min(55cqw, 55cqh);
@@ -2309,7 +2373,8 @@ button.tag {
   }
 }
 .window-button,
-.pin {
+.pin,
+.tile-fullscreen {
   position: absolute;
   z-index: 2;
   top: 14px;
@@ -2318,6 +2383,37 @@ button.tag {
   width: 44px;
   color: var(--white);
   background: var(--glass);
+}
+.tile-fullscreen {
+  top: auto;
+  bottom: 14px;
+  right: 14px;
+  height: 36px;
+  width: 36px;
+  transition:
+    opacity 180ms ease,
+    scale 200ms var(--spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.tile:has(.mute) .tile-fullscreen {
+  right: 60px;
+}
+@media (hover: hover) {
+  .tile-fullscreen {
+    opacity: 0;
+  }
+  .tile:hover .tile-fullscreen,
+  .tile:focus-within .tile-fullscreen {
+    opacity: 1;
+  }
+}
+@container (max-width: 240px) or (max-height: 165px) {
+  .tile-fullscreen {
+    display: none;
+  }
+}
+.tile-fullscreen .icon {
+  width: 16px;
+  height: 16px;
 }
 .window-button {
   right: 64px;

@@ -98,11 +98,13 @@ import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
 import { reducedMotion, useMotion, usePageTheme } from './motion'
 import { resolvedTheme, themeMode } from './theme'
+import { applyLocale } from './i18n'
 import { useLayout, type LayoutMode } from './layout'
 import { useDevices } from './devices'
 import { supported, appleMobile, type Effect } from './effects'
 import { ANIMATED_BACKGROUNDS, SCENES, type AnimatedId, type SceneId } from './backgrounds'
-import { useCall, type MediaKind } from './call'
+import { useCall, type BreakoutRoom, type MediaKind } from './call'
+import { computeSafetyNumber, applyEncodedE2EE, type SafetyNumber } from './e2ee'
 import { useRecording } from './recording'
 import { useDial, clampCode, normalizeNumber, hasStoredPushLine } from './dial'
 import { noteCopied, watchClipboard } from './clipboardTarget'
@@ -112,7 +114,14 @@ import SoundPanel from './SoundPanel.vue'
 import { useSounds } from './useSounds'
 import { useModal } from './modal'
 import { useSheetSwipe } from './sheetSwipe'
-import { useCallPip, pipSupported } from './pip'
+import { useCallPip, openDualMonitorWindow, pipSupported } from './pip'
+import { useCollab, type ActivityKind } from './collab'
+import ScreenStage, { type ScreenFeed } from './ScreenStage.vue'
+import Whiteboard from './Whiteboard.vue'
+import SharedNotes from './SharedNotes.vue'
+import WatchTogether from './WatchTogether.vue'
+import TogetherStage from './TogetherStage.vue'
+import { useSpatialAudio } from './spatialAudio'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, defaultStunUrls, type Invitation } from './invites'
 import { watchBuildUpdates } from './version'
@@ -177,38 +186,114 @@ function wrongOutput() {
   routes.rejectSpeaker()
   warning.value = routeError.value
 }
-const presentation = usePresentation((message) => (warning.value = message))
+const presentation = usePresentation(
+  (message) => (warning.value = message),
+  () => devices.track('video'),
+)
 const { stream: display } = presentation
+const annotating = ref(false)
 const hand = ref(false)
 const nearbyAlias = ref('')
 const fullName = computed(() => [name.value.trim(), surname.value.trim()].filter(Boolean).join(' '))
 const profileName = computed(() => nearbyAlias.value || fullName.value)
-const cameraLocked = computed(() => !!display.value || presentation.pending.value)
+const cameraLocked = computed(() => presentation.pending.value)
 const me = computed(() => ({
   name: profileName.value,
   role: nearbyAlias.value ? '' : role.value.trim(),
   audio: state.audio,
   callback: settings.signal && address.value ? address.value : undefined,
-  video: display.value ? ('on' as const) : state.video,
+  video: state.video,
   hand: hand.value,
   presenting: !!display.value,
+  screenAudio: presentation.hasAudio.value,
   hidden: hidden.value,
-  mirror: !display.value && mirrorForOthers.value,
+  mirror: mirrorForOthers.value,
 }))
 const call = useCall(
   () => me.value,
-  (k) => (k === 'video' && display.value ? display.value.getVideoTracks()[0] : devices.track(k)),
+  (k) => devices.track(k),
   preferences,
   () => !nearbyAlias.value,
+  (slot) =>
+    slot === 'screen'
+      ? (display.value?.getVideoTracks()[0] ?? null)
+      : (display.value?.getAudioTracks()[0] ?? null),
 )
+const collab = useCollab(
+  () => call.selfId(),
+  () => profileName.value || 'You',
+)
+call.onChannel('ripple-collab', collab.attach)
+
+const activeScreens = computed<ScreenFeed[]>(() => {
+  const feeds: ScreenFeed[] = []
+  if (display.value && display.value.getVideoTracks().length) {
+    feeds.push({
+      id: 'self-screen',
+      name: profileName.value || 'You',
+      stream: display.value,
+      local: true,
+      hasAudio: display.value.getAudioTracks().length > 0,
+    })
+  }
+  for (const p of call.people.value) {
+    if (p.presenting && p.screenStream.getVideoTracks().length) {
+      feeds.push({
+        id: p.id,
+        name: p.name || 'Guest',
+        stream: p.screenStream,
+        local: false,
+        hasAudio: !!p.screenAudio || p.screenStream.getAudioTracks().length > 0,
+      })
+    }
+  }
+  return feeds
+})
+
+const hasSecondCamera = computed(() => devices.cameraChoices.value.length > 1)
+function startSecondCamera() {
+  const alt = devices.cameraChoices.value.find((c) => !c.selected)
+  void presentation.startSecondCamera(alt?.id)
+}
+function openDualMonitor() {
+  const ok = openDualMonitorWindow(
+    () => [
+      ...activeScreens.value.map((s) => ({
+        id: 'scr-' + s.id,
+        name: s.name,
+        stream: s.stream,
+        video: true,
+        screen: true,
+      })),
+      ...call.people.value.map((p) => ({
+        id: p.id,
+        name: p.name,
+        stream: p.stream,
+        video: p.video === 'on',
+      })),
+    ],
+    call.active,
+  )
+  if (!ok) warning.value = 'Allow pop-ups to open Ripple on a second monitor.'
+}
+function setActivity(kind: ActivityKind) {
+  collab.setActivity(kind)
+  if (pane.value === 'Call options') hide()
+}
+
 watch(display, (stream) => {
   if (stream) {
     // KEEP: a real two-person audio call has no local loopback. Enter
-    // video mode here so Stop presenting is visible (workspace.spec.ts).
+    // video mode here so screen controls are visible (workspace.spec.ts).
     phoneName.value = ''
-    devices.release('video')
+  } else {
+    annotating.value = false
   }
-  call.replace('video')
+  call.replaceAux('screen')
+  call.replaceAux('screen-audio')
+})
+watch(preview, () => {
+  presentation.syncCamera(devices.track('video'))
 })
 function setQuality(next: Partial<Quality>) {
   Object.assign(preferences, next)
@@ -217,9 +302,14 @@ function setQuality(next: Partial<Quality>) {
   if (
     next.autoGainControl !== undefined ||
     next.echoCancellation !== undefined ||
-    next.noiseSuppression !== undefined
-  )
+    next.noiseSuppression !== undefined ||
+    next.studioNoise !== undefined ||
+    next.musicMode !== undefined
+  ) {
+    call.musicMode.value = !!preferences.musicMode
     devices.retuneAudio()
+  }
+  if (next.autoFrame !== undefined) devices.setAutoFrame(!!preferences.autoFrame)
   call.retune()
 }
 const { people, active, assisted, busy, notice, problem, output, answering, testing } = call
@@ -227,10 +317,127 @@ const { shade } = call
 watch(
   active,
   (live) => {
-    if (!live) presentation.stop()
+    if (!live) {
+      presentation.stop()
+      annotating.value = false
+      collab.reset()
+    } else {
+      collab.recordJoin('self', profileName.value || 'You')
+    }
   },
   { flush: 'sync' },
 )
+const safetyNumber = ref<SafetyNumber | null>(null)
+const e2eeActive = ref(false)
+const broadcastBanner = ref('')
+let broadcastTimer = 0
+const passcodeInput = ref('')
+const breakoutParentRoom = ref('')
+const inBreakoutName = ref('')
+
+const isRoomMod = computed(() => {
+  const sid = call.selfId()
+  const pol = call.roomPolicy.value
+  return !!sid && (!pol.host || pol.host === sid || !!pol.cohosts?.includes(sid))
+})
+
+async function refreshSafety() {
+  safetyNumber.value = await computeSafetyNumber(call.connections(), call.rejoinRoom())
+}
+
+async function applyE2ee(passphrase: string) {
+  const ok = await applyEncodedE2EE(call.connections(), passphrase, call.rejoinRoom())
+  e2eeActive.value = ok
+  warning.value = ok
+    ? 'End-to-end frame encryption enabled for this call.'
+    : 'Connect with a participant first to enable frame encryption.'
+}
+
+function joinBreakoutRoom(br: BreakoutRoom) {
+  if (!breakoutParentRoom.value) breakoutParentRoom.value = call.rejoinRoom()
+  inBreakoutName.value = br.name
+  call.leave()
+  void call.join({ type: 'room', room: br.room }, config())
+}
+
+function leaveBreakoutRoom() {
+  const mainRoom = breakoutParentRoom.value
+  inBreakoutName.value = ''
+  breakoutParentRoom.value = ''
+  if (mainRoom) {
+    call.leave()
+    void call.join({ type: 'room', room: mainRoom }, config())
+  }
+}
+
+function submitPasscodePrompt() {
+  const code = passcodeInput.value.trim()
+  if (!code) return
+  passcodeInput.value = ''
+  call.retryWithPasscode(code)
+}
+
+call.onModEvent((ev) => {
+  if (ev.action === 'mute-all' && enabled('audio')) {
+    devices.release('audio')
+    call.replace('audio')
+    warning.value = 'Muted by host.'
+  } else if (ev.action === 'lower-all-hands' && hand.value) {
+    hand.value = false
+    call.update()
+  } else if (ev.action === 'kicked') {
+    warning.value = 'You were removed from the meeting by the host.'
+    endMeeting()
+  } else if (ev.action === 'ended-all') {
+    warning.value = 'The host ended the meeting for everyone.'
+    endMeeting()
+  } else if (ev.action === 'broadcast' && ev.reason) {
+    broadcastBanner.value = ev.reason
+    clearTimeout(broadcastTimer)
+    broadcastTimer = window.setTimeout(() => (broadcastBanner.value = ''), 9000)
+  } else if (ev.action === 'breakouts-close' && breakoutParentRoom.value) {
+    leaveBreakoutRoom()
+  }
+})
+
+watch(
+  () => call.roomPolicy.value,
+  (pol) => {
+    if (!isRoomMod.value) {
+      if (pol.disallowUnmute && enabled('audio')) {
+        devices.release('audio')
+        call.replace('audio')
+      }
+      if (pol.disableVideo && enabled('video')) {
+        devices.release('video')
+        call.replace('video')
+      }
+    }
+    if (pol.spotlight) {
+      const target = pol.spotlight === call.selfId() ? 'self' : pol.spotlight
+      if (!pins.value.includes(target)) pin(target)
+    }
+  },
+  { deep: true },
+)
+
+const spatialEnabled = computed(() => active.value && !!preferences.spatialAudio && !phoneMode.value)
+const togetherMode = ref(false)
+
+async function copyHandoffLink() {
+  const link = meetingLink.value
+  if (!link) {
+    warning.value = 'Handoff links require an active shared room.'
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(link)
+    warning.value = 'Handoff link copied — open it on your other device to continue this call.'
+  } catch {
+    warning.value = 'Copy the joining link from Meeting details to move this call.'
+  }
+}
+
 const { unread } = call.messages
 watch(() => people.value.length, devices.resizeCall)
 watch(shade, (value) => devices.setShade(value))
@@ -298,6 +505,204 @@ const shareLink = computed(() =>
 )
 const originalCaller = ref('')
 let phoneSession = false
+const heldCall = ref<{ room: string; peer: string; label: string } | null>(null)
+let callStartedAt = 0
+let callDirection: 'out' | 'in' | 'room' = 'room'
+let callPeerCode = ''
+let callPeerLabel = ''
+let lastLineState = ''
+let lastIncomingPeer = ''
+let lastIncomingName = ''
+let lastDialPeer = ''
+
+function finishCallHistory() {
+  if (!callStartedAt || testing.value) {
+    callStartedAt = 0
+    return
+  }
+  const duration = Math.max(1, Math.round((Date.now() - callStartedAt) / 1000))
+  const firstPeer = people.value[0]
+  const peerLabel = callPeerLabel || firstPeer?.name || callPeerCode || 'Room call'
+  const code = callPeerCode || (assisted.value && call.rejoinRoom() ? compact(call.rejoinRoom()) : '')
+  void library.logCall({
+    id: token(),
+    peer: peerLabel,
+    code,
+    direction: callDirection,
+    status: 'answered',
+    at: new Date(callStartedAt).toISOString(),
+    duration,
+  })
+  callStartedAt = 0
+  callPeerCode = ''
+  callPeerLabel = ''
+}
+
+function holdAndAnswerWaiting() {
+  if (active.value && assisted.value && call.rejoinRoom()) {
+    heldCall.value = {
+      room: call.rejoinRoom(),
+      peer: destination.value || people.value[0]?.name || '',
+      label: people.value[0]?.name || destination.value || 'Previous call',
+    }
+  }
+  dial.answerWaiting()
+}
+
+function mergeWaitingCall() {
+  const room = call.rejoinRoom()
+  if (active.value && assisted.value && room) dial.answerWaiting(room)
+  else holdAndAnswerWaiting()
+}
+
+async function resumeHeldCall() {
+  const held = heldCall.value
+  if (!held) return
+  const prevRoom = active.value && assisted.value ? call.rejoinRoom() : ''
+  const prevLabel = people.value[0]?.name || destination.value || 'Previous call'
+  const prevPeer = destination.value
+  heldCall.value =
+    prevRoom && prevRoom !== held.room ? { room: prevRoom, peer: prevPeer, label: prevLabel } : null
+  if (held.peer) destination.value = held.peer
+  await switchToInvite({ type: 'room', room: held.room })
+}
+
+// Viewport-free draggable + edge-tucking Preview PiP state (mobile-first)
+const pipViewport = ref({
+  w: typeof window === 'undefined' ? 1280 : window.innerWidth,
+  h: typeof window === 'undefined' ? 800 : window.innerHeight,
+})
+const pipPos = ref({ x: null as number | null, y: null as number | null, right: true, tucked: false })
+let pipDrag:
+  | {
+      id: number
+      el: HTMLElement
+      x: number
+      y: number
+      dx: number
+      dy: number
+      lastX: number
+      lastT: number
+      vx: number
+      moved: boolean
+    }
+  | undefined
+let pipSuppressClick = false
+
+const pipStyle = computed(() => {
+  if (!previewPip.value) return undefined
+  const vw = pipViewport.value.w
+  const vh = pipViewport.value.h
+  const w = vw < 801 ? 136 : 272
+  const h = vw < 801 ? 188 : 170
+  const m = vw < 801 ? 12 : 24
+  const maxX = Math.max(m, vw - w - m)
+  const maxY = Math.max(m, vh - h - (vw < 801 ? 86 : m))
+  const untuckedX =
+    pipPos.value.x !== null ? Math.max(m, Math.min(maxX, pipPos.value.x)) : pipPos.value.right ? maxX : m
+  const top = pipPos.value.y !== null ? Math.max(m, Math.min(maxY, pipPos.value.y)) : maxY
+  const left = pipPos.value.tucked ? (pipPos.value.right ? vw - 30 : -(w - 30)) : untuckedX
+  return {
+    left: left + 'px',
+    top: top + 'px',
+    right: 'auto',
+    bottom: 'auto',
+    width: w + 'px',
+    height: h + 'px',
+  }
+})
+
+function pipPointerDown(e: PointerEvent) {
+  if (!previewPip.value || e.button !== 0 || !e.isPrimary || pipDrag) return
+  if ((e.target as Element)?.closest('.pip-actions, .pip-expand, .pip-tuck-btn')) return
+  const el = stageMain.value
+  if (!el) return
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  pipSuppressClick = false
+  el.classList.add('dragging-pip')
+  pipDrag = {
+    id: e.pointerId,
+    el,
+    x: e.clientX,
+    y: e.clientY,
+    dx: 0,
+    dy: 0,
+    lastX: e.clientX,
+    lastT: e.timeStamp,
+    vx: 0,
+    moved: false,
+  }
+}
+
+function pipPointerMove(e: PointerEvent) {
+  if (!pipDrag || pipDrag.id !== e.pointerId) return
+  const dx = e.clientX - pipDrag.x
+  const dy = e.clientY - pipDrag.y
+  if (!pipDrag.moved && Math.hypot(dx, dy) < 5) return
+  pipDrag.moved = true
+  const dt = Math.max(1, e.timeStamp - pipDrag.lastT)
+  pipDrag.vx = (e.clientX - pipDrag.lastX) / dt
+  pipDrag.lastX = e.clientX
+  pipDrag.lastT = e.timeStamp
+  pipDrag.dx = dx
+  pipDrag.dy = dy
+  pipDrag.el.style.translate = dx + 'px ' + dy + 'px'
+}
+
+function pipPointerUp(e: PointerEvent) {
+  if (!pipDrag || pipDrag.id !== e.pointerId) return
+  if (e.type === 'pointerup') pipPointerMove(e)
+  const { el, dx, dy, vx, moved } = pipDrag
+  pipDrag = undefined
+  el.classList.remove('dragging-pip')
+  el.style.removeProperty('translate')
+  if (!moved) return
+  pipSuppressClick = true
+  const rect = el.getBoundingClientRect()
+  const w = rect.width || 136
+  const h = rect.height || 188
+  const m = window.innerWidth < 801 ? 12 : 24
+  const maxX = Math.max(m, window.innerWidth - w - m)
+  const maxY = Math.max(m, window.innerHeight - h - (window.innerWidth < 801 ? 86 : m))
+  const nextX = rect.left + dx
+  const nextY = Math.max(m, Math.min(maxY, rect.top + dy))
+  if (pipPos.value.tucked) {
+    const pulledIn = pipPos.value.right ? dx < -28 || vx < -0.35 : dx > 28 || vx > 0.35
+    pipPos.value = {
+      ...pipPos.value,
+      y: Math.round(nextY),
+      tucked: !pulledIn,
+      x: pulledIn ? (pipPos.value.right ? maxX : m) : pipPos.value.x,
+    }
+    return
+  }
+  const tuckLeft = nextX < m - w * 0.28 || (nextX <= m + 12 && vx < -0.55)
+  const tuckRight = nextX > maxX + w * 0.28 || (nextX >= maxX - 12 && vx > 0.55)
+  if (tuckLeft || tuckRight) {
+    pipPos.value = { x: null, y: Math.round(nextY), right: tuckRight, tucked: true }
+    return
+  }
+  const isRight = nextX > (m + maxX) / 2
+  pipPos.value = {
+    x: Math.round(Math.max(m, Math.min(maxX, nextX))),
+    y: Math.round(nextY),
+    right: isRight,
+    tucked: false,
+  }
+}
+
+function pipChromeClick() {
+  if (pipSuppressClick) {
+    pipSuppressClick = false
+    return
+  }
+  if (pipPos.value.tucked) {
+    pipPos.value = { ...pipPos.value, tucked: false }
+    return
+  }
+  changePage('calls')
+}
+
 const dial = useDial(
   (room, peer, label, alias) => {
     nearbyAlias.value = alias
@@ -305,9 +710,26 @@ const dial = useDial(
     originalCaller.value = label
     phoneSession = true
     phoneName.value = peer
+    callDirection = lastLineState === 'ringing' ? 'out' : 'in'
+    callPeerCode = peer
+    callPeerLabel = label || peer
     void join({ type: 'room', room })
   },
-  (event) => sound.cue(event),
+  (event) => {
+    sound.cue(event)
+    if (event === 'noAnswer' && lastDialPeer) {
+      void library.logCall({
+        id: token(),
+        peer: lastDialPeer,
+        code: lastDialPeer,
+        direction: 'out',
+        status: 'no-answer',
+        at: new Date().toISOString(),
+        duration: 0,
+      })
+      lastDialPeer = ''
+    }
+  },
   (room, peer) => {
     if (!active.value) return
     if (assisted.value && call.rejoinRoom() === room) return
@@ -316,14 +738,41 @@ const dial = useDial(
     void switchToInvite({ type: 'room', room })
   },
   () => answerPhone(),
+  (room, peer, label) => {
+    destination.value = peer
+    originalCaller.value = label
+    callDirection = 'in'
+    callPeerCode = peer
+    callPeerLabel = label || peer
+    void switchToInvite({ type: 'room', room })
+  },
 )
-const { state: line, number: address, vapid, peer, message: dialMessage, callerName } = dial
+const { state: line, number: address, vapid, peer, message: dialMessage, callerName, waitingCall } = dial
 // KEEP: copy the validated number on arrival. The line clears peer before
 // join, decline or expiry, losing the callback number (dial.spec.ts).
 watch(
   line,
-  (next) => {
-    if (next === 'incoming' && peer.value !== address.value) destination.value = peer.value
+  (next, prev) => {
+    lastLineState = prev || ''
+    if (next === 'incoming' && peer.value !== address.value) {
+      destination.value = peer.value
+      lastIncomingPeer = peer.value
+      lastIncomingName = callerName.value
+    } else if (next === 'ringing') {
+      lastDialPeer = peer.value
+    } else if (prev === 'incoming' && next === 'ready' && lastIncomingPeer) {
+      void library.logCall({
+        id: token(),
+        peer: lastIncomingName || lastIncomingPeer,
+        code: lastIncomingPeer,
+        direction: 'in',
+        status: dialMessage.value === 'Missed call.' ? 'missed' : 'declined',
+        at: new Date().toISOString(),
+        duration: 0,
+      })
+      lastIncomingPeer = ''
+      lastIncomingName = ''
+    }
   },
   { flush: 'sync' },
 )
@@ -333,7 +782,13 @@ let groupCall = false
 watch(
   active,
   (live) => {
-    if (!live) groupCall = false
+    if (live) {
+      callStartedAt = Date.now()
+    } else {
+      finishCallHistory()
+      groupCall = false
+      heldCall.value = null
+    }
   },
   { flush: 'sync' },
 )
@@ -550,6 +1005,7 @@ function resumeCall() {
   })
 }
 const muted = reactive(new Set<string>())
+useSpatialAudio(spatialEnabled, people, muted)
 const fill = ref(true)
 function toggleMute(id: string) {
   if (muted.has(id)) muted.delete(id)
@@ -615,6 +1071,18 @@ const recordingLive = computed(() => phase.value === 'recording' || phase.value 
 const incoming = ref<Invitation>()
 const library = useLibrary()
 const prefs = library.options
+watch(
+  () => prefs.callWaiting,
+  (enabled) => dial.setCallWaiting(enabled),
+  { immediate: true },
+)
+watch(
+  () => prefs.locale,
+  (lang) => {
+    if (lang) applyLocale(lang)
+  },
+  { immediate: true },
+)
 const leavingMeeting = ref(false)
 const { tab: initialTab, legacy: initialView } = readTab()
 // Standalone direct exchange and embedded widgets can still open on the
@@ -1032,6 +1500,29 @@ const panelProps = computed(() => ({
   dialMessage: peopleDialError.value || dial.inviteMessage.value,
   ownCode: address.value,
   currentRoom: call.rejoinRoom(),
+  selfId: call.selfId(),
+  policy: call.roomPolicy.value,
+  qaItems: collab.qaItems.value,
+  safetyNumber: safetyNumber.value,
+  e2eeActive: e2eeActive.value,
+  inBreakout: inBreakoutName.value,
+  togetherMode: togetherMode.value,
+  'onUpdate:togetherMode': (value: boolean) => {
+    togetherMode.value = value
+  },
+  onHandoff: () => void copyHandoffLink(),
+  onMod: (cmd: Record<string, unknown>) => {
+    call.sendMod(cmd)
+  },
+  onJoinBreakout: joinBreakoutRoom,
+  onLeaveBreakout: leaveBreakoutRoom,
+  onQaAdd: (text: string) => collab.addQuestion(text),
+  onQaVote: (id: string) => collab.toggleVote(id),
+  onQaAnswer: (id: string, answered: boolean) => collab.markAnswered(id, answered),
+  onQaRemove: (id: string) => collab.removeQuestion(id),
+  onExportAttendance: (fmt: 'csv' | 'json') => collab.exportAttendance(fmt),
+  onRefreshSafety: () => void refreshSafety(),
+  onApplyE2ee: (pass: string) => void applyE2ee(pass),
   onLower: raise,
   onPin: pin,
   onInvite: openInvite,
@@ -1291,14 +1782,33 @@ function escapePanel(e: KeyboardEvent) {
 function syncSettingsWidth() {
   settingsWide.value = settingsWideQuery.matches
 }
+function syncPipViewport() {
+  pipViewport.value = { w: window.innerWidth, h: window.innerHeight }
+}
 onMounted(() => {
   desktopQuery.addEventListener('change', size)
   settingsWideQuery.addEventListener('change', syncSettingsWidth)
+  window.addEventListener('resize', syncPipViewport)
   document.addEventListener('keydown', escapePanel)
+  const tauri = (
+    window as Window & {
+      __TAURI__?: {
+        event?: { listen: (name: string, cb: (e: { payload: unknown }) => void) => Promise<() => void> }
+      }
+    }
+  ).__TAURI__
+  if (tauri?.event?.listen) {
+    void tauri.event.listen('ripple-toggle-mic', () => toggle('audio'))
+    void tauri.event.listen('ripple-ptt', ({ payload }) => {
+      if (payload === true && !enabled('audio')) toggle('audio')
+      else if (payload === false && enabled('audio')) devices.release('audio')
+    })
+  }
 })
 onUnmounted(() => {
   desktopQuery.removeEventListener('change', size)
   settingsWideQuery.removeEventListener('change', syncSettingsWidth)
+  window.removeEventListener('resize', syncPipViewport)
   document.removeEventListener('keydown', escapePanel)
 })
 function toggleChat() {
@@ -1683,6 +2193,16 @@ function save() {
 }
 function toggle(k: MediaKind) {
   if (k === 'video' && cameraLocked.value) return
+  if (active.value && !isRoomMod.value) {
+    if (k === 'audio' && !enabled('audio') && call.roomPolicy.value.disallowUnmute) {
+      warning.value = 'The host has locked microphones for this meeting.'
+      return
+    }
+    if (k === 'video' && !enabled('video') && call.roomPolicy.value.disableVideo) {
+      warning.value = 'The host has disabled participant video for this meeting.'
+      return
+    }
+  }
   warning.value = ''
   void devices.toggle(k)
 }
@@ -2427,7 +2947,13 @@ function mobileRaise() {
     <main
       ref="stageMain"
       v-if="(!homeVisible || inlinePreview || previewPip) && !leavingMeeting"
-      :class="{ 'pip-stage': previewPip }"
+      :class="{
+        'pip-stage': previewPip,
+        tucked: previewPip && pipPos.tucked,
+        'edge-right': previewPip && pipPos.right,
+        'edge-left': previewPip && !pipPos.right,
+      }"
+      :style="pipStyle"
       :inert="phoneMode"
     >
       <h1 v-if="active" class="sr">Ripple video call</h1>
@@ -2439,7 +2965,101 @@ function mobileRaise() {
         aria-label="Profile photo file"
         @change="onStageAvatarChosen"
       />
-      <div class="stage" :class="{ black: darkTile, 'with-access': active && assisted && !phoneMode }">
+      <div
+        class="stage"
+        :class="{
+          black: darkTile,
+          'with-access': active && assisted && !phoneMode,
+          'has-stage-pane':
+            active && !phoneMode && (activeScreens.length > 0 || !!collab.activeActivity.value),
+        }"
+      >
+        <Transition name="pop">
+          <div v-if="active && broadcastBanner" class="broadcast-banner" role="status">
+            <span>Host: {{ broadcastBanner }}</span>
+            <button type="button" class="text" aria-label="Dismiss" @click="broadcastBanner = ''">
+              <Icon :icon="X" />
+            </button>
+          </div>
+        </Transition>
+        <Transition name="pop">
+          <div v-if="active && inBreakoutName" class="held-call-pill breakout-pill" role="status">
+            <span>Breakout · {{ inBreakoutName }}</span>
+            <button type="button" class="text" @click="leaveBreakoutRoom">Return to main</button>
+          </div>
+        </Transition>
+        <Transition name="pop">
+          <div
+            v-if="active && (call.waitingInLobby.value || call.roomDenied.value)"
+            class="lobby-overlay"
+            role="dialog"
+            aria-label="Waiting room"
+          >
+            <div class="lobby-card">
+              <template v-if="call.waitingInLobby.value">
+                <h2>Waiting for host</h2>
+                <p>The host has enabled the waiting room. You will join as soon as they admit you.</p>
+                <button type="button" class="pill secondary" @click="endMeeting">Leave</button>
+              </template>
+              <template v-else-if="call.roomDenied.value === 'passcode'">
+                <h2>Passcode required</h2>
+                <p>Enter the room passcode to join this call.</p>
+                <form class="lobby-pass-form" @submit.prevent="submitPasscodePrompt">
+                  <input
+                    v-model="passcodeInput"
+                    type="password"
+                    placeholder="Room passcode"
+                    aria-label="Room passcode"
+                    autofocus
+                  />
+                  <button type="submit" class="pill primary" :disabled="!passcodeInput.trim()">
+                    Join
+                  </button>
+                </form>
+                <button type="button" class="pill secondary" @click="endMeeting">Cancel</button>
+              </template>
+              <template v-else>
+                <h2>
+                  {{
+                    call.roomDenied.value === 'locked' ? 'Meeting is locked' : 'Unable to join meeting'
+                  }}
+                </h2>
+                <p>
+                  {{
+                    call.roomDenied.value === 'locked'
+                      ? 'The host has locked this room to new participants.'
+                      : 'The host declined the join request.'
+                  }}
+                </p>
+                <button type="button" class="pill primary" @click="endMeeting">Back</button>
+              </template>
+            </div>
+          </div>
+        </Transition>
+        <Transition name="pop">
+          <div v-if="active && waitingCall" class="waiting-call-banner" role="alert">
+            <div class="waiting-call-info">
+              <strong>{{ waitingCall.name || waitingCall.number }}</strong>
+              <span>Incoming call · {{ waitingCall.number }}</span>
+            </div>
+            <div class="waiting-call-actions">
+              <button type="button" class="pill primary" @click="mergeWaitingCall">Merge</button>
+              <button type="button" class="pill secondary" @click="holdAndAnswerWaiting">
+                Hold &amp; Answer
+              </button>
+              <button type="button" class="pill danger" @click="dial.declineWaiting()">Decline</button>
+            </div>
+          </div>
+        </Transition>
+        <Transition name="pop">
+          <div v-if="active && heldCall && !waitingCall" class="held-call-pill" role="status">
+            <span>On hold · {{ heldCall.label }}</span>
+            <button type="button" class="text" @click="resumeHeldCall">Resume</button>
+            <button type="button" class="text" aria-label="Dismiss held call" @click="heldCall = null">
+              <Icon :icon="X" />
+            </button>
+          </div>
+        </Transition>
         <div v-if="active && assisted && !phoneMode" class="call-access">
           <button
             v-if="settings.signal"
@@ -2457,8 +3077,63 @@ function mobileRaise() {
             <Icon :icon="Link2" />Share link
           </button>
         </div>
+        <Transition name="pop">
+          <div
+            v-if="active && !phoneMode && (activeScreens.length > 0 || !!collab.activeActivity.value)"
+            class="stage-primary-pane"
+          >
+            <Whiteboard
+              v-if="collab.activeActivity.value === 'whiteboard'"
+              :strokes="collab.boardStrokes.value"
+              :stickies="collab.stickyNotes.value"
+              :cursors="collab.cursors"
+              @close="setActivity('')"
+              @stroke="collab.pushStroke($event)"
+              @undo="collab.undoStroke('board')"
+              @clear="collab.clearStrokes('board')"
+              @upsert-sticky="collab.upsertSticky($event)"
+              @delete-sticky="collab.deleteSticky($event)"
+              @cursor="(x, y) => collab.sendCursor(x, y)"
+            />
+            <SharedNotes
+              v-else-if="collab.activeActivity.value === 'notes'"
+              :text="collab.notesText.value"
+              :updated-by="collab.notesUpdatedBy.value"
+              @update="collab.updateNotes($event)"
+              @close="setActivity('')"
+            />
+            <WatchTogether
+              v-else-if="collab.activeActivity.value === 'watch'"
+              :state="collab.watchState.value"
+              @update="collab.updateWatch($event)"
+              @close="setActivity('')"
+            />
+            <ScreenStage
+              v-else-if="activeScreens.length > 0"
+              :screens="activeScreens"
+              :annotating="annotating"
+              :strokes="collab.screenStrokes.value"
+              @toggle-annotate="annotating = !annotating"
+              @stop-local="presentation.stop()"
+              @stroke="collab.pushStroke($event)"
+              @undo="collab.undoStroke('screen')"
+              @clear="collab.clearStrokes('screen')"
+            />
+          </div>
+        </Transition>
+        <Transition name="pop">
+          <TogetherStage
+            v-if="active && !phoneMode && togetherMode"
+            :local-name="profileName"
+            :local-stream="preview"
+            :local-video="enabled('video')"
+            :people="people"
+            @close="togetherMode = false"
+          />
+        </Transition>
         <div
           ref="board"
+          v-show="!togetherMode || !active || phoneMode"
           class="board"
           @click="focusParticipant"
           :class="{
@@ -2483,17 +3158,15 @@ function mobileRaise() {
             @remove-photo="setStageProfilePhoto('')"
             :swapping="switching"
             @swapped="devices.finishSwitch"
-            :flip-label="
-              !inlinePreview && !previewPip && !display && canFlip && enabled('video') ? flipLabel : ''
-            "
-            :show-effects="active && !conference && !phoneMode && !display"
+            :flip-label="!inlinePreview && !previewPip && canFlip && enabled('video') ? flipLabel : ''"
+            :show-effects="active && !conference && !phoneMode"
             :effects-active="devices.mode.value !== 'raw'"
             @flip="devices.flip"
             @effects="toggleBackground()"
             :lens="!inlinePreview && !previewPip && enabled('video') ? cameraLabel : undefined"
             :hide-status="inlinePreview || previewPip"
             @status-change="localDeviceStatus = $event"
-            :fill="fill && !display"
+            :fill="fill"
             :inset="inset"
             @dock="dock"
             :cell="grid.slots.get('self')"
@@ -2504,11 +3177,11 @@ function mobileRaise() {
             :user="me"
             :shade="shade"
             :black="darkTile"
-            :stream="display || preview"
+            :stream="preview"
             :audio-track="enabled('audio') ? (devices.track('audio') ?? undefined) : undefined"
-            :mirror="!display && mirrored"
+            :mirror="mirrored"
             :viewer="viewer"
-            :mirror-out="!display && mirrorForOthers"
+            :mirror-out="mirrorForOthers"
             :reactions="tileReactions('self')"
             :reaction-motion="prefs.motion"
             @lower="raise"
@@ -2531,7 +3204,7 @@ function mobileRaise() {
               :pinned="pins.includes(person.id)"
               :speaking="talking.includes(person.id)"
               :fill="fill && !person.presenting"
-              :silenced="muted.has(person.id)"
+              :silenced="muted.has(person.id) || spatialEnabled"
               @mute="toggleMute(person.id)"
               :pinnable="person.connected || pins.includes(person.id)"
               @pin="pin(person.id)"
@@ -2547,46 +3220,72 @@ function mobileRaise() {
             />
           </TransitionGroup>
         </div>
-        <div v-if="previewPip" class="pip-chrome" @click="changePage('calls')">
-          <button
-            type="button"
-            class="pip-expand"
-            aria-label="Return to Calls"
-            title="Return to Calls"
-            @click.stop="changePage('calls')"
-          >
-            <Icon :icon="Maximize2" />
-          </button>
-          <div class="pip-actions" @click.stop>
-            <button
-              type="button"
-              :class="{ stopped: !enabled('audio') }"
-              :aria-label="enabled('audio') ? 'Mute' : 'Unmute'"
-              :title="enabled('audio') ? 'Mute' : 'Unmute'"
-              @click="toggle('audio')"
-            >
-              <MicIcon :muted="!enabled('audio')" />
-            </button>
-            <button
-              type="button"
-              :disabled="cameraLocked"
-              :class="{ stopped: !enabled('video') }"
-              :aria-label="enabled('video') ? 'Stop video' : 'Start video'"
-              :title="enabled('video') ? 'Stop video' : 'Start video'"
-              @click="toggle('video')"
-            >
-              <CamIcon :off="!enabled('video')" />
-            </button>
-            <button
-              type="button"
-              class="pip-close"
-              aria-label="Turn off camera and microphone"
-              title="Stop preview"
-              @click="devices.close()"
-            >
-              <Icon :icon="X" />
-            </button>
-          </div>
+        <div
+          v-if="previewPip"
+          class="pip-chrome"
+          :class="{ tucked: pipPos.tucked }"
+          @pointerdown="pipPointerDown"
+          @pointermove="pipPointerMove"
+          @pointerup="pipPointerUp"
+          @pointercancel="pipPointerUp"
+          @lostpointercapture="pipPointerUp"
+          @click="pipChromeClick"
+        >
+          <span v-if="pipPos.tucked" class="pip-edge-tab" aria-hidden="true">
+            <Icon :icon="pipPos.right ? ChevronLeft : ChevronRight" />
+          </span>
+          <template v-else>
+            <div class="pip-top-row">
+              <button
+                type="button"
+                class="pip-expand pip-tuck-btn"
+                aria-label="Hide preview to edge"
+                title="Hide to edge"
+                @click.stop="pipPos = { ...pipPos, tucked: true }"
+              >
+                <Icon :icon="pipPos.right ? ChevronRight : ChevronLeft" />
+              </button>
+              <button
+                type="button"
+                class="pip-expand"
+                aria-label="Return to Calls"
+                title="Return to Calls"
+                @click.stop="changePage('calls')"
+              >
+                <Icon :icon="Maximize2" />
+              </button>
+            </div>
+            <div class="pip-actions" @click.stop>
+              <button
+                type="button"
+                :class="{ stopped: !enabled('audio') }"
+                :aria-label="enabled('audio') ? 'Mute' : 'Unmute'"
+                :title="enabled('audio') ? 'Mute' : 'Unmute'"
+                @click="toggle('audio')"
+              >
+                <MicIcon :muted="!enabled('audio')" />
+              </button>
+              <button
+                type="button"
+                :disabled="cameraLocked"
+                :class="{ stopped: !enabled('video') }"
+                :aria-label="enabled('video') ? 'Stop video' : 'Start video'"
+                :title="enabled('video') ? 'Stop video' : 'Start video'"
+                @click="toggle('video')"
+              >
+                <CamIcon :off="!enabled('video')" />
+              </button>
+              <button
+                type="button"
+                class="pip-close"
+                aria-label="Turn off camera and microphone"
+                title="Stop preview"
+                @click="devices.close()"
+              >
+                <Icon :icon="X" />
+              </button>
+            </div>
+          </template>
         </div>
         <div
           v-if="!conference && !inlinePreview && !previewPip"
@@ -3021,6 +3720,12 @@ function mobileRaise() {
       :hand="hand"
       :presenting="!!display || presentation.pending.value"
       :sharing="presentation.supported"
+      :share-audio="presentation.shareAudio.value"
+      :overlay-mode="presentation.overlayMode.value"
+      :has-second-camera="hasSecondCamera"
+      :any-screen-active="activeScreens.length > 0"
+      :active-activity="collab.activeActivity.value"
+      :annotating="annotating"
       :manual="!assisted && !testing"
       :reply="answering"
       :recording="phase !== 'idle'"
@@ -3034,7 +3739,13 @@ function mobileRaise() {
       :captions="captions.enabled.value"
       @audio="toggle('audio')"
       @video="toggle('video')"
-      @share="presentation.toggle"
+      @share="presentation.toggle()"
+      @toggle-share-audio="presentation.shareAudio.value = !presentation.shareAudio.value"
+      @set-overlay-mode="presentation.overlayMode.value = $event"
+      @second-camera="startSecondCamera"
+      @dual-monitor="openDualMonitor"
+      @annotate="annotating = !annotating"
+      @activity="setActivity($event)"
       @raise="raise"
       @react="call.react($event)"
       @invite="openInvite"
@@ -3375,8 +4086,36 @@ function mobileRaise() {
               <template v-if="!conference && active">
                 <ReactionBar @choose="mobileReaction" />
                 <button type="button" class="row" v-if="presentation.supported" @click="mobileShare">
-                  {{ cameraLocked ? 'Stop presenting' : 'Present now' }}<Icon :icon="Maximize" />
+                  {{ display ? 'Stop presenting' : 'Present now' }}<Icon :icon="Maximize" />
                 </button>
+                <div class="mobile-activity-strip" role="group" aria-label="Live activities">
+                  <button
+                    type="button"
+                    class="pill secondary"
+                    :aria-pressed="collab.activeActivity.value === 'whiteboard'"
+                    @click="
+                      setActivity(collab.activeActivity.value === 'whiteboard' ? '' : 'whiteboard')
+                    "
+                  >
+                    Whiteboard
+                  </button>
+                  <button
+                    type="button"
+                    class="pill secondary"
+                    :aria-pressed="collab.activeActivity.value === 'notes'"
+                    @click="setActivity(collab.activeActivity.value === 'notes' ? '' : 'notes')"
+                  >
+                    Notes
+                  </button>
+                  <button
+                    type="button"
+                    class="pill secondary"
+                    :aria-pressed="collab.activeActivity.value === 'watch'"
+                    @click="setActivity(collab.activeActivity.value === 'watch' ? '' : 'watch')"
+                  >
+                    Watch
+                  </button>
+                </div>
                 <button type="button" class="row" @click="openChild($event, 'People')">
                   People<Icon :icon="UsersRound" />
                 </button>
@@ -3396,7 +4135,7 @@ function mobileRaise() {
               <button type="button" v-if="pipSupported && active" class="row" @click="popOut">
                 <Icon :icon="PictureInPicture2" />Pop out call
               </button>
-              <button type="button" v-if="!display" class="row" @click="openChild($event, 'Background')">
+              <button type="button" class="row" @click="openChild($event, 'Background')">
                 <Icon :icon="Sparkles" />Backgrounds and effects
               </button>
               <button type="button" v-if="!conference && active" class="row" @click="mobileRaise">
@@ -3455,10 +4194,28 @@ function mobileRaise() {
               <Transition name="pop" mode="out-in">
                 <div :key="phase" class="stack recording-pane">
                   <template v-if="phase === 'ready'">
-                    <p>Your recording is ready. Save a copy before closing this page.</p>
-                    <a :href="recordURL" :download="recordName" class="pill primary"
+                    <p>
+                      {{
+                        recording.savedToDisk.value
+                          ? 'Your recording streamed directly to disk.'
+                          : 'Your recording is ready. Save a copy before closing this page.'
+                      }}
+                    </p>
+                    <a v-if="recordURL" :href="recordURL" :download="recordName" class="pill primary"
                       ><Icon :icon="Download" />Save recording</a
                     >
+                    <div v-if="recording.trackDownloads.value.length" class="mod-card">
+                      <h3>Isolated participant tracks</h3>
+                      <a
+                        v-for="tr in recording.trackDownloads.value"
+                        :key="tr.file"
+                        :href="tr.url"
+                        :download="tr.file"
+                        class="pill secondary"
+                      >
+                        <Icon :icon="Download" />{{ tr.name }} ({{ tr.file }})
+                      </a>
+                    </div>
                     <button type="button" class="text" @click="recording.discard()">
                       Discard recording
                     </button>
@@ -3479,8 +4236,24 @@ function mobileRaise() {
                       Everyone must agree before recording begins. Audio and video stay on your device.
                       Chat is excluded. Recording stops when anyone leaves, joins or withdraws consent.
                     </p>
-                    <p>
-                      Up to ten minutes or approximately 64 MB. Save the file before closing this page.
+                    <div class="rows">
+                      <SwitchRow
+                        v-if="recording.diskSupported"
+                        label="Stream directly to disk (unlimited length)"
+                        description="Writes chunks straight to a local file instead of RAM."
+                        :checked="recording.diskStreaming.value"
+                        @change="recording.diskStreaming.value = $event"
+                      />
+                      <SwitchRow
+                        label="Multitrack per participant"
+                        description="Also capture an isolated file for each connected participant."
+                        :checked="recording.multitrack.value"
+                        @change="recording.multitrack.value = $event"
+                      />
+                    </div>
+                    <p v-if="!recording.diskStreaming.value">
+                      In-memory mode supports up to 10 minutes or 128 MB. Enable disk streaming for
+                      unlimited length.
                     </p>
                     <button
                       v-if="active"
@@ -3515,7 +4288,11 @@ function mobileRaise() {
                 ><p v-if="recordInfo" :key="recordInfo" role="status">{{ recordInfo }}</p></Transition
               >
             </template>
-            <ChatPanel v-else-if="pane === 'Chat'" :messages="call.messages" />
+            <ChatPanel
+              v-else-if="pane === 'Chat'"
+              :messages="call.messages"
+              :disabled="!isRoomMod && !!call.roomPolicy.value.disableChat"
+            />
             <template v-else-if="pane === 'Connection required'">
               <p>{{ connectionReason }}</p>
               <div class="prompt-actions">

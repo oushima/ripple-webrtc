@@ -4,6 +4,17 @@ import type { Person, useCall } from './call'
 export type RecordingEvent = 'request' | 'agree' | 'started' | 'stop'
 type Phase = 'idle' | 'asking' | 'incoming' | 'waiting' | 'recording' | 'remote' | 'finishing' | 'ready'
 
+export interface TrackDownload {
+  name: string
+  url: string
+  file: string
+}
+
+type SaveFilePicker = (opts?: {
+  suggestedName?: string
+  types?: Array<{ description: string; accept: Record<string, string[]> }>
+}) => Promise<{ createWritable: () => Promise<FileSystemWritableFileStream> }>
+
 export function useRecording(
   call: ReturnType<typeof useCall>,
   board: Ref<HTMLElement | undefined>,
@@ -15,17 +26,26 @@ export function useRecording(
     typeof MediaRecorder !== 'undefined' &&
     typeof AudioContext !== 'undefined' &&
     'captureStream' in HTMLCanvasElement.prototype
+  const diskSupported =
+    typeof window !== 'undefined' &&
+    ('showSaveFilePicker' in window || typeof navigator.storage?.getDirectory === 'function')
   const phase = ref<Phase>('idle'),
     info = ref(''),
     url = ref(''),
     file = ref(''),
     owner = ref(''),
-    remaining = ref(0)
+    remaining = ref(0),
+    diskStreaming = ref(false),
+    multitrack = ref(false),
+    savedToDisk = ref(false),
+    trackDownloads = ref<TrackDownload[]>([])
   let id = '',
     requester = '',
     timer = 0,
     limit = 0,
     stopCapture: (() => void) | undefined
+  let diskWritable: FileSystemWritableFileStream | undefined
+  let opfsFileName = ''
   let audio: AudioContext | undefined
   const awaiting = new Set<string>()
   const ids = new Set<string>()
@@ -35,7 +55,10 @@ export function useRecording(
   function discard() {
     generation++
     if (url.value) URL.revokeObjectURL(url.value)
+    for (const tr of trackDownloads.value) URL.revokeObjectURL(tr.url)
+    trackDownloads.value = []
     url.value = file.value = info.value = ''
+    savedToDisk.value = false
     if (phase.value === 'ready' || phase.value === 'finishing') phase.value = 'idle'
   }
   function stop(reason = '') {
@@ -62,6 +85,35 @@ export function useRecording(
   function timeout() {
     timer = window.setTimeout(() => stop('Recording request expired.'), 30000)
   }
+  async function prepareDiskTarget(ext: string) {
+    diskWritable = undefined
+    opfsFileName = ''
+    if (!diskStreaming.value) return
+    const win = window as Window & { showSaveFilePicker?: SaveFilePicker }
+    if (win.showSaveFilePicker) {
+      try {
+        const handle = await win.showSaveFilePicker({
+          suggestedName: `Ripple-call-${new Date().toISOString().slice(0, 10)}.${ext}`,
+          types: [{ description: 'Video recording', accept: { [`video/${ext}`]: [`.${ext}`] } }],
+        })
+        diskWritable = await handle.createWritable()
+        return
+      } catch {
+        /* user cancelled picker -> fall back to OPFS or RAM */
+      }
+    }
+    if (typeof navigator.storage?.getDirectory === 'function') {
+      try {
+        const dir = await navigator.storage.getDirectory()
+        opfsFileName = `ripple-rec-${Date.now()}.${ext}`
+        const fh = await dir.getFileHandle(opfsFileName, { create: true })
+        diskWritable = await fh.createWritable()
+      } catch {
+        diskWritable = undefined
+        opfsFileName = ''
+      }
+    }
+  }
   function request() {
     if (
       !supported ||
@@ -72,6 +124,10 @@ export function useRecording(
     )
       return
     info.value = ''
+    savedToDisk.value = false
+    for (const tr of trackDownloads.value) URL.revokeObjectURL(tr.url)
+    trackDownloads.value = []
+    if (diskStreaming.value) void prepareDiskTarget('webm')
     try {
       const context = new AudioContext()
       audio = context
@@ -233,15 +289,42 @@ export function useRecording(
       )
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
-        videoBitsPerSecond: 1000000,
+        videoBitsPerSecond: 1400000,
       })
       const parts: Blob[] = []
+      const writable = diskWritable
+      let writeChain = Promise.resolve()
       let bytes = 0
+      const isoRecorders: Array<{ name: string; rec: MediaRecorder; chunks: Blob[] }> = []
+      if (multitrack.value) {
+        const isoMime = ['video/webm;codecs=vp8,opus', 'audio/webm;codecs=opus', 'video/webm'].find(
+          (t) => MediaRecorder.isTypeSupported(t),
+        )
+        for (const p of roster) {
+          if (p.stream.getTracks().length) {
+            try {
+              const iso = new MediaRecorder(p.stream, isoMime ? { mimeType: isoMime } : undefined)
+              const entry = { name: p.name || 'Guest', rec: iso, chunks: [] as Blob[] }
+              iso.ondataavailable = ({ data }) => {
+                if (data.size) entry.chunks.push(data)
+              }
+              iso.start(2000)
+              isoRecorders.push(entry)
+            } catch {
+              /* skip unsupported peer stream */
+            }
+          }
+        }
+      }
       recorder.ondataavailable = ({ data }) => {
         if (!data.size || version !== generation) return
         bytes += data.size
-        parts.push(data)
-        if (bytes >= 64 * 1024 * 1024) stop('Recording reached its size limit.')
+        if (writable) {
+          writeChain = writeChain.then(() => writable.write(data)).catch(() => {})
+        } else {
+          parts.push(data)
+          if (bytes >= 128 * 1024 * 1024) stop('Recording reached its in-memory size limit.')
+        }
       }
       recorder.onerror = () => {
         if (version === generation) stop('Recording interrupted.')
@@ -254,16 +337,59 @@ export function useRecording(
         if (stopCapture) stop('Recording ended.')
         release()
         if (disposed) return
-        if (!bytes) {
-          phase.value = 'idle'
-          info.value = 'No recording was captured.'
-          return
-        }
-        const type = recorder.mimeType || parts[0].type
-        file.value = 'Ripple-call.' + (type.includes('mp4') ? 'mp4' : 'webm')
-        url.value = URL.createObjectURL(new Blob(parts, { type }))
-        phase.value = 'ready'
-        show()
+        void (async () => {
+          for (const iso of isoRecorders) {
+            if (iso.rec.state !== 'inactive') {
+              await new Promise<void>((res) => {
+                iso.rec.onstop = () => res()
+                iso.rec.stop()
+              })
+            }
+            if (iso.chunks.length) {
+              const isoType = iso.rec.mimeType || 'video/webm'
+              const ext = isoType.includes('mp4') ? 'mp4' : 'webm'
+              const safe = iso.name.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'participant'
+              trackDownloads.value = [
+                ...trackDownloads.value,
+                {
+                  name: iso.name,
+                  file: `Ripple-${safe}.${ext}`,
+                  url: URL.createObjectURL(new Blob(iso.chunks, { type: isoType })),
+                },
+              ]
+            }
+          }
+          if (!bytes) {
+            phase.value = 'idle'
+            info.value = 'No recording was captured.'
+            return
+          }
+          const type = recorder.mimeType || parts[0]?.type || 'video/webm'
+          const ext = type.includes('mp4') ? 'mp4' : 'webm'
+          file.value = 'Ripple-call.' + ext
+          if (writable) {
+            await writeChain
+            await writable.close().catch(() => {})
+            diskWritable = undefined
+            if (opfsFileName && typeof navigator.storage?.getDirectory === 'function') {
+              try {
+                const dir = await navigator.storage.getDirectory()
+                const fh = await dir.getFileHandle(opfsFileName)
+                const diskFile = await fh.getFile()
+                url.value = URL.createObjectURL(diskFile)
+              } catch {
+                savedToDisk.value = true
+              }
+            } else {
+              savedToDisk.value = true
+              info.value = 'Saved directly to disk.'
+            }
+          } else {
+            url.value = URL.createObjectURL(new Blob(parts, { type }))
+          }
+          phase.value = 'ready'
+          show()
+        })()
       }
       for (const to of ids) if (!send(to, 'started')) throw Error()
       recorder.start(1000)
@@ -279,7 +405,9 @@ export function useRecording(
           stop('Recording interrupted.')
         }
       }, 1000 / 15)
-      limit = window.setTimeout(() => stop('Recording reached ten minutes.'), 600000)
+      if (!writable) {
+        limit = window.setTimeout(() => stop('Recording reached ten minutes.'), 600000)
+      }
     } catch {
       release()
       stop('Unable to start a recording on this device.')
@@ -334,5 +462,23 @@ export function useRecording(
     discard()
   }
   onUnmounted(close)
-  return { phase, info, owner, remaining, file, url, supported, request, allow, stop, discard, close }
+  return {
+    phase,
+    info,
+    owner,
+    remaining,
+    file,
+    url,
+    supported,
+    diskSupported,
+    diskStreaming,
+    multitrack,
+    savedToDisk,
+    trackDownloads,
+    request,
+    allow,
+    stop,
+    discard,
+    close,
+  }
 }

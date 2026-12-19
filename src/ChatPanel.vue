@@ -16,9 +16,21 @@ import {
   Plus,
   Trash2,
   Link2,
+  Reply,
+  Pencil,
+  Mic,
+  Square,
+  Lock,
 } from 'lucide'
 import Icon from './Icon.vue'
-import { prepareChatImage, stickers, type ChatPoll, type Messages } from './messages'
+import {
+  prepareChatImage,
+  stickers,
+  type ChatPoll,
+  type Message,
+  type Messages,
+  type ReplyRef,
+} from './messages'
 import {
   extractClipboardGifUrl,
   fetchGifFile,
@@ -41,8 +53,107 @@ import {
 } from './chatRich'
 import { noteCopied } from './clipboardTarget'
 
-const props = defineProps<{ messages: Messages }>()
-const { log, draft, error, sending, unread, open } = props.messages
+const props = defineProps<{ messages: Messages; disabled?: boolean }>()
+const { log, draft, error, sending, unread, open, typingPeers } = props.messages
+const dmTargetId = ref('')
+const replyingTo = ref<ReplyRef | null>(null)
+const editingMsg = ref<{ id: string; text: string } | null>(null)
+const quickEmojis = ['👍', '❤️', '😂', '🔥', '👏']
+const recordingVoice = ref(false)
+let voiceRecorder: MediaRecorder | undefined
+let voiceStream: MediaStream | undefined
+let voiceChunks: Blob[] = []
+
+const mentionMatch = computed(() => {
+  const m = /(?:^|\s)@([a-zA-Z0-9_-]{0,24})$/.exec(draft.value)
+  if (!m) return null
+  const q = m[1].toLowerCase()
+  const peers = props.messages.connectedPeers().filter((p) => p.name.toLowerCase().includes(q))
+  return peers.length ? { query: m[1], peers } : null
+})
+
+function insertMention(name: string) {
+  draft.value = draft.value.replace(/@([a-zA-Z0-9_-]{0,24})$/, `@${name} `)
+  inputEl.value?.focus()
+}
+
+function startReply(m: Message) {
+  editingMsg.value = null
+  replyingTo.value = {
+    id: m.id,
+    name: m.name,
+    excerpt: (m.text || m.filename || (m.poll ? m.poll.question : 'Message')).slice(0, 96),
+  }
+  inputEl.value?.focus()
+}
+
+function startEdit(m: Message) {
+  if (!m.mine || !m.text) return
+  replyingTo.value = null
+  editingMsg.value = { id: m.id, text: m.text }
+  draft.value = m.text
+  void nextTick(() => {
+    resizeInput()
+    inputEl.value?.focus()
+  })
+}
+
+function cancelContext() {
+  replyingTo.value = null
+  if (editingMsg.value) {
+    editingMsg.value = null
+    draft.value = ''
+  }
+}
+
+async function toggleVoiceNote() {
+  if (recordingVoice.value) {
+    voiceRecorder?.stop()
+    recordingVoice.value = false
+    return
+  }
+  if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    error.value = 'Voice notes are not supported on this browser.'
+    return
+  }
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    voiceChunks = []
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : ''
+    voiceRecorder = mime
+      ? new MediaRecorder(voiceStream, { mimeType: mime })
+      : new MediaRecorder(voiceStream)
+    voiceRecorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) voiceChunks.push(ev.data)
+    }
+    voiceRecorder.onstop = () => {
+      voiceStream?.getTracks().forEach((t) => t.stop())
+      voiceStream = undefined
+      const type = voiceRecorder?.mimeType || 'audio/webm'
+      const blob = new Blob(voiceChunks, { type })
+      voiceChunks = []
+      if (blob.size > 128) {
+        const ext = type.includes('mp4') ? 'm4a' : 'webm'
+        const fileObj = new File([blob], `voice-note.${ext}`, { type })
+        void props.messages.send({}, fileObj, dmTargetId.value || undefined)
+      }
+    }
+    voiceRecorder.start()
+    recordingVoice.value = true
+  } catch {
+    error.value = 'Microphone access is required to record a voice note.'
+    recordingVoice.value = false
+  }
+}
+
+function onDraftInput() {
+  resizeInput()
+  if (draft.value.trim()) props.messages.notifyTyping(dmTargetId.value || undefined)
+}
 
 const tray = ref(false)
 const pollOpen = ref(false)
@@ -686,17 +797,33 @@ async function sendAttachment(f: File) {
 }
 
 async function submit() {
-  if (sending.value) return
+  if (sending.value || props.disabled) return
   const attachment = pending.value
   const raw = draft.value
   const text = raw.trim()
+
+  if (editingMsg.value) {
+    if (text) props.messages.editMessage(editingMsg.value.id, raw.replace(/^\n+|\n+$/g, ''))
+    editingMsg.value = null
+    draft.value = ''
+    void nextTick(resizeInput)
+    return
+  }
+
+  const target = dmTargetId.value || undefined
+  const reply = replyingTo.value ?? undefined
 
   if (attachment) {
     const fileToSend = attachment.file
     clearPending()
     await sendAttachment(fileToSend)
     if (text && !error.value) {
-      await props.messages.send({ text: raw.replace(/^\n+|\n+$/g, '') })
+      await props.messages.send(
+        { text: raw.replace(/^\n+|\n+$/g, ''), replyTo: reply },
+        undefined,
+        target,
+      )
+      replyingTo.value = null
     }
     return
   }
@@ -719,7 +846,7 @@ async function submit() {
     } else if (s.mode === 'sticker' && slashStickers.value.length) {
       const chosen = slashStickers.value[slashIndex.value] ?? slashStickers.value[0]
       draft.value = ''
-      await props.messages.send({ face: chosen.index })
+      await props.messages.send({ face: chosen.index }, undefined, target)
       return
     }
   }
@@ -732,17 +859,20 @@ async function submit() {
   }
   if (text === '/shrug') {
     draft.value = ''
-    await props.messages.send({ text: '¯\\_(ツ)_/¯' })
+    await props.messages.send({ text: '¯\\_(ツ)_/¯', replyTo: reply }, undefined, target)
+    replyingTo.value = null
     return
   }
   if (text === '/tableflip') {
     draft.value = ''
-    await props.messages.send({ text: '(╯°□°)╯︵ ┻━┻' })
+    await props.messages.send({ text: '(╯°□°)╯︵ ┻━┻', replyTo: reply }, undefined, target)
+    replyingTo.value = null
     return
   }
   if (text === '/unflip') {
     draft.value = ''
-    await props.messages.send({ text: '┬─┬ノ( º _ ºノ)' })
+    await props.messages.send({ text: '┬─┬ノ( º _ ºノ)', replyTo: reply }, undefined, target)
+    replyingTo.value = null
     return
   }
 
@@ -751,12 +881,13 @@ async function submit() {
     if (gifFile) {
       draft.value = ''
       void nextTick(resizeInput)
-      await props.messages.send({}, gifFile)
+      await props.messages.send({}, gifFile, target)
       return
     }
   }
 
-  await props.messages.send({ text: raw.replace(/^\n+|\n+$/g, '') })
+  await props.messages.send({ text: raw.replace(/^\n+|\n+$/g, ''), replyTo: reply }, undefined, target)
+  replyingTo.value = null
 }
 
 async function choose() {
@@ -780,6 +911,26 @@ function face(index: number) {
     @dragleave.self="draggingOver = false"
     @drop.prevent="onDrop"
   >
+    <div v-if="props.messages.connectedPeers().length || log.length" class="chat-top-bar">
+      <label class="chat-dm-select">
+        <span>To:</span>
+        <select v-model="dmTargetId" aria-label="Message recipient">
+          <option value="">Everyone</option>
+          <option v-for="p in props.messages.connectedPeers()" :key="p.id" :value="p.id">
+            {{ p.name }} (Direct)
+          </option>
+        </select>
+      </label>
+      <button
+        v-if="log.length"
+        type="button"
+        class="stage-chip chat-export-btn"
+        title="Export chat transcript"
+        @click="props.messages.exportTranscript()"
+      >
+        <Icon :icon="Download" /><span>Export</span>
+      </button>
+    </div>
     <div class="conversation-wrap">
       <Transition name="chat-fade">
         <div v-if="!log.length" class="chat-empty">
@@ -909,9 +1060,20 @@ function face(index: number) {
             class="message"
             :class="{ mine: m.mine, 'has-poll': !!m.poll }"
           >
-            <small v-if="!m.mine">{{ m.name }}</small>
+            <small v-if="!m.mine || m.dmTo">
+              {{ m.mine ? 'You' : m.name }}
+              <span v-if="m.dmTo" class="chat-dm-tag">
+                <Icon :icon="Lock" />{{ m.mine ? `Private to ${m.dmToName || 'peer'}` : 'Private' }}
+              </span>
+            </small>
+            <div v-if="m.replyTo && !m.deleted" class="chat-reply-quote">
+              <strong>{{ m.replyTo.name }}</strong>
+              <span>{{ m.replyTo.excerpt }}</span>
+            </div>
 
-            <template v-if="m.text">
+            <div v-if="m.deleted" class="bubble chat-deleted-bubble">Message deleted</div>
+
+            <template v-else-if="m.text">
               <div class="bubble rich-bubble" dir="auto">
                 <template v-for="(block, bi) in parseRichText(m.text)" :key="bi">
                   <div v-if="block.kind === 'code'" class="chat-code-block">
@@ -1046,6 +1208,10 @@ function face(index: number) {
               </div>
             </div>
 
+            <div v-else-if="m.url && m.kind === 'audio'" class="chat-voice-card">
+              <audio :src="m.url" controls preload="metadata"></audio>
+            </div>
+
             <div v-else-if="m.url && m.kind === 'video'" class="chat-video-card">
               <video :src="m.url" controls playsinline preload="metadata" />
               <div class="chat-video-foot">
@@ -1105,6 +1271,60 @@ function face(index: number) {
             >
               <img :src="m.url" alt="Shared image" @load="imageReady" />
             </button>
+
+            <div v-if="!m.deleted" class="chat-msg-meta">
+              <div v-if="m.reactions && Object.keys(m.reactions).length" class="chat-msg-reactions">
+                <button
+                  v-for="(voters, emoji) in m.reactions"
+                  :key="emoji"
+                  type="button"
+                  class="chat-react-pill"
+                  :class="{ active: voters.includes('me') }"
+                  @click="props.messages.reactMessage(m.id, String(emoji))"
+                >
+                  {{ emoji }} <span>{{ voters.length }}</span>
+                </button>
+              </div>
+              <div class="chat-msg-tools">
+                <button
+                  v-for="e in quickEmojis"
+                  :key="e"
+                  type="button"
+                  class="chat-tool-emoji"
+                  :aria-label="'React ' + e"
+                  @click="props.messages.reactMessage(m.id, e)"
+                >
+                  {{ e }}
+                </button>
+                <button type="button" class="chat-tool-btn" title="Reply" @click="startReply(m)">
+                  <Icon :icon="Reply" />
+                </button>
+                <button
+                  v-if="m.mine && m.text"
+                  type="button"
+                  class="chat-tool-btn"
+                  title="Edit"
+                  @click="startEdit(m)"
+                >
+                  <Icon :icon="Pencil" />
+                </button>
+                <button
+                  v-if="m.mine"
+                  type="button"
+                  class="chat-tool-btn"
+                  title="Delete"
+                  @click="props.messages.deleteMessage(m.id)"
+                >
+                  <Icon :icon="Trash2" />
+                </button>
+              </div>
+              <small v-if="m.edited || (m.mine && m.readBy?.length)" class="chat-msg-status">
+                <span v-if="m.edited">Edited</span>
+                <span v-if="m.mine && m.readBy?.length">
+                  {{ m.edited ? ' · ' : '' }}Seen{{ m.readBy.length > 1 ? ` (${m.readBy.length})` : '' }}
+                </span>
+              </small>
+            </div>
           </div>
         </TransitionGroup>
       </div>
@@ -1347,6 +1567,37 @@ function face(index: number) {
         ><p class="error" role="alert" v-if="error">{{ error }}</p></Transition
       >
 
+      <Transition name="pop">
+        <div
+          v-if="mentionMatch"
+          class="chat-float-tray mention-menu"
+          role="listbox"
+          aria-label="Mention participant"
+        >
+          <button
+            v-for="p in mentionMatch.peers"
+            :key="p.id"
+            type="button"
+            class="slash-item"
+            @click="insertMention(p.name)"
+          >
+            <strong>@{{ p.name }}</strong>
+          </button>
+        </div>
+      </Transition>
+      <div v-if="typingPeers.length" class="chat-typing-row" role="status">
+        {{ typingPeers.join(', ') }} {{ typingPeers.length === 1 ? 'is' : 'are' }} typing...
+      </div>
+      <div v-if="replyingTo || editingMsg" class="chat-context-bar">
+        <span>
+          {{
+            editingMsg ? 'Editing message' : `Replying to ${replyingTo?.name}: ${replyingTo?.excerpt}`
+          }}
+        </span>
+        <button type="button" class="icon-ghost" aria-label="Cancel" @click="cancelContext">
+          <Icon :icon="X" />
+        </button>
+      </div>
       <form class="compose" @submit.prevent="submit">
         <input
           ref="file"
@@ -1414,10 +1665,16 @@ function face(index: number) {
             aria-label="Message"
             enterkeyhint="send"
             autocomplete="off"
-            placeholder="Message or /"
+            :placeholder="
+              disabled
+                ? 'Chat disabled by host'
+                : dmTargetId
+                  ? 'Private message...'
+                  : 'Message, @mention, or /'
+            "
             v-model="draft"
-            :disabled="sending"
-            @input="resizeInput"
+            :disabled="sending || disabled"
+            @input="onDraftInput"
             @keydown="onInputKeydown"
             @paste="onPaste"
           />
@@ -1456,11 +1713,23 @@ function face(index: number) {
               >
                 <Icon :icon="BarChart3" />
               </button>
+              <button
+                type="button"
+                class="round compose-action"
+                :class="{ recording: recordingVoice }"
+                :aria-pressed="recordingVoice"
+                :aria-label="recordingVoice ? 'Stop & send voice note' : 'Record voice note'"
+                :title="recordingVoice ? 'Stop & send voice note' : 'Voice note'"
+                :disabled="sending || disabled"
+                @click="toggleVoiceNote"
+              >
+                <Icon :icon="recordingVoice ? Square : Mic" />
+              </button>
             </div>
             <button
               class="compose-send"
               type="submit"
-              :disabled="sending || (!draft.trim() && !pending)"
+              :disabled="sending || disabled || (!draft.trim() && !pending)"
               aria-label="Send message"
             >
               <Icon :icon="ArrowUp" />

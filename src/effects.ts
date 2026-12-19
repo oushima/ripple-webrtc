@@ -30,12 +30,49 @@ export function processVideo(
   // dimensions change. The input and output both follow the decoded frame.
   const bitmap = appleMobile ? null : canvas.getContext('bitmaprenderer')
   const sensor = appleMobile ? new OffscreenCanvas(1, 1).getContext('2d', { alpha: false }) : null
+  const cropCanvas = new OffscreenCanvas(1, 1).getContext('2d', { alpha: false })
+  let autoFrameEnabled = false
+  let focusX = 0.5
+  let focusY = 0.46
+  let bgVideo: HTMLVideoElement | undefined
+  let bgVideoUrl = ''
+  let lastBgTick = 0
+  function stopBgVideo() {
+    if (bgVideo) {
+      bgVideo.pause()
+      bgVideo.src = ''
+      bgVideo = undefined
+    }
+    if (bgVideoUrl) {
+      URL.revokeObjectURL(bgVideoUrl)
+      bgVideoUrl = ''
+    }
+  }
   function cameraFrame() {
+    const width = input.videoWidth
+    const height = input.videoHeight
+    if (autoFrameEnabled && cropCanvas && width > 64 && height > 64) {
+      // Smooth Center-Stage digital framing (gentle 1.24x crop with smooth lerp tracking).
+      const targetW = Math.round(width / 1.24)
+      const targetH = Math.round(height / 1.24)
+      const sx = Math.max(0, Math.min(width - targetW, Math.round(width * focusX - targetW / 2)))
+      const sy = Math.max(0, Math.min(height - targetH, Math.round(height * focusY - targetH / 2)))
+      const scale = Math.min(1, 1280 / Math.max(targetW, targetH))
+      const dw = Math.max(2, Math.round(targetW * scale))
+      const dh = Math.max(2, Math.round(targetH * scale))
+      if (cropCanvas.canvas.width !== dw || cropCanvas.canvas.height !== dh) {
+        cropCanvas.canvas.width = dw
+        cropCanvas.canvas.height = dh
+      }
+      cropCanvas.drawImage(input, sx, sy, targetW, targetH, 0, 0, dw, dh)
+      // Gentle bias toward center-upper third where a speaker's head/shoulders sit.
+      focusX += (0.5 - focusX) * 0.05
+      focusY += (0.44 - focusY) * 0.05
+      return cropCanvas.canvas.transferToImageBitmap()
+    }
     if (sensor) {
       // KEEP: the sensor storage orientation can differ from presentation.
       // Use the video's upright pixels before segmentation (phone-video.spec.ts).
-      const width = input.videoWidth,
-        height = input.videoHeight
       const scale = Math.min(1, 640 / Math.max(width, height))
       const w = Math.round(width * scale),
         h = Math.round(height * scale)
@@ -138,6 +175,15 @@ export function processVideo(
     next()
     const id = revision
     try {
+      if (bgVideo && bgVideo.readyState >= 2 && now - lastBgTick >= 66) {
+        lastBgTick = now
+        const bgBmp = await createImageBitmap(bgVideo).catch(() => undefined)
+        if (bgBmp && !stopped && id === revision) {
+          worker.postMessage({ background: bgBmp }, [bgBmp])
+        } else {
+          bgBmp?.close()
+        }
+      }
       const frame = cameraFrame()
       const bitmap = frame instanceof Promise ? await frame : frame
       if (stopped || id !== revision) {
@@ -228,12 +274,33 @@ export function processVideo(
     setStudioColor(studioColor: string) {
       worker.postMessage({ studioColor })
     },
+    setAutoFrame(on: boolean) {
+      autoFrameEnabled = on
+    },
     async set(effect: Effect, config: EffectConfig = {}) {
       const id = ++revision
+      stopBgVideo()
       try {
         let background: ImageBitmap | undefined
-        if (effect === 'Photo' && config.file) background = await createImageBitmap(config.file)
-        else if (effect === 'Scene' && config.sceneFile) {
+        if (effect === 'Photo' && config.file) {
+          if (config.file.type.startsWith('video/')) {
+            bgVideoUrl = URL.createObjectURL(config.file)
+            const v = document.createElement('video')
+            v.src = bgVideoUrl
+            v.muted = true
+            v.loop = true
+            v.playsInline = true
+            await new Promise<void>((resolve, reject) => {
+              v.onloadeddata = () => resolve()
+              v.onerror = () => reject(Error('Video background failed'))
+            })
+            void v.play().catch(() => {})
+            bgVideo = v
+            background = await createImageBitmap(v)
+          } else {
+            background = await createImageBitmap(config.file)
+          }
+        } else if (effect === 'Scene' && config.sceneFile) {
           const response = await fetch(asset(config.sceneFile))
           if (!response.ok) throw Error('Scene unavailable')
           background = await createImageBitmap(await response.blob())
@@ -262,6 +329,7 @@ export function processVideo(
     },
     stop() {
       stopped = true
+      stopBgVideo()
       motion.removeEventListener('change', syncMotion)
       clearTimeout(watchdog)
       unschedule()

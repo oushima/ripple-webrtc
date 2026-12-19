@@ -240,3 +240,23 @@ func TestInviteDialIntoRoom(t *testing.T) {
 		t.Fatal("caller could not become available")
 	}
 }
+
+func TestCallWaitingAndMerge(t *testing.T) {
+	var d directory
+	a, b := newLine(t, &d), newLine(t, &d)
+	busy := randomID()
+	activeRoom := randomID()
+	d.handle(b, event{Type: "busy", ID: busy, Waiting: true})
+	req := event{Type: "dial", ID: randomID(), Number: b.id, Name: "Alex"}
+	d.handle(a, req)
+	sending, waiting := take(t, a), take(t, b)
+	if sending.Type != "ringing" || waiting.Type != "incoming" || !waiting.Waiting || waiting.Number != a.id {
+		t.Fatalf("expected call waiting ring, got %+v / %+v", sending, waiting)
+	}
+	// Merge waiting caller directly into callee's active room.
+	d.handle(b, event{Type: "accept", ID: waiting.ID, Room: activeRoom})
+	callerAns, calleeAns := take(t, a), take(t, b)
+	if callerAns.Type != "answered" || calleeAns.Type != "answered" || callerAns.Room != activeRoom || calleeAns.Room != activeRoom {
+		t.Fatalf("expected merged room %s, got %+v / %+v", activeRoom, callerAns, calleeAns)
+	}
+}

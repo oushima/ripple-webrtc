@@ -145,10 +145,19 @@ function speakerLevels(people: Ref<Person[]>, hidden: Ref<boolean>) {
 }
 
 export type LayoutMode = 'Auto' | 'Grid' | 'Speaker'
-const initialDock = { right: true, bottom: true, large: false }
+const initialDock = {
+  right: true,
+  bottom: true,
+  large: false,
+  tucked: false,
+  freeX: null as number | null,
+  freeY: null as number | null,
+}
 export type SelfView = typeof initialDock & {
   left: number
   top: number
+  width: number
+  height: number
   minX: number
   maxX: number
   minY: number
@@ -168,11 +177,27 @@ export function useLayout(
   const pins = ref<string[]>([])
   const { speaker, talking } = speakerLevels(people, hidden)
   const corner = ref({ ...initialDock })
-  function dock(right: boolean, bottom: boolean, large: boolean) {
-    corner.value = { right, bottom, large }
+  function dock(
+    right: boolean,
+    bottom: boolean,
+    large: boolean,
+    tucked = false,
+    freeX: number | null = null,
+    freeY: number | null = null,
+  ) {
+    corner.value = { right, bottom, large, tucked, freeX, freeY }
   }
   const previousSpeaker = ref('')
   const viewport = ref({ width: 0, height: 0 })
+  const screen = ref({
+    width: typeof window !== 'undefined' ? window.innerWidth : 0,
+    height: typeof window !== 'undefined' ? window.innerHeight : 0,
+  })
+  const updateScreen = () => {
+    screen.value = { width: window.innerWidth, height: window.innerHeight }
+  }
+  onMounted(() => window.addEventListener('resize', updateScreen, { passive: true }))
+  onUnmounted(() => window.removeEventListener('resize', updateScreen))
   const count = computed(() => 1 + people.value.filter((p) => p.connected).length)
   const ids = computed(() => people.value.map((p) => p.id))
   const featured = computed(() => {
@@ -232,10 +257,13 @@ export function useLayout(
       !peers.some((p) => p.video === 'on' || p.video === 'paused')
     )
       return
-    const { right, bottom, large } = corner.value
-    const margin = width < 520 ? 10 : 16
+    const { right, bottom, large, tucked, freeX, freeY } = corner.value
+    const sw = screen.value.width || width
+    const sh = screen.value.height || height
+    const margin = sw < 520 ? 10 : 16
     const group = peers.length > 1
-    const minY = group ? margin : height < 250 ? 54 : 64
+    const minY = margin
+    const bottomClear = sw < 768 ? 92 : 84
     const ratio = peers.length > 1 ? 1 : width > height ? 1.32 : 0.78
     const w = Math.round(
       Math.min(
@@ -247,22 +275,37 @@ export function useLayout(
       ),
     )
     const h = Math.round(w / ratio)
-    const maxX = width - w - margin,
-      maxY = height - h - margin
-    const left = right ? maxX : margin,
-      top = bottom ? maxY : minY
+    const minX = margin
+    const maxX = Math.max(minX, sw - w - margin)
+    const maxY = Math.max(minY, sh - h - Math.min(bottomClear, Math.max(margin, sh - h - minY)))
+    const clampX = (v: number) => Math.max(minX, Math.min(maxX, Math.round(v)))
+    const clampY = (v: number) => Math.max(minY, Math.min(maxY, Math.round(v)))
+    const untuckedLeft = freeX !== null ? clampX(freeX) : right ? maxX : minX
+    const top = freeY !== null ? clampY(freeY) : bottom ? maxY : Math.max(minY, 58)
+    const peek = 30
+    const left = tucked ? (right ? sw - peek : -(w - peek)) : untuckedLeft
     return {
       right,
       bottom,
       large,
+      tucked,
+      freeX,
+      freeY,
       left,
       top,
+      width: w,
+      height: h,
       size: w + 2 * margin,
-      minX: margin,
+      minX,
       minY,
       maxX,
       maxY,
-      style: { left: left + 'px', top: top + 'px', width: w + 'px', height: h + 'px' },
+      style: {
+        left: left + 'px',
+        top: top + 'px',
+        width: w + 'px',
+        height: h + 'px',
+      },
     }
   })
   const grid = computed(() => {

@@ -7,3 +7,5 @@
 !nearby.go
 !push.go
 !turn.go
+!moderation.go
+!webhook.go

@@ -278,9 +278,17 @@ export interface ChatPoll {
   votes: Record<string, number[]>
 }
 
-export type AttachmentKind = 'image' | 'video' | 'file'
+export type AttachmentKind = 'image' | 'video' | 'file' | 'audio'
+
+export interface ReplyRef {
+  id: string
+  name: string
+  excerpt: string
+}
 
 type Content = {
+  id?: string
+  at?: number
   text?: string
   face?: number
   url?: string
@@ -289,9 +297,30 @@ type Content = {
   filename?: string
   kind?: AttachmentKind
   poll?: ChatPoll
+  dmTo?: string
+  dmToName?: string
+  replyTo?: ReplyRef
+  reactions?: Record<string, string[]>
+  edited?: boolean
+  deleted?: boolean
+  readBy?: string[]
 }
-export type Message = Content & { key: number; name: string; mine: boolean }
+export type Message = Content & { id: string; at: number; key: number; name: string; mine: boolean }
 const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
+const allowedAudioMimes = new Set([
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/webm;codecs=opus',
+  'audio/ogg;codecs=opus',
+])
+const maxVoiceBytes = 4 * 1024 * 1024
+
+function makeMsgId() {
+  return `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+}
 
 export function useMessages(participants?: () => Person[], selfTest?: () => boolean) {
   const log = shallowRef<Message[]>([]),
@@ -299,21 +328,45 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     open = ref(false),
     sending = ref(false),
     error = ref(''),
-    draft = ref('')
+    draft = ref(''),
+    typingPeers = ref<string[]>([])
+  const typingTimers = new Map<string, number>()
   const attempts: number[] = []
   const channels = new Map<string, { dc: RTCDataChannel; person: Person }>()
   let serial = 0,
     epoch = 0,
     buffered = 0
 
+  function broadcastPacket(packet: string, targetId?: string) {
+    for (const [pid, { dc, person }] of channels) {
+      if (targetId && pid !== targetId) continue
+      if (person.connected && dc.readyState === 'open') {
+        try {
+          dc.send(packet)
+        } catch {
+          /* ignore dropped peer */
+        }
+      }
+    }
+  }
+
   function remove(m: Content) {
     if (m.url) URL.revokeObjectURL(m.url)
   }
 
   function add(item: Content, from?: Person) {
+    const id = item.id || makeMsgId()
+    if (log.value.some((m) => m.id === id)) return
     const next = [
       ...log.value,
-      { ...item, key: ++serial, name: from ? from.name.trim() || 'Guest' : 'You', mine: !from },
+      {
+        ...item,
+        id,
+        at: item.at || Date.now(),
+        key: ++serial,
+        name: from ? from.name.trim() || 'Guest' : 'You',
+        mine: !from,
+      },
     ]
     let attachments = next.reduce((sum, m) => sum + Number(!!m.url), 0)
     while (next.length > 100 || attachments > 16) {
@@ -329,6 +382,65 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
     log.value = next
     if (from && !open.value) unread.value++
+    if (from && open.value) markRead()
+  }
+
+  function applyReaction(msgId: string, emoji: string, voterId: string) {
+    const idx = log.value.findIndex((m) => m.id === msgId)
+    if (idx === -1) return
+    const target = log.value[idx]
+    const current = { ...(target.reactions ?? {}) }
+    const voters = current[emoji] ?? []
+    const nextVoters = voters.includes(voterId)
+      ? voters.filter((v) => v !== voterId)
+      : [...voters, voterId]
+    if (nextVoters.length) current[emoji] = nextVoters
+    else delete current[emoji]
+    const nextLog = log.value.slice()
+    nextLog[idx] = { ...target, reactions: current }
+    log.value = nextLog
+  }
+
+  function applyEdit(msgId: string, text: string) {
+    const idx = log.value.findIndex((m) => m.id === msgId)
+    if (idx === -1) return
+    const nextLog = log.value.slice()
+    nextLog[idx] = { ...nextLog[idx], text: text.slice(0, 2000), edited: true }
+    log.value = nextLog
+  }
+
+  function applyDelete(msgId: string) {
+    const idx = log.value.findIndex((m) => m.id === msgId)
+    if (idx === -1) return
+    const target = log.value[idx]
+    remove(target)
+    const nextLog = log.value.slice()
+    nextLog[idx] = { ...target, text: undefined, url: undefined, face: undefined, deleted: true }
+    log.value = nextLog
+  }
+
+  function applyRead(msgId: string, readerName: string) {
+    const idx = log.value.findIndex((m) => m.id === msgId)
+    if (idx === -1) return
+    const target = log.value[idx]
+    const readBy = target.readBy ?? []
+    if (readBy.includes(readerName)) return
+    const nextLog = log.value.slice()
+    nextLog[idx] = { ...target, readBy: [...readBy, readerName] }
+    log.value = nextLog
+  }
+
+  function noteTyping(name: string) {
+    const clean = name.trim() || 'Guest'
+    if (!typingPeers.value.includes(clean)) typingPeers.value = [...typingPeers.value, clean]
+    clearTimeout(typingTimers.get(clean))
+    typingTimers.set(
+      clean,
+      window.setTimeout(() => {
+        typingTimers.delete(clean)
+        typingPeers.value = typingPeers.value.filter((n) => n !== clean)
+      }, 3200),
+    )
   }
 
   function applyPollVote(pollId: string, voterId: string, choices: number[]) {
@@ -381,11 +493,35 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
     signal.addEventListener('abort', detach, { once: true })
     dc.onclose = detach
+    // Late-joiner chat sync: share recent public text/poll messages when channel opens.
+    const sendHistory = () => {
+      if (dc.readyState !== 'open') return
+      const recent = log.value
+        .filter((m) => !m.dmTo && !m.deleted && (m.text || m.poll))
+        .slice(-25)
+        .map((m) => ({
+          id: m.id,
+          at: m.at,
+          name: m.name,
+          text: m.text,
+          poll: m.poll,
+          replyTo: m.replyTo,
+          edited: m.edited,
+        }))
+      if (!recent.length) return
+      try {
+        dc.send(JSON.stringify({ syncHistory: recent }))
+      } catch {
+        /* ignore */
+      }
+    }
+    if (dc.readyState === 'open') sendHistory()
+    dc.onopen = sendHistory
     dc.onmessage = ({ data }) => {
       if (!person.connected || signal.aborted) return
       if (typeof data === 'string') {
         discard()
-        if (data.length > 12032) return
+        if (data.length > 48000) return
         if (performance.now() - from > 2000) {
           count = 0
           from = performance.now()
@@ -393,10 +529,77 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         if (++count > 40) return
         try {
           const msg = JSON.parse(data)
+          if (msg?.typing === true) {
+            noteTyping(person.name)
+            return
+          }
+          if (typeof msg?.readId === 'string') {
+            applyRead(msg.readId, person.name.trim() || 'Guest')
+            return
+          }
+          if (
+            msg?.react &&
+            typeof msg.react.id === 'string' &&
+            typeof msg.react.emoji === 'string' &&
+            msg.react.emoji.length <= 16
+          ) {
+            applyReaction(msg.react.id, msg.react.emoji, person.id)
+            return
+          }
+          if (
+            msg?.edit &&
+            typeof msg.edit.id === 'string' &&
+            typeof msg.edit.text === 'string' &&
+            msg.edit.text.trim()
+          ) {
+            applyEdit(msg.edit.id, msg.edit.text)
+            return
+          }
+          if (typeof msg?.deleteId === 'string') {
+            applyDelete(msg.deleteId)
+            return
+          }
+          if (Array.isArray(msg?.syncHistory)) {
+            for (const h of msg.syncHistory.slice(0, 30)) {
+              if (!h || typeof h.id !== 'string' || log.value.some((x) => x.id === h.id)) continue
+              if (typeof h.text === 'string' && h.text.trim()) {
+                log.value = [
+                  ...log.value,
+                  {
+                    id: h.id,
+                    at: typeof h.at === 'number' ? h.at : Date.now(),
+                    key: ++serial,
+                    name: typeof h.name === 'string' ? h.name : 'Guest',
+                    mine: false,
+                    text: h.text.slice(0, 2000),
+                    replyTo: h.replyTo,
+                    edited: Boolean(h.edited),
+                  },
+                ].sort((a, b) => a.at - b.at)
+              }
+            }
+            return
+          }
           if (typeof msg?.text === 'string' && msg.text.length <= 2000 && msg.text.trim()) {
-            add({ text: msg.text }, person)
+            add(
+              {
+                id: typeof msg.id === 'string' ? msg.id : undefined,
+                text: msg.text,
+                dmTo: msg.dm ? 'self' : undefined,
+                dmToName: msg.dm ? 'You' : undefined,
+                replyTo:
+                  msg.replyTo && typeof msg.replyTo.id === 'string'
+                    ? {
+                        id: String(msg.replyTo.id),
+                        name: String(msg.replyTo.name || 'Guest').slice(0, 48),
+                        excerpt: String(msg.replyTo.excerpt || '').slice(0, 120),
+                      }
+                    : undefined,
+              },
+              person,
+            )
           } else if (Number.isInteger(msg?.face) && msg.face >= 0 && msg.face < stickers.length) {
-            add({ face: msg.face }, person)
+            add({ id: typeof msg.id === 'string' ? msg.id : undefined, face: msg.face }, person)
           } else if (
             msg?.poll &&
             typeof msg.poll.id === 'string' &&
@@ -435,21 +638,38 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
             )
           } else if (Number.isSafeInteger(msg?.size) && msg.size >= 1) {
             const kind: AttachmentKind =
-              msg.kind === 'video' ? 'video' : msg.kind === 'file' ? 'file' : 'image'
-            const limit = kind === 'video' ? maxVideoBytes : kind === 'file' ? maxDocBytes : maxBytes
+              msg.kind === 'audio'
+                ? 'audio'
+                : msg.kind === 'video'
+                  ? 'video'
+                  : msg.kind === 'file'
+                    ? 'file'
+                    : 'image'
+            const limit =
+              kind === 'audio'
+                ? maxVoiceBytes
+                : kind === 'video'
+                  ? maxVideoBytes
+                  : kind === 'file'
+                    ? maxDocBytes
+                    : maxBytes
             const minSize = kind === 'image' ? 14 : 1
             const mime =
               typeof msg.mime === 'string' && msg.mime.length <= 120
                 ? msg.mime
                 : kind === 'image'
                   ? 'image/gif'
-                  : 'application/octet-stream'
+                  : kind === 'audio'
+                    ? 'audio/webm'
+                    : 'application/octet-stream'
             const mimeOk =
               kind === 'image'
                 ? allowedImageMimes.has(mime)
                 : kind === 'video'
                   ? allowedVideoMimes.has(mime)
-                  : true
+                  : kind === 'audio'
+                    ? allowedAudioMimes.has(mime) || mime.startsWith('audio/')
+                    : true
             const fname = typeof msg.filename === 'string' ? sanitizeFilename(msg.filename) : undefined
             const safeName = !fname || !blockedDocExt.test(fname)
             if (
@@ -503,6 +723,17 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
                 },
                 person,
               )
+          } else if (incomingKind === 'audio') {
+            add(
+              {
+                url: URL.createObjectURL(new Blob([incoming], { type: incomingMime })),
+                mime: incomingMime,
+                kind: 'audio',
+                size: incoming.length,
+                filename: incomingName ?? 'voice-note.webm',
+              },
+              person,
+            )
           } else {
             add(
               {
@@ -551,15 +782,17 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
   }
 
-  async function send(content: Content, file?: File) {
+  async function send(content: Content, file?: File, targetId?: string) {
     if (sending.value) return
     const recipients = [...channels.values()].filter(
-      ({ dc, person }) => person.connected && dc.readyState === 'open',
+      ({ dc, person }) =>
+        (!targetId || person.id === targetId) && person.connected && dc.readyState === 'open',
     )
     const loopbackLocal = !recipients.length && Boolean(selfTest?.())
-    const skipped = !loopbackLocal && recipients.length !== (participants?.().length ?? channels.size)
+    const skipped =
+      !targetId && !loopbackLocal && recipients.length !== (participants?.().length ?? channels.size)
     if (!recipients.length && !loopbackLocal) {
-      error.value = 'Wait for someone to connect.'
+      error.value = targetId ? 'That participant is not connected.' : 'Wait for someone to connect.'
       return
     }
     const now = performance.now()
@@ -572,12 +805,16 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     const id = epoch
     error.value = ''
     sending.value = true
+    const msgId = content.id || makeMsgId()
+    const dmPerson = targetId ? channels.get(targetId)?.person : undefined
+    const isAudioAttempt = !!file && file.type.startsWith('audio/')
     const isGifAttempt = !!file && (file.type === 'image/gif' || /\.gif$/i.test(file.name))
     const isVideoAttempt =
       !!file && (file.type.startsWith('video/') || /\.(mp4|webm|mov|ogv|m4v)$/i.test(file.name))
     const isImageAttempt =
       !!file &&
       !isVideoAttempt &&
+      !isAudioAttempt &&
       (file.type.startsWith('image/') || /\.(gif|png|jpe?g|webp)$/i.test(file.name))
     let failureMsg = isGifAttempt
       ? 'Choose a valid GIF up to 2 MB, 1024 pixels per side and 240 frames. Large animations may need fewer frames.'
@@ -585,7 +822,9 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         ? 'Choose or paste a valid PNG, JPEG, WebP, or GIF image up to 2 MB.'
         : isVideoAttempt
           ? 'Choose a valid MP4, WebM, MOV, or Ogg video up to 20 MB.'
-          : 'Choose a document up to 15 MB.'
+          : isAudioAttempt
+            ? 'Voice note must be under 4 MB.'
+            : 'Choose a document up to 15 MB.'
     try {
       let data: Uint8Array<ArrayBuffer> | undefined
       let mime = 'image/gif'
@@ -594,7 +833,13 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
 
       if (file) {
         filename = sanitizeFilename(file.name)
-        if (isImageAttempt) {
+        if (isAudioAttempt) {
+          if (file.size === 0 || file.size > maxVoiceBytes) throw Error()
+          data = new Uint8Array(await file.arrayBuffer())
+          if (id !== epoch) return
+          mime = file.type || 'audio/webm'
+          kind = 'audio'
+        } else if (isImageAttempt) {
           if (file.size > maxBytes) throw Error()
           data = new Uint8Array(await file.arrayBuffer())
           if (id !== epoch) return
@@ -624,6 +869,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         }
       }
 
+      const wireContent = targetId ? { ...content, id: msgId, dm: true } : { ...content, id: msgId }
       const packet = JSON.stringify(
         data
           ? kind === 'image'
@@ -631,7 +877,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
               ? { size: data.length }
               : { size: data.length, mime }
             : { size: data.length, mime, kind, filename }
-          : content,
+          : wireContent,
       )
       const results = loopbackLocal
         ? [true]
@@ -645,6 +891,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         add(
           data
             ? {
+                id: msgId,
                 url: URL.createObjectURL(
                   new Blob([data], {
                     type: kind === 'file' ? 'application/octet-stream' : mime,
@@ -654,8 +901,10 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
                 kind,
                 size: data.length,
                 filename,
+                dmTo: targetId,
+                dmToName: dmPerson?.name,
               }
-            : content,
+            : { ...content, id: msgId, dmTo: targetId, dmToName: dmPerson?.name },
         )
         if (content.text !== undefined) draft.value = ''
       }
@@ -715,6 +964,65 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
   }
 
+  let lastTyping = 0
+  function notifyTyping(targetId?: string) {
+    const now = performance.now()
+    if (now - lastTyping < 1800) return
+    lastTyping = now
+    broadcastPacket(JSON.stringify({ typing: true }), targetId)
+  }
+
+  function markRead() {
+    for (let i = log.value.length - 1; i >= 0; i--) {
+      const m = log.value[i]
+      if (!m.mine && !m.deleted) {
+        broadcastPacket(JSON.stringify({ readId: m.id }))
+        return
+      }
+    }
+  }
+
+  function reactMessage(msgId: string, emoji: string) {
+    applyReaction(msgId, emoji, 'me')
+    broadcastPacket(JSON.stringify({ react: { id: msgId, emoji } }))
+  }
+
+  function editMessage(msgId: string, text: string) {
+    const clean = text.trim().slice(0, 2000)
+    if (!clean) return
+    applyEdit(msgId, clean)
+    broadcastPacket(JSON.stringify({ edit: { id: msgId, text: clean } }))
+  }
+
+  function deleteMessage(msgId: string) {
+    applyDelete(msgId)
+    broadcastPacket(JSON.stringify({ deleteId: msgId }))
+  }
+
+  function exportTranscript() {
+    const lines = log.value.map((m) => {
+      const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      const dm = m.dmToName ? ` [DM -> ${m.dmToName}]` : ''
+      const body = m.deleted
+        ? '(deleted)'
+        : m.text || (m.poll ? `[Poll] ${m.poll.question}` : `[${m.kind || 'attachment'}]`)
+      return `[${time}] ${m.name}${dm}: ${body}`
+    })
+    const blob = new Blob([lines.join('\n') || 'No messages.\n'], {
+      type: 'text/plain;charset=utf-8',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ripple-chat-${new Date().toISOString().slice(0, 10)}.txt`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function connectedPeers() {
+    return [...channels.values()].filter(({ person }) => person.connected).map(({ person }) => person)
+  }
+
   function clear() {
     epoch++
     log.value.forEach(remove)
@@ -722,9 +1030,32 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     draft.value = error.value = ''
     sending.value = open.value = false
     unread.value = 0
+    typingPeers.value = []
+    for (const t of typingTimers.values()) clearTimeout(t)
+    typingTimers.clear()
     attempts.length = 0
     channels.clear()
   }
-  return { log, unread, open, error, sending, draft, attach, clear, send, sendPoll, votePoll }
+  return {
+    log,
+    unread,
+    open,
+    error,
+    sending,
+    draft,
+    typingPeers,
+    attach,
+    clear,
+    send,
+    sendPoll,
+    votePoll,
+    notifyTyping,
+    markRead,
+    reactMessage,
+    editMessage,
+    deleteMessage,
+    exportTranscript,
+    connectedPeers,
+  }
 }
 export type Messages = ReturnType<typeof useMessages>

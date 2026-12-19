@@ -1,27 +1,125 @@
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import type { useDevices } from './devices'
 import type { Options } from './library'
-export function usePresentation(warn: (message: string) => void) {
+import { createPresenterOverlay, type OverlayMode, type PresenterCompositor } from './presenterOverlay'
+
+export function usePresentation(
+  warn: (message: string) => void,
+  cameraTrack?: () => MediaStreamTrack | null,
+) {
   const supported = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+  const rawStream = shallowRef<MediaStream>()
   const stream = shallowRef<MediaStream>()
+  const shareAudio = ref(true)
+  const hasAudio = ref(false)
+  const overlayMode = ref<OverlayMode>('off')
+  const sourceKind = ref<'screen' | 'camera' | ''>('')
+  let compositor: PresenterCompositor | undefined
   let revision = 0
   const pending = ref(false)
+
+  function rebuildOutput() {
+    compositor?.stop()
+    compositor = undefined
+    const raw = rawStream.value
+    if (!raw) {
+      stream.value = undefined
+      return
+    }
+    const video = raw.getVideoTracks()[0]
+    if (!video || video.readyState === 'ended') {
+      stream.value = undefined
+      return
+    }
+    if (sourceKind.value === 'screen' && overlayMode.value !== 'off') {
+      compositor = createPresenterOverlay(video, cameraTrack?.() ?? null, overlayMode.value)
+      const combined = new MediaStream(compositor.stream.getVideoTracks())
+      for (const a of raw.getAudioTracks()) combined.addTrack(a)
+      stream.value = combined
+    } else {
+      stream.value = raw
+    }
+  }
+
+  watch(overlayMode, () => {
+    if (!rawStream.value || sourceKind.value !== 'screen') return
+    if (compositor && overlayMode.value !== 'off') {
+      compositor.setMode(overlayMode.value)
+    } else {
+      rebuildOutput()
+    }
+  })
+
+  function syncCamera(track: MediaStreamTrack | null) {
+    compositor?.setCamera(track)
+  }
+
   function stop() {
     revision++
     pending.value = false
-    const former = stream.value
+    compositor?.stop()
+    compositor = undefined
+    const former = rawStream.value
+    rawStream.value = undefined
     stream.value = undefined
+    hasAudio.value = false
+    sourceKind.value = ''
     former?.getTracks().forEach((t) => t.stop())
   }
-  async function toggle() {
-    if (stream.value || pending.value) {
+
+  async function toggle(withAudio?: boolean) {
+    if (rawStream.value || pending.value) {
       stop()
       return
     }
+    const useAudio = withAudio ?? shareAudio.value
     const id = ++revision
     pending.value = true
     try {
-      const next = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      const next = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30, max: 60 } },
+        audio: useAudio
+          ? ({
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            } as MediaTrackConstraints)
+          : false,
+      })
+      if (id !== revision) {
+        next.getTracks().forEach((t) => t.stop())
+        return
+      }
+      const track = next.getVideoTracks()[0]
+      if (!track || track.readyState === 'ended') {
+        next.getTracks().forEach((t) => t.stop())
+        return
+      }
+      if ('contentHint' in track) track.contentHint = 'detail'
+      track.onended = () => {
+        if (id === revision) stop()
+      }
+      rawStream.value = next
+      hasAudio.value = next.getAudioTracks().length > 0
+      sourceKind.value = 'screen'
+      rebuildOutput()
+    } catch (e) {
+      if (id === revision && (e as Error).name !== 'NotAllowedError')
+        warn('Screen sharing is unavailable. Check your browser permissions.')
+    } finally {
+      if (id === revision) pending.value = false
+    }
+  }
+
+  async function startSecondCamera(deviceId?: string) {
+    if (rawStream.value || pending.value) stop()
+    const id = ++revision
+    pending.value = true
+    try {
+      const next = await navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : true,
+        audio: false,
+      })
       if (id !== revision) {
         next.getTracks().forEach((t) => t.stop())
         return
@@ -34,16 +132,33 @@ export function usePresentation(warn: (message: string) => void) {
       track.onended = () => {
         if (id === revision) stop()
       }
-      stream.value = next
+      rawStream.value = next
+      hasAudio.value = false
+      sourceKind.value = 'camera'
+      rebuildOutput()
     } catch (e) {
       if (id === revision && (e as Error).name !== 'NotAllowedError')
-        warn('Screen sharing is unavailable. Check your browser permissions.')
+        warn('Could not start second camera. Check camera permissions.')
     } finally {
       if (id === revision) pending.value = false
     }
   }
+
   onBeforeUnmount(stop)
-  return { supported, stream, stop, toggle, pending }
+  return {
+    supported,
+    stream,
+    rawStream,
+    shareAudio,
+    hasAudio,
+    overlayMode,
+    sourceKind,
+    syncCamera,
+    stop,
+    toggle,
+    startSecondCamera,
+    pending,
+  }
 }
 export function useShortcuts(
   active: Ref<boolean>,

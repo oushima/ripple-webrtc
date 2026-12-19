@@ -3,9 +3,19 @@ import { validId } from './invites'
 import { SCENES, STUDIO_DEFAULT_COLOR } from './backgrounds'
 
 export type Entry = { id: string; title: string; date: string; code: string }
+export type CallRecord = {
+  id: string
+  peer: string
+  code: string
+  direction: 'out' | 'in' | 'room'
+  status: 'answered' | 'missed' | 'declined' | 'no-answer'
+  at: string
+  duration: number
+}
 export const defaults = {
   alerts: 'ask',
   push: false,
+  callWaiting: true,
   reactions: true,
   motion: true,
   sounds: true,
@@ -30,6 +40,13 @@ export const defaults = {
   echoCancellation: true,
   noiseSuppression: true,
   autoGainControl: true,
+  studioNoise: false,
+  musicMode: false,
+  spatialAudio: false,
+  hdr: false,
+  autoFrame: false,
+  togetherMode: false,
+  locale: 'en',
   layoutMode: 'Auto',
   fill: true,
   effectsEnabled: true,
@@ -49,11 +66,18 @@ export type Options = typeof defaults
 const dbName = 'ripple-library-v1'
 function open() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(dbName, 1)
+    const req = indexedDB.open(dbName, 2)
     req.onupgradeneeded = () => {
-      const store = req.result.createObjectStore('entries', { keyPath: 'id' })
-      store.createIndex('date', 'date')
-      req.result.createObjectStore('options')
+      const db = req.result
+      if (!db.objectStoreNames.contains('entries')) {
+        const store = db.createObjectStore('entries', { keyPath: 'id' })
+        store.createIndex('date', 'date')
+      }
+      if (!db.objectStoreNames.contains('options')) db.createObjectStore('options')
+      if (!db.objectStoreNames.contains('history')) {
+        const hist = db.createObjectStore('history', { keyPath: 'id' })
+        hist.createIndex('at', 'at')
+      }
     }
     req.onerror = req.onblocked = () => reject(Error('Storage unavailable'))
     req.onsuccess = () => resolve(req.result)
@@ -74,6 +98,7 @@ function access<T>(
 }
 export function useLibrary() {
   const entries = shallowRef<Entry[]>([])
+  const history = shallowRef<CallRecord[]>([])
   const options = reactive({ ...defaults })
   const ready = ref(false)
   const temporary = ref(false)
@@ -95,7 +120,10 @@ export function useLibrary() {
     if (!db) return
     const id = ++revision
     const rows: Entry[] = await access(db, 'entries', 'readonly', (s) => s.index('date').getAll())
-    if (id === revision)
+    const logs: CallRecord[] = db.objectStoreNames.contains('history')
+      ? await access(db, 'history', 'readonly', (s) => s.index('at').getAll())
+      : []
+    if (id === revision) {
       entries.value = rows.filter(
         (row) =>
           validId(row.id) &&
@@ -103,6 +131,18 @@ export function useLibrary() {
           typeof row.date === 'string' &&
           typeof row.code === 'string',
       )
+      history.value = logs
+        .filter(
+          (item) =>
+            validId(item.id) &&
+            typeof item.peer === 'string' &&
+            typeof item.code === 'string' &&
+            typeof item.at === 'string' &&
+            typeof item.duration === 'number',
+        )
+        .reverse()
+        .slice(0, 100)
+    }
   }
   if (channel) channel.onmessage = () => void refresh().catch(fallback)
   async function init() {
@@ -162,10 +202,55 @@ export function useLibrary() {
     if (!remove) rows.push({ ...entry })
     entries.value = rows.sort((a, b) => a.date.localeCompare(b.date))
   }
+  async function logCall(record: CallRecord) {
+    try {
+      if (db && db.objectStoreNames.contains('history')) {
+        await access(db, 'history', 'readwrite', (s) => s.put({ ...record }))
+        const all = await access(db, 'history', 'readonly', (s) => s.index('at').getAll())
+        if (all.length > 100) {
+          for (const stale of all.slice(0, all.length - 100)) {
+            await access(db, 'history', 'readwrite', (s) => s.delete(stale.id))
+          }
+        }
+        await refresh()
+        if (!closed) channel?.postMessage('changed')
+        return
+      }
+    } catch {
+      fallback()
+    }
+    history.value = [record, ...history.value.filter((item) => item.id !== record.id)].slice(0, 100)
+  }
+  async function removeHistory(id: string) {
+    try {
+      if (db && db.objectStoreNames.contains('history')) {
+        await access(db, 'history', 'readwrite', (s) => s.delete(id))
+        await refresh()
+        if (!closed) channel?.postMessage('changed')
+        return
+      }
+    } catch {
+      fallback()
+    }
+    history.value = history.value.filter((item) => item.id !== id)
+  }
+  async function clearHistory() {
+    try {
+      if (db && db.objectStoreNames.contains('history')) {
+        await access(db, 'history', 'readwrite', (s) => s.clear())
+        await refresh()
+        if (!closed) channel?.postMessage('changed')
+        return
+      }
+    } catch {
+      fallback()
+    }
+    history.value = []
+  }
   onBeforeUnmount(() => {
     closed = true
     channel?.close()
     db?.close()
   })
-  return { entries, options, ready, temporary, change }
+  return { entries, history, options, ready, temporary, change, logCall, removeHistory, clearHistory }
 }

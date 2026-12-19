@@ -26,6 +26,7 @@ type hub struct {
 	origin string
 	sync.Mutex
 	rooms map[string]map[string]*client
+	meta  map[string]*roomMeta
 	lines directory
 	turn  *turnProvider
 }
@@ -52,8 +53,12 @@ type event struct {
 	ICEServers json.RawMessage `json:"iceServers,omitempty"`
 	Available  *bool           `json:"available,omitempty"`
 	Reason     string          `json:"reason,omitempty"`
+	Action     string          `json:"action,omitempty"`
 	Pong       bool            `json:"pong,omitempty"`
 	Turn       bool            `json:"turn,omitempty"`
+	Waiting    bool            `json:"waiting,omitempty"`
+	Policy     *roomPolicy     `json:"policy,omitempty"`
+	Mod        json.RawMessage `json:"mod,omitempty"`
 }
 
 var valid = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -71,18 +76,54 @@ func (c *client) enqueue(e event) {
 }
 
 func (h *hub) join(c *client) websocket.StatusCode {
+	status, _, _ := h.joinWithOpts(c, "", "")
+	return status
+}
+
+func (h *hub) joinWithOpts(c *client, passcode, name string) (websocket.StatusCode, bool, string) {
 	h.Lock()
 	defer h.Unlock()
+	if h.meta == nil {
+		h.meta = make(map[string]*roomMeta)
+	}
 	room := h.rooms[c.room]
+	meta := h.meta[c.room]
 	if room == nil {
 		if len(h.rooms) >= 1024 {
-			return websocket.StatusPolicyViolation
+			return websocket.StatusPolicyViolation, false, ""
 		}
 		room = make(map[string]*client)
 		h.rooms[c.room] = room
+		meta = newRoomMeta(c.id)
+		h.meta[c.room] = meta
+	} else if meta == nil {
+		meta = newRoomMeta(c.id)
+		h.meta[c.room] = meta
 	}
-	if room[c.id] != nil {
-		return websocket.StatusTryAgainLater
+	if room[c.id] != nil || meta.waiting[c.id] != nil {
+		return websocket.StatusTryAgainLater, false, ""
+	}
+	if len(room) > 0 {
+		if meta.locked {
+			return 0, false, "locked"
+		}
+		if meta.passcode != "" && passcode != meta.passcode {
+			return 0, false, "passcode"
+		}
+		if meta.lobby {
+			meta.waiting[c.id] = c
+			cleanName := strings.TrimSpace(name)
+			if len(cleanName) > 48 {
+				cleanName = cleanName[:48]
+			}
+			if cleanName == "" {
+				cleanName = "Guest"
+			}
+			meta.waitingNames[c.id] = cleanName
+			c.enqueue(event{Type: "waiting", Room: c.room})
+			h.broadcastRoomStateLocked(c.room)
+			return 0, true, ""
+		}
 	}
 	var ids []string
 	for id, other := range room {
@@ -90,20 +131,59 @@ func (h *hub) join(c *client) websocket.StatusCode {
 		other.enqueue(event{Type: "joined", ID: c.id})
 	}
 	room[c.id] = c
-	c.enqueue(event{Type: "peers", IDs: ids, Pong: true, Turn: h.turn != nil})
-	return 0
+	c.enqueue(event{Type: "peers", IDs: ids, Pong: true, Turn: h.turn != nil, Policy: meta.snapshot()})
+	return 0, false, ""
 }
 
 func (h *hub) leave(c *client) {
 	h.Lock()
 	defer h.Unlock()
 	room := h.rooms[c.room]
+	meta := h.meta[c.room]
+	if meta != nil && meta.waiting[c.id] != nil {
+		delete(meta.waiting, c.id)
+		delete(meta.waitingNames, c.id)
+		h.broadcastRoomStateLocked(c.room)
+		return
+	}
 	delete(room, c.id)
 	if len(room) == 0 {
 		delete(h.rooms, c.room)
+		delete(h.meta, c.room)
+		return
+	}
+	hostChanged := false
+	if meta != nil {
+		delete(meta.cohosts, c.id)
+		if meta.spotlight == c.id {
+			meta.spotlight = ""
+			hostChanged = true
+		}
+		if meta.host == c.id {
+			hostChanged = true
+			// Promote a co-host first, otherwise any remaining participant.
+			nextHost := ""
+			for id := range meta.cohosts {
+				if room[id] != nil {
+					nextHost = id
+					break
+				}
+			}
+			if nextHost == "" {
+				for id := range room {
+					nextHost = id
+					break
+				}
+			}
+			meta.host = nextHost
+			delete(meta.cohosts, nextHost)
+		}
 	}
 	for _, other := range room {
 		other.enqueue(event{Type: "left", ID: c.id})
+	}
+	if hostChanged {
+		h.broadcastRoomStateLocked(c.room)
 	}
 }
 
@@ -156,7 +236,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
 	kind, data, err := conn.Read(handshake)
 	done()
-	var hello struct{ Type, ID, Room, Number string }
+	var hello struct{ Type, ID, Room, Number, Passcode, Name string }
 	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil {
 		conn.Close(websocket.StatusPolicyViolation, "Invalid request")
 		return
@@ -174,8 +254,17 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &client{id, room, make(chan []byte, 128), cancel}
-	if status := h.join(c); status != 0 {
+	status, _, denyReason := h.joinWithOpts(c, hello.Passcode, hello.Name)
+	if status != 0 {
 		conn.Close(status, "Cannot join room")
+		return
+	}
+	if denyReason != "" {
+		msg, _ := json.Marshal(event{Type: "room-denied", Reason: denyReason})
+		timeout, stop := context.WithTimeout(ctx, 2*time.Second)
+		_ = conn.Write(timeout, websocket.MessageText, msg)
+		stop()
+		conn.Close(websocket.StatusNormalClosure, denyReason)
 		return
 	}
 	defer h.leave(c)
@@ -233,6 +322,10 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}()
 			continue
 		}
+		if msg.Type == "mod" {
+			h.handleMod(c, msg.Mod)
+			continue
+		}
 		if msg.To == id || !valid.MatchString(msg.To) || len(msg.Signal) == 0 {
 			return
 		}
@@ -241,8 +334,10 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Lock()
-		if peer := h.rooms[room][msg.To]; peer != nil {
-			peer.enqueue(event{Type: "signal", ID: id, Signal: msg.Signal})
+		if h.rooms[room][id] != nil {
+			if peer := h.rooms[room][msg.To]; peer != nil {
+				peer.enqueue(event{Type: "signal", ID: id, Signal: msg.Signal})
+			}
 		}
 		h.Unlock()
 	}
@@ -265,6 +360,7 @@ func routes(dir, origin string) http.Handler {
 func routesWithHub(dir, origin string, h *hub) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/signal", h)
+	mux.HandleFunc("/api/webhook/meet", h.handleWebhookMeet)
 	declineCORS := func(w http.ResponseWriter, r *http.Request) bool {
 		if origin != "" {
 			w.Header().Set("Vary", "Origin")

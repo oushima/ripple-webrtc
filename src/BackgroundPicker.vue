@@ -184,8 +184,8 @@ function onFileChange(event: Event) {
         ref="fileInput"
         hidden
         type="file"
-        accept="image/*"
-        aria-label="Choose a photo"
+        accept="image/*,video/mp4,video/webm"
+        aria-label="Choose a photo or video"
         @change="onFileChange"
       />
 

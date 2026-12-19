@@ -62,8 +62,9 @@ type line struct {
 	listing *listing
 	*client
 	reservation
-	call *ring
-	busy string
+	call        *ring
+	busy        string
+	callWaiting bool
 }
 type ring struct {
 	dir                      *directory
@@ -251,7 +252,9 @@ func (r *ring) finish(reason string) {
 		if r.caller.busy == "" {
 			r.caller.busy = r.id
 		}
-		r.callee.busy = r.prompt
+		if r.callee.busy == "" {
+			r.callee.busy = r.prompt
+		}
 		if r.room != "" {
 			room = r.room
 		} else {
@@ -316,12 +319,32 @@ func (d *directory) handle(l *line, m event) {
 		if m.Type == "available" && m.ID == l.busy {
 			l.call.finish("cancelled")
 			l.busy = ""
+			l.callWaiting = false
+			return
+		}
+		if m.Type == "busy" && m.ID == l.busy {
+			l.callWaiting = m.Waiting
 			return
 		}
 		if l.call != nil {
 			r := l.call
 			if m.Type == "cancel" && l == r.caller && r.id == m.ID {
 				r.finish("cancelled")
+			} else if l == r.callee && r.prompt == m.ID {
+				switch m.Type {
+				case "ring-ack":
+					r.acked = true
+					if r.ackTimer != nil {
+						r.ackTimer.Stop()
+					}
+				case "accept":
+					if valid.MatchString(m.Room) {
+						r.room = m.Room
+					}
+					r.finish("answered")
+				case "decline":
+					r.finish("declined")
+				}
 			} else if m.Type == "dial" {
 				l.enqueue(event{Type: "unavailable", ID: m.ID})
 			}
@@ -335,6 +358,7 @@ func (d *directory) handle(l *line, m event) {
 		d.conceal(l)
 		l.call.finish("unavailable")
 		l.busy = m.ID
+		l.callWaiting = m.Waiting
 		return
 	}
 	if l.call != nil {
@@ -400,7 +424,8 @@ func (d *directory) handle(l *line, m event) {
 			}
 		}
 	}
-	if next == nil || next == l || next.call != nil || next.busy != "" || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
+	isWaiting := next != nil && next.busy != "" && next.callWaiting && !fromParked
+	if next == nil || next == l || next.call != nil || (next.busy != "" && !isWaiting) || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
 		l.enqueue(event{Type: "unavailable", ID: m.ID})
 		return
 	}
@@ -445,7 +470,7 @@ func (d *directory) handle(l *line, m event) {
 	if fromParked {
 		d.dispatchPush(next.id, next.push, incomingPush, "45", r)
 	} else {
-		next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: display})
+		next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: display, Waiting: isWaiting})
 		if next.push != nil && d.pusher != nil {
 			sub := next.push
 			calleeID := next.id
