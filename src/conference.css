@@ -1765,9 +1765,50 @@ button.tile-hand {
 }
 .shell.compact-call:not(.telephone) {
   font-family: var(--ui);
-  padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  height: 100dvh;
+  min-height: 100dvh;
+  padding: max(12px, var(--safe-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .shell.compact-call:not(.telephone) {
+    height: 100vh;
+    min-height: 100vh;
+  }
+}
+.shell.compact-call:not(.telephone) > main {
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding-block: 12px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.shell.compact-call:not(.telephone) > main > .stage {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 0;
+}
+.shell.compact-call:not(.telephone) > main > .stage > .call-access {
+  flex: none;
+}
+.shell.compact-call:not(.telephone) > main > .stage > .board {
+  flex: 1;
+  min-height: 0;
 }
 .shell.compact-call header {
+  flex: none;
   justify-content: end;
 }
 .shell.compact-call .tools {
@@ -1785,16 +1826,19 @@ button.tile-hand {
   padding: 0 10px;
 }
 .compact-call .stage .controls {
-  left: 50%;
+  position: relative;
+  left: auto;
   right: auto;
-  translate: -50%;
+  bottom: auto;
+  translate: none;
+  align-self: center;
+  flex: none;
   width: max-content;
   max-width: 100%;
   padding: 7px;
   gap: clamp(4px, 1.8vw, 10px);
   border-radius: 24px;
   background: var(--surface);
-  bottom: 0;
 }
 .shell.compact-call .stage .controls .round {
   flex: none;
@@ -1857,6 +1901,15 @@ button.tile-hand {
   min-height: 44px;
 }
 @media (max-height: 500px) {
+  .shell.compact-call:not(.telephone) {
+    padding-block: max(6px, var(--safe-top)) max(6px, env(safe-area-inset-bottom));
+  }
+  .shell.compact-call:not(.telephone) > main {
+    padding-block: 8px 0;
+  }
+  .shell.compact-call:not(.telephone) > main > .stage {
+    gap: 8px;
+  }
   .shell.compact-call .stage .controls {
     padding: 4px;
   }

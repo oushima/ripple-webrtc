@@ -4717,13 +4717,14 @@ header .round.recording {
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
+  gap: clamp(14px, 2.2svh, 22px);
   text-align: center;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: max(calc(var(--safe-top) + 12px), 6svh) max(20px, env(safe-area-inset-right))
-    max(calc(env(safe-area-inset-bottom) + 16px), 4svh) max(20px, env(safe-area-inset-left));
+  padding: max(calc(var(--safe-top) + 12px), 5svh) max(20px, env(safe-area-inset-right))
+    max(calc(env(safe-area-inset-bottom) + 16px), 3.5svh) max(20px, env(safe-area-inset-left));
   --circle: clamp(64px, min(20vw, 9.5svh), 82px);
-  --phone-avatar: clamp(148px, min(56vw, 27svh), 236px);
+  --phone-avatar: clamp(128px, min(50vw, 22svh), 224px);
 }
 .phone-wash {
   position: fixed;
@@ -4848,11 +4849,11 @@ header .round.recording {
 .phone-buttons {
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 3svh, 28px);
+  gap: clamp(14px, 2.6svh, 26px);
   width: min(100%, 372px);
   align-items: center;
   position: relative;
-  margin: 12px 0 0;
+  margin: 0;
   flex-shrink: 0;
 }
 .phone-buttons.swap-leave-active {

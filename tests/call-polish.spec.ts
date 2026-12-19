@@ -717,10 +717,24 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   const declineBtn = (await p.locator('.phone-screen .decline-phone').boundingBox())!
   expect(declineBtn.height).toBeGreaterThanOrEqual(54)
 
-  // Answer -> mobile call puts Chat in the bottom dock (not top header)
+  // Phone avatar never presses against the camera notice even on iOS Safari heights (390x660)
+  await p.setViewportSize({ width: 390, height: 660 })
+  const safariCameraBox = (await p.locator('.phone-screen .phone-camera').boundingBox())!
+  const safariAvatarBox = (await avatar.boundingBox())!
+  expect(safariAvatarBox.y - (safariCameraBox.y + safariCameraBox.height)).toBeGreaterThanOrEqual(12)
+  await p.setViewportSize({ width: 390, height: 844 })
+
+  // Answer -> mobile call puts Chat in the bottom dock (not top header) and centers the two tiles vertically
   await button(p, 'Answer').click()
   await expect(p.locator('.stage .controls .chat-open')).toBeVisible()
   await expect(p.locator('header .tools .chat-open')).toHaveCount(0)
+  await expect(p.locator('.board .tile')).toHaveCount(2)
+  const headerBox = (await p.locator('.shell.compact-call > header').boundingBox())!
+  const boardBox = (await p.locator('.shell.compact-call .board').boundingBox())!
+  const controlsBox = (await p.locator('.shell.compact-call .stage .controls').boundingBox())!
+  const topGap = boardBox.y - (headerBox.y + headerBox.height)
+  const bottomGap = controlsBox.y - (boardBox.y + boardBox.height)
+  expect(Math.abs(topGap - bottomGap)).toBeLessThanOrEqual(1)
 
   // Open Chat -> full-height mobile sheet, 2-row composer, dark text on sent green bubble
   await p.locator('.stage .controls .chat-open').click()
