@@ -8,7 +8,7 @@ export const defaults = {
   push: false,
   reactions: true,
   motion: true,
-  sounds: false,
+  sounds: true,
   announce: 'Off',
   language: 'en-US',
   size: 'Default',

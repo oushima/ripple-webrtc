@@ -41,11 +41,11 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       /* The browser may have revoked control of audio routing. */
     }
   }
-  function selectSession(purpose: Purpose) {
-    if (inCall() || purpose === 'cue' || purpose === 'ringback') return
+  function selectSession() {
+    if (inCall()) return
     try {
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
-      if (session?.type !== 'auto') return
+      if (!session || (session.type !== 'auto' && session.type !== 'ambient')) return
       session.type = 'playback'
       borrowed = session
     } catch {
@@ -232,11 +232,15 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     }
     return readyMusic(tone, cached.audio, item)
   }
+  const keepWarmOnIos = () =>
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
   function park() {
     window.clearTimeout(idle)
-    if (stopped || !ctx || current) return
+    if (stopped || !ctx || current || keepWarmOnIos()) return
     idle = window.setTimeout(() => {
-      if (current || ctx?.state !== 'running' || suspension) return
+      if (current || ctx?.state !== 'running' || suspension || keepWarmOnIos()) return
       const task = ctx
         .suspend()
         .catch(() => {})
@@ -336,6 +340,23 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       blocked.value = true
     }
   }
+  function warmHardware(audio: AudioContext) {
+    if (!keepWarmOnIos()) return
+    try {
+      const osc = audio.createOscillator()
+      const zero = audio.createGain()
+      zero.gain.value = 0
+      osc.connect(zero).connect(audio.destination)
+      osc.start()
+      osc.stop(audio.currentTime + 0.001)
+      osc.onended = () => {
+        osc.disconnect()
+        zero.disconnect()
+      }
+    } catch {
+      /* Ignore synthetic AudioContext mocks without createOscillator. */
+    }
+  }
   function prime(event: Event) {
     if (!event.isTrusted || armed.value || !settings.volume || (!settings.ring && !settings.effects))
       return
@@ -347,6 +368,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       return
     const audio = unlock()
     if (!audio) return
+    warmHardware(audio)
     void resume(audio, true)
       .then(() => {
         if (ctx !== audio) return
@@ -463,6 +485,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     if (purpose === 'preview' && typeof tone !== 'string') previewing.value = tone.name
     let timeout = 0
     try {
+      selectSession()
       const [data, outputReady] = await Promise.race([
         Promise.all([buffer(tone, item), destination(audio, item), resume(audio, gesture)]),
         new Promise<never>((_, reject) => {
@@ -471,6 +494,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       ])
       if (current !== item) return
       if (!outputReady) {
+        restoreSession()
         if (purpose === 'check') checkFailed.value = true
         if (purpose === 'preview')
           failure.value = 'This output cannot play sounds. Choose System default in Audio devices.'
@@ -505,7 +529,8 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
         previewing.value = ''
         park()
       }
-      selectSession(purpose)
+      selectSession()
+      if (gesture) warmHardware(audio)
       source.start()
       armed.value = true
       blocked.value = false
@@ -574,7 +599,6 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       !settings.volume ||
       document.hidden ||
       stopped ||
-      !ctx ||
       quiet.value ||
       line.value === 'incoming' ||
       line.value === 'ringing'

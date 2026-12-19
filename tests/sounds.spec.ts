@@ -1097,3 +1097,48 @@ test('late rendering cannot restart a cancelled sound', async ({ page: p }) => {
   await expect(button(p, 'Dial')).toBeVisible()
   expect(await p.evaluate(() => window.audioEvents.length)).toBe(0)
 })
+
+test('iOS Home Screen PWA plays sound effects and ringtones in playback session and keeps AudioContext warm', async ({
+  page: p,
+}) => {
+  const { defaults } = await import('../src/library')
+  expect(defaults.sounds).toBe(true)
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Safari', configurable: true })
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true })
+    let type = 'auto'
+    const sessions: string[] = []
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: {
+        get type() {
+          return type
+        },
+        set type(value: string) {
+          type = value
+          sessions.push(value)
+          document.body.dataset.sessions = sessions.join(',')
+        },
+      },
+    })
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = new Proxy(start, {
+      apply(fn, source, args) {
+        if (source.context instanceof AudioContext && source.buffer)
+          document.body.dataset.cueSession = type
+        return Reflect.apply(fn, source, args)
+      },
+    })
+  })
+  await start(p)
+  await listen(p)
+  await p.locator('.your-number').click()
+  await expect
+    .poll(() => p.evaluate(() => window.audioEvents.filter((e) => !e.loop && e.peak > 0).length))
+    .toBeGreaterThanOrEqual(1)
+  await expect(p.locator('body')).toHaveAttribute('data-cue-session', 'playback')
+  // Wait longer than the 900ms desktop idle park window: iOS standalone PWA keeps AudioContext warm.
+  await p.waitForTimeout(1100)
+  expect(await p.evaluate(() => window.toneContext?.state)).toBe('running')
+})

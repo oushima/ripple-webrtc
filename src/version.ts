@@ -84,7 +84,7 @@ export function watchBuildUpdates(isBusy: () => boolean) {
       return
     }
     const now = Date.now()
-    if (!force && now - lastChecked < 15000) return
+    if (!force && now - lastChecked < 2000) return
     checking = true
     lastChecked = now
     try {

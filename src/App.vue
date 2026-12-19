@@ -351,11 +351,7 @@ watch(
     if (phoneName.value === 'Rejoining') phoneName.value = code
   },
 )
-const sound = useSounds(
-  line,
-  speakerId,
-  () => active.value || ['starting', 'on', 'paused'].includes(state.audio),
-)
+const sound = useSounds(line, speakerId, () => ['starting', 'on', 'paused'].includes(state.audio))
 watch(mirrorForOthers, () => call.update())
 watch([active, count], ([live, n], [was, before]) => {
   if (!live && was) sound.cue('end')
