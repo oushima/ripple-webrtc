@@ -36,6 +36,7 @@ import type { BreakoutRoom, Person, RoomPolicy } from './call'
 import type { QaItem } from './collab'
 import type { SafetyNumber } from './e2ee'
 import { encodedTransformSupported } from './e2ee'
+import { stickers } from './messages'
 import type { InviteState } from './dial'
 import type { LayoutMode } from './layout'
 import type { Options } from './library'
@@ -696,11 +697,24 @@ function onTouchStart(e: TouchEvent) {
             <div class="mod-card">
               <h3>Safety number (SAS)</h3>
               <p class="rail-note">
-                Compare these 6 emojis aloud with other participants to verify end-to-end DTLS
+                Compare these 6 stickers aloud with other participants to verify end-to-end DTLS
                 certificates with zero interception.
               </p>
               <div v-if="safetyNumber" class="safety-box">
-                <div class="safety-emojis">{{ safetyNumber.emojis.join(' ') }}</div>
+                <div class="safety-stickers">
+                  <svg
+                    v-for="(face, idx) in safetyNumber.faces"
+                    :key="idx"
+                    viewBox="0 0 100 100"
+                    class="sticker safety-sticker"
+                    :class="'pose-' + (face % 4)"
+                    role="img"
+                    :aria-label="stickers[face]"
+                  >
+                    <title>{{ stickers[face] }}</title>
+                    <use :href="'#face-' + face" />
+                  </svg>
+                </div>
                 <code class="safety-hex">{{ safetyNumber.hex }}</code>
               </div>
               <p v-else class="rail-note">Connect with a participant to generate a safety number.</p>

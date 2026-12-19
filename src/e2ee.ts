@@ -1,78 +1,13 @@
 // Verifiable End-to-End Security (100% client-side, $0 to run):
-// 1. Short Authentication String (SAS) 6-emoji + hex Safety Number derived from
+// 1. Short Authentication String (SAS) 6-sticker + hex Safety Number derived from
 //    the sorted local + remote DTLS certificate fingerprints of active peer connections.
 // 2. Optional WebRTC Encoded Transform E2EE (AES-256-GCM frame encryption via
 //    createEncodedStreams on Chromium/WebKit when a shared room passphrase is set).
 
-const SAS_EMOJIS = [
-  '🌿',
-  '🌊',
-  '🔥',
-  '⚡',
-  '🌙',
-  '☀️',
-  '⭐',
-  '🌈',
-  '🦊',
-  '🐳',
-  '🦉',
-  '🦋',
-  '🐢',
-  '🐝',
-  '🐙',
-  '🦄',
-  '🍎',
-  '🍋',
-  '🍉',
-  '🍒',
-  '🥑',
-  '🌶️',
-  '🍯',
-  '🥨',
-  '🎸',
-  '🎺',
-  '🎻',
-  '🎹',
-  '🎯',
-  '🧭',
-  '⚓',
-  '🚀',
-  '💎',
-  '🔑',
-  '🛡️',
-  '🔮',
-  '🎈',
-  '🧩',
-  '📚',
-  '🏆',
-  '🏔️',
-  '🏝️',
-  '🌋',
-  '🌵',
-  '🌻',
-  '🍄',
-  '🍁',
-  '❄️',
-  '🚲',
-  '⛵',
-  '🚂',
-  '✈️',
-  '🛸',
-  '⏰',
-  '💡',
-  '📷',
-  '🎲',
-  '♟️',
-  '🎨',
-  '🎭',
-  '🧬',
-  '🧲',
-  '🔔',
-  '🎁',
-]
+import { stickers } from './messages'
 
 export interface SafetyNumber {
-  emojis: string[]
+  faces: number[]
   hex: string
   peerCount: number
 }
@@ -98,16 +33,16 @@ export async function computeSafetyNumber(
   const digest = new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material)),
   )
-  const emojis: string[] = []
+  const faces: number[] = []
   for (let i = 0; i < 6; i++) {
-    emojis.push(SAS_EMOJIS[digest[i] % SAS_EMOJIS.length])
+    faces.push(digest[i] % stickers.length)
   }
   const hexGroups: string[] = []
   for (let i = 0; i < 16; i += 2) {
     hexGroups.push(digest[i].toString(16).padStart(2, '0') + digest[i + 1].toString(16).padStart(2, '0'))
   }
   return {
-    emojis,
+    faces,
     hex: hexGroups.join(' ').toUpperCase(),
     peerCount: connections.length,
   }

@@ -25,6 +25,7 @@ import {
 import Icon from './Icon.vue'
 import {
   prepareChatImage,
+  quickStickers,
   stickers,
   type ChatPoll,
   type Message,
@@ -58,8 +59,9 @@ const { log, draft, error, sending, unread, open, typingPeers } = props.messages
 const dmTargetId = ref('')
 const replyingTo = ref<ReplyRef | null>(null)
 const editingMsg = ref<{ id: string; text: string } | null>(null)
-const quickEmojis = ['👍', '❤️', '😂', '🔥', '👏']
+const quickFaces = quickStickers.slice(0, 5)
 const activeToolMsgId = ref('')
+const reactPickerMsgId = ref('')
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 const fullTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 function formatMsgTime(at: number) {
@@ -68,25 +70,34 @@ function formatMsgTime(at: number) {
 function formatMsgFull(at: number) {
   return fullTimeFmt.format(at || Date.now())
 }
+function clearMessageTools() {
+  activeToolMsgId.value = ''
+  reactPickerMsgId.value = ''
+}
 function onMessageTap(m: Message, e: MouseEvent) {
   if (m.deleted) return
   if ((e.target as Element)?.closest('a, button, audio, video, input, textarea, select')) return
+  reactPickerMsgId.value = ''
   activeToolMsgId.value = activeToolMsgId.value === m.id ? '' : m.id
 }
-function pickQuickEmoji(msgId: string, emoji: string) {
-  props.messages.reactMessage(msgId, emoji)
-  activeToolMsgId.value = ''
+function pickQuickFace(msgId: string, face: number) {
+  props.messages.reactMessage(msgId, face)
+  clearMessageTools()
+}
+function toggleReactPicker(msgId: string) {
+  reactPickerMsgId.value = reactPickerMsgId.value === msgId ? '' : msgId
+  activeToolMsgId.value = reactPickerMsgId.value ? msgId : ''
 }
 function triggerReply(m: Message) {
-  activeToolMsgId.value = ''
+  clearMessageTools()
   startReply(m)
 }
 function triggerEdit(m: Message) {
-  activeToolMsgId.value = ''
+  clearMessageTools()
   startEdit(m)
 }
 function triggerDelete(msgId: string) {
-  activeToolMsgId.value = ''
+  clearMessageTools()
   props.messages.deleteMessage(msgId)
 }
 const recordingVoice = ref(false)
@@ -1108,26 +1119,48 @@ function face(index: number) {
         role="log"
         aria-label="Call messages"
         aria-live="polite"
-        @click.self="activeToolMsgId = ''"
+        @click.self="clearMessageTools"
       >
         <TransitionGroup name="msg">
           <div
             v-for="m in log"
             :key="m.key"
             class="message"
-            :class="{ mine: m.mine, 'has-poll': !!m.poll, 'tools-open': activeToolMsgId === m.id }"
+            :class="{
+              mine: m.mine,
+              'has-poll': !!m.poll,
+              'tools-open': activeToolMsgId === m.id || reactPickerMsgId === m.id,
+            }"
             @click="onMessageTap(m, $event)"
           >
             <div v-if="!m.deleted" class="chat-msg-tools" role="toolbar" aria-label="Message actions">
               <button
-                v-for="e in quickEmojis"
-                :key="e"
+                v-for="face in quickFaces"
+                :key="face"
                 type="button"
                 class="chat-tool-emoji"
-                :aria-label="'React ' + e"
-                @click.stop="pickQuickEmoji(m.id, e)"
+                :title="stickers[face]"
+                :aria-label="'React ' + stickers[face]"
+                @click.stop="pickQuickFace(m.id, face)"
               >
-                {{ e }}
+                <svg
+                  viewBox="0 0 100 100"
+                  class="sticker chat-tool-sticker"
+                  :class="'pose-' + (face % 4)"
+                  aria-hidden="true"
+                >
+                  <use :href="'#face-' + face" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="chat-tool-btn"
+                title="More reactions"
+                aria-label="More reactions"
+                :aria-expanded="reactPickerMsgId === m.id"
+                @click.stop="toggleReactPicker(m.id)"
+              >
+                <Icon :icon="Smile" />
               </button>
               <span class="chat-tool-sep" aria-hidden="true" />
               <button
@@ -1160,6 +1193,34 @@ function face(index: number) {
                 <Icon :icon="Trash2" />
               </button>
             </div>
+            <Transition name="pop">
+              <div
+                v-if="!m.deleted && reactPickerMsgId === m.id"
+                class="chat-react-picker"
+                role="group"
+                aria-label="Choose a reaction sticker"
+                @click.stop
+              >
+                <button
+                  v-for="(label, idx) in stickers"
+                  :key="label"
+                  type="button"
+                  class="chat-tool-emoji"
+                  :title="label"
+                  :aria-label="label"
+                  @click.stop="pickQuickFace(m.id, idx)"
+                >
+                  <svg
+                    viewBox="0 0 100 100"
+                    class="sticker chat-tool-sticker"
+                    :class="'pose-' + (idx % 4)"
+                    aria-hidden="true"
+                  >
+                    <use :href="'#face-' + idx" />
+                  </svg>
+                </button>
+              </div>
+            </Transition>
 
             <div class="chat-msg-head" :class="{ mine: m.mine }">
               <span v-if="!m.mine || m.dmTo" class="chat-msg-author">
@@ -1397,14 +1458,23 @@ function face(index: number) {
                 class="chat-msg-reactions"
               >
                 <button
-                  v-for="(voters, emoji) in m.reactions"
-                  :key="emoji"
+                  v-for="(voters, faceKey) in m.reactions"
+                  :key="faceKey"
                   type="button"
                   class="chat-react-pill"
                   :class="{ active: voters.includes('me') }"
-                  @click.stop="props.messages.reactMessage(m.id, String(emoji))"
+                  :title="stickers[Number(faceKey)] || 'Reaction'"
+                  :aria-label="(stickers[Number(faceKey)] || 'Reaction') + ' ' + voters.length"
+                  @click.stop="props.messages.reactMessage(m.id, Number(faceKey))"
                 >
-                  <span class="chat-react-emoji">{{ emoji }}</span>
+                  <svg
+                    viewBox="0 0 100 100"
+                    class="sticker chat-react-sticker"
+                    :class="'pose-' + (Number(faceKey) % 4)"
+                    aria-hidden="true"
+                  >
+                    <use :href="'#face-' + Number(faceKey)" />
+                  </svg>
                   <span class="chat-react-count">{{ voters.length }}</span>
                 </button>
               </TransitionGroup>

@@ -557,10 +557,11 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
           if (
             msg?.react &&
             typeof msg.react.id === 'string' &&
-            typeof msg.react.emoji === 'string' &&
-            msg.react.emoji.length <= 16
+            Number.isInteger(Number(msg.react.face ?? msg.react.emoji)) &&
+            Number(msg.react.face ?? msg.react.emoji) >= 0 &&
+            Number(msg.react.face ?? msg.react.emoji) < stickers.length
           ) {
-            applyReaction(msg.react.id, msg.react.emoji, person.id)
+            applyReaction(msg.react.id, String(Number(msg.react.face ?? msg.react.emoji)), person.id)
             return
           }
           if (
@@ -1022,9 +1023,11 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
   }
 
-  function reactMessage(msgId: string, emoji: string) {
-    applyReaction(msgId, emoji, 'me')
-    broadcastPacket(JSON.stringify({ react: { id: msgId, emoji } }))
+  function reactMessage(msgId: string, face: number) {
+    if (!Number.isInteger(face) || face < 0 || face >= stickers.length) return
+    const key = String(face)
+    applyReaction(msgId, key, 'me')
+    broadcastPacket(JSON.stringify({ react: { id: msgId, face } }))
   }
 
   function editMessage(msgId: string, text: string) {
