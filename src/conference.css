@@ -1187,7 +1187,7 @@
   background: rgb(15 23 42 / 0.08);
 }
 .rail-body > button,
-.timer-form button,
+.timer-form > button,
 .meeting-invite .panel-primary {
   height: 64px;
   flex: none;
@@ -1267,7 +1267,7 @@
   -webkit-appearance: none;
   margin: 0;
 }
-.timer-form button {
+.timer-form > button {
   grid-column: 1 / -1;
 }
 .shell .meeting-invite {

@@ -1588,7 +1588,7 @@ const panelProps = computed(() => ({
   onToggleCaptions: caption,
   onSpeaker: chooseSpeaker,
   onTest: sound.test,
-  onBackground: () => toggleBackground(),
+  onBackground: () => openBackgroundModal(),
   onNotify: notifyChoice,
   onInstall: () => void installApp(),
   onChangeOptions: (fields: Partial<typeof prefs>) => Object.assign(prefs, fields),
@@ -1683,12 +1683,20 @@ const backLabel = computed(() => {
   return prev
 })
 function openSettingsPage(page: SettingsPageName) {
-  if (pane.value === page) return
+  if (pane.value === page && inSettings.value && dialog.value?.open && !closing.value) return
+  settingsQuery.value = ''
   if (page === 'Your name') loadProfileDraft()
   if (page === 'Audio devices') void devices.listAudio()
   trail.value = []
   fromSettingsRail.value = true
+  backgroundAsModal.value = false
   show(page, 'root')
+}
+const backgroundAsModal = ref(false)
+function openBackgroundModal() {
+  backgroundAsModal.value = true
+  fromSettingsRail.value = false
+  show('Background')
 }
 // Effects opened from Settings slides in beside the rail as a page of Settings (with Back), instead
 // of replacing Settings with a separate sheet (owner, 18 Dec 2026).
@@ -1744,7 +1752,9 @@ function openFirstSearchMatch(mobile: boolean) {
 }
 const rail = computed(
   () =>
-    conference.value && (pane.value === 'Chat' || (pane.value === 'Background' && !inSettings.value)),
+    conference.value &&
+    (pane.value === 'Chat' ||
+      (pane.value === 'Background' && !inSettings.value && !backgroundAsModal.value)),
 )
 const leftRail = computed(() => conference.value && panel.value === 'Meeting details')
 const rightRail = computed(
@@ -2118,6 +2128,7 @@ function show(value: Pane, direction?: 'forward' | 'back' | 'root') {
   problem.value = ''
   copied.value = false
   closing.value = false
+  if (value !== 'Background') backgroundAsModal.value = false
   pane.value = value
   previous ??= document.activeElement as HTMLElement
   panel.value = ''
@@ -2129,10 +2140,11 @@ let backgroundShownAt = 0
 function toggleBackground() {
   // A second trigger right after opening (a double click or a repeated event) must not close it.
   const settled = performance.now() - backgroundShownAt > 180
-  if (pane.value === 'Background' && dialog.value?.open && !closing.value) {
+  if (pane.value === 'Background' && !backgroundAsModal.value && dialog.value?.open && !closing.value) {
     if (settled) hide()
     return
   }
+  backgroundAsModal.value = false
   backgroundShownAt = performance.now()
   show('Background')
 }
@@ -3500,7 +3512,7 @@ function mobileRaise() {
             :devices="devices"
             @test="sound.test"
             @speaker="chooseSpeaker"
-            @background="toggleBackground()"
+            @background="openBackgroundModal()"
           />
         </template>
         <Transition name="pop">
@@ -3789,7 +3801,7 @@ function mobileRaise() {
           v-if="presentation.supported"
           title="Background"
           aria-label="Background"
-          :aria-pressed="pane === 'Background' && !inSettings && !closing"
+          :aria-pressed="pane === 'Background' && rail && !closing"
           @click="toggleBackground()"
         >
           <Icon :icon="Sparkles" />
@@ -3877,7 +3889,7 @@ function mobileRaise() {
       @end="endMeeting"
       @speaker="chooseSpeaker"
       @test="sound.test"
-      @background="toggleBackground()"
+      @background="openBackgroundModal()"
       @settings="openSettings($event)"
       @caption="caption"
       @language="openSettings('Captions')"

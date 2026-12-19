@@ -782,11 +782,25 @@ function onTouchStart(e: TouchEvent) {
               }}
             </h2>
             <form v-else class="timer-form" @submit.prevent="timer.start(min * 60 + sec)">
-              <label
-                >Minutes<input v-model.number="min" type="number" min="0" max="5998" required
+              <label for="timer-min"
+                >Minutes<Stepper
+                  v-model="min"
+                  editable
+                  full
+                  input-id="timer-min"
+                  :min="0"
+                  :max="5998"
+                  label="Minutes"
               /></label>
-              <label
-                >Seconds<input v-model.number="sec" type="number" min="0" max="59" required
+              <label for="timer-sec"
+                >Seconds<Stepper
+                  v-model="sec"
+                  editable
+                  full
+                  input-id="timer-sec"
+                  :min="0"
+                  :max="59"
+                  label="Seconds"
               /></label>
               <button type="submit" class="panel-primary" :disabled="!(min || sec)">Start</button>
             </form>

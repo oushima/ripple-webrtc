@@ -9,12 +9,18 @@ const props = withDefaults(
     max?: number
     step?: number
     label?: string
+    editable?: boolean
+    inputId?: string
+    full?: boolean
   }>(),
   {
     min: 0,
     max: 99,
     step: 1,
     label: 'Value',
+    editable: false,
+    inputId: undefined,
+    full: false,
   },
 )
 
@@ -32,17 +38,29 @@ function inc() {
   if (props.modelValue < props.max) emit('update:modelValue', clamp(props.modelValue + props.step))
 }
 
+function onInput(e: Event) {
+  const el = e.target as HTMLInputElement
+  const raw = el.value.replace(/[^\d]/g, '')
+  if (!raw) {
+    emit('update:modelValue', props.min)
+    return
+  }
+  const next = clamp(Number(raw))
+  emit('update:modelValue', next)
+  if (el.value !== String(next)) el.value = String(next)
+}
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+  if (e.key === 'ArrowUp' || (!props.editable && e.key === 'ArrowRight')) {
     e.preventDefault()
     inc()
-  } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+  } else if (e.key === 'ArrowDown' || (!props.editable && e.key === 'ArrowLeft')) {
     e.preventDefault()
     dec()
-  } else if (e.key === 'Home') {
+  } else if (!props.editable && e.key === 'Home') {
     e.preventDefault()
     emit('update:modelValue', props.min)
-  } else if (e.key === 'End') {
+  } else if (!props.editable && e.key === 'End') {
     e.preventDefault()
     emit('update:modelValue', props.max)
   }
@@ -51,12 +69,13 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div
     class="ripple-stepper"
-    role="spinbutton"
-    tabindex="0"
-    :aria-label="label"
-    :aria-valuemin="min"
-    :aria-valuemax="max"
-    :aria-valuenow="modelValue"
+    :class="{ full }"
+    :role="editable ? undefined : 'spinbutton'"
+    :tabindex="editable ? undefined : 0"
+    :aria-label="editable ? undefined : label"
+    :aria-valuemin="editable ? undefined : min"
+    :aria-valuemax="editable ? undefined : max"
+    :aria-valuenow="editable ? undefined : modelValue"
     @keydown="onKeydown"
   >
     <button
@@ -69,7 +88,18 @@ function onKeydown(e: KeyboardEvent) {
     >
       <Icon :icon="Minus" />
     </button>
-    <span class="ripple-stepper-val">{{ modelValue }}</span>
+    <input
+      v-if="editable"
+      :id="inputId"
+      class="ripple-stepper-input"
+      type="text"
+      inputmode="numeric"
+      pattern="[0-9]*"
+      :aria-label="label"
+      :value="String(modelValue)"
+      @input="onInput"
+    />
+    <span v-else class="ripple-stepper-val">{{ modelValue }}</span>
     <button
       type="button"
       class="ripple-stepper-btn"

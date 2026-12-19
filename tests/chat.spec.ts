@@ -299,3 +299,65 @@ test('copy-pasting a GIF from browser HTML or pasting a GIF URL transforms into 
     await page.close()
   }
 })
+
+test('message reaction menu triggers only on hovering message content, not empty row space', async ({
+  browser,
+}) => {
+  const a = await user(browser, 'River'),
+    b = await user(await guests(browser), 'Moon')
+  try {
+    await button(a, 'Create invite').click()
+    await direct(a, b)
+    await connected(a, 1)
+    await button(a, 'Chat').click()
+    await button(a, 'Stickers').click()
+    await button(a, 'Soldier').click()
+    await a.getByLabel('Message', { exact: true }).fill('@Guest')
+    await button(a, 'Send message').click()
+
+    const convBox = (await a.locator('.conversation').boundingBox())!
+    const stickerMsg = a.locator('.message').nth(0)
+    const sticker = stickerMsg.locator('> .sticker')
+    const stickerTools = stickerMsg.locator('.chat-msg-tools')
+    const stickerBox = (await sticker.boundingBox())!
+
+    // Hovering empty space to the left of the sticker must not open its menu
+    await a.mouse.move(convBox.x + 12, stickerBox.y + stickerBox.height / 2)
+    await expect.poll(() => stickerTools.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+
+    // Hovering the sticker itself opens the menu cleanly above it
+    await sticker.hover()
+    await expect.poll(() => stickerTools.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+    await expect
+      .poll(() => stickerTools.evaluate((el) => getComputedStyle(el).pointerEvents))
+      .toBe('auto')
+
+    const msg = a.locator('.message').nth(1)
+    const bubble = msg.locator('.bubble')
+    const tools = msg.locator('.chat-msg-tools')
+    await expect(bubble).toHaveText('@Guest')
+    const bubbleBox = (await bubble.boundingBox())!
+
+    // Hovering empty space to the left of the green bubble must not trigger the menu
+    await a.mouse.move(convBox.x + 12, bubbleBox.y + bubbleBox.height / 2)
+    await expect.poll(() => tools.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+    await expect.poll(() => tools.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
+
+    // Hovering directly over the green bubble opens the menu cleanly above it without overlapping
+    await bubble.hover()
+    await expect.poll(() => tools.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+    const toolsBox = (await tools.boundingBox())!
+    expect(toolsBox.y + toolsBox.height).toBeLessThanOrEqual(bubbleBox.y + 1)
+
+    // Moving cursor from the bubble up onto the toolbar keeps the menu open
+    await a.mouse.move(toolsBox.x + 14, toolsBox.y + toolsBox.height / 2, { steps: 6 })
+    await expect.poll(() => tools.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+
+    // Moving cursor away into empty space closes the menu
+    await a.mouse.move(convBox.x + 12, bubbleBox.y + bubbleBox.height / 2)
+    await expect.poll(() => tools.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})

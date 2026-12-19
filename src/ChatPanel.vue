@@ -63,7 +63,12 @@ const replyingTo = ref<ReplyRef | null>(null)
 const editingMsg = ref<{ id: string; text: string } | null>(null)
 const quickFaces = quickStickers.slice(0, 5)
 const activeToolMsgId = ref('')
+const hoveredToolMsgId = ref('')
 const reactPickerMsgId = ref('')
+const toolsBelow = ref(false)
+let hoverCloseTimer = 0
+const MSG_HOVER_TARGET =
+  '.bubble, .chat-reply-quote, .chat-link-card, .message > .sticker, .chat-poll-card, .chat-voice-card, .chat-video-card, .chat-file-card, .gif, .chat-msg-tools'
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 const fullTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 function formatMsgTime(at: number) {
@@ -73,14 +78,55 @@ function formatMsgFull(at: number) {
   return fullTimeFmt.format(at || Date.now())
 }
 function clearMessageTools() {
+  clearTimeout(hoverCloseTimer)
+  hoverCloseTimer = 0
   activeToolMsgId.value = ''
+  hoveredToolMsgId.value = ''
   reactPickerMsgId.value = ''
+  toolsBelow.value = false
+}
+function shouldPlaceToolsBelow(msgEl: HTMLElement | null) {
+  const wrapRect = scroll.value?.getBoundingClientRect()
+  const msgRect = msgEl?.getBoundingClientRect()
+  return !!(wrapRect && msgRect && msgRect.top - wrapRect.top < 42)
+}
+function onMessagePointerOver(m: Message, e: PointerEvent) {
+  if (m.deleted || e.pointerType === 'touch') return
+  const target = e.target as Element | null
+  if (!target?.closest(MSG_HOVER_TARGET)) return
+  clearTimeout(hoverCloseTimer)
+  hoverCloseTimer = 0
+  if (hoveredToolMsgId.value !== m.id) {
+    toolsBelow.value = shouldPlaceToolsBelow(e.currentTarget as HTMLElement | null)
+    hoveredToolMsgId.value = m.id
+  }
+}
+function onMessagePointerOut(m: Message, e: PointerEvent) {
+  if (e.pointerType === 'touch' || hoveredToolMsgId.value !== m.id) return
+  const next = e.relatedTarget as Element | null
+  const msgEl = e.currentTarget as HTMLElement | null
+  if (next && msgEl?.contains(next) && next.closest(MSG_HOVER_TARGET)) return
+  clearTimeout(hoverCloseTimer)
+  hoverCloseTimer = window.setTimeout(() => {
+    hoverCloseTimer = 0
+    if (hoveredToolMsgId.value === m.id) hoveredToolMsgId.value = ''
+  }, 180)
 }
 function onMessageTap(m: Message, e: MouseEvent) {
   if (m.deleted) return
+  if (e.target === e.currentTarget) {
+    clearMessageTools()
+    return
+  }
   if ((e.target as Element)?.closest('a, button, audio, video, input, textarea, select')) return
+  if (window.getSelection()?.toString()) return
   reactPickerMsgId.value = ''
-  activeToolMsgId.value = activeToolMsgId.value === m.id ? '' : m.id
+  if (activeToolMsgId.value === m.id) {
+    clearMessageTools()
+    return
+  }
+  toolsBelow.value = shouldPlaceToolsBelow(e.currentTarget as HTMLElement | null)
+  activeToolMsgId.value = m.id
 }
 function pickQuickFace(msgId: string, face: number) {
   props.messages.reactMessage(msgId, face)
@@ -675,6 +721,10 @@ function onDocumentPointerDown(e: PointerEvent) {
     const insideMention = el?.closest('.mention-menu, .compose-pill')
     if (!insideMention) mentionDismissed.value = true
   }
+  if (activeToolMsgId.value || reactPickerMsgId.value) {
+    const insideTools = el?.closest('.chat-msg-tools, .chat-react-picker, .message.tools-open')
+    if (!insideTools) clearMessageTools()
+  }
 }
 
 function onDocumentKeyDown(e: KeyboardEvent) {
@@ -699,6 +749,10 @@ function onDocumentKeyDown(e: KeyboardEvent) {
     e.preventDefault()
     e.stopPropagation()
     slashDismissed.value = true
+  } else if (reactPickerMsgId.value || activeToolMsgId.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    clearMessageTools()
   }
 }
 
@@ -713,6 +767,7 @@ onMounted(() => {
   bottom(true)
 })
 onUnmounted(() => {
+  clearTimeout(hoverCloseTimer)
   cancelVoiceNote()
   open.value = false
   clearTimeout(gifTimer)
@@ -1364,8 +1419,14 @@ function face(index: number) {
             :class="{
               mine: m.mine,
               'has-poll': !!m.poll,
-              'tools-open': activeToolMsgId === m.id || reactPickerMsgId === m.id,
+              'tools-open':
+                activeToolMsgId === m.id || reactPickerMsgId === m.id || hoveredToolMsgId === m.id,
+              'tools-below':
+                (activeToolMsgId === m.id || reactPickerMsgId === m.id || hoveredToolMsgId === m.id) &&
+                toolsBelow,
             }"
+            @pointerover="onMessagePointerOver(m, $event)"
+            @pointerout="onMessagePointerOut(m, $event)"
             @click="onMessageTap(m, $event)"
           >
             <div v-if="!m.deleted" class="chat-msg-tools" role="toolbar" aria-label="Message actions">

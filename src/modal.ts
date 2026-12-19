@@ -13,6 +13,7 @@ export function useModal(
     y = 0,
     version = 0
   let cleanup: (() => void) | undefined
+  let rootObserver: ResizeObserver | undefined
   function preventOutside(e: TouchEvent) {
     const dialog = element.value
     if (e.touches.length !== 1 || !dialog) return
@@ -27,6 +28,9 @@ export function useModal(
     if (!locked) return
     locked = false
     window.removeEventListener('resize', syncLockedWidth)
+    window.visualViewport?.removeEventListener('resize', syncLockedWidth)
+    rootObserver?.disconnect()
+    rootObserver = undefined
     document.removeEventListener('touchmove', preventOutside)
     document.documentElement.classList.remove('has-modal')
     document.body.style.removeProperty('--scroll-y')
@@ -56,6 +60,11 @@ export function useModal(
       document.documentElement.classList.add('has-modal')
       document.addEventListener('touchmove', preventOutside, { passive: false })
       window.addEventListener('resize', syncLockedWidth, { passive: true })
+      window.visualViewport?.addEventListener('resize', syncLockedWidth, { passive: true })
+      if (typeof ResizeObserver !== 'undefined') {
+        rootObserver = new ResizeObserver(syncLockedWidth)
+        rootObserver.observe(document.documentElement)
+      }
       locked = true
     } else {
       syncLockedWidth()

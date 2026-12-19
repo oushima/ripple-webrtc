@@ -608,6 +608,25 @@ export function openDualMonitorWindow(
   popup.document.title = targetScreen?.label
     ? `Ripple — ${targetScreen.label}`
     : `Ripple — Display ${displayIndex + 1}`
+  if (!targetScreen) {
+    void listConnectedDisplays().then((screens) => {
+      if (popup.closed || screens.length < 2) return
+      const external = screens.filter((s) => !s.isPrimary)
+      const pool = external.length ? external : screens
+      const target = pool[(displayIndex - 1) % pool.length]
+      if (!target) return
+      try {
+        popup.moveTo(Math.round(target.availLeft + 24), Math.round(target.availTop + 24))
+        popup.resizeTo(
+          Math.min(1280, Math.round(target.availWidth - 48)),
+          Math.min(760, Math.round(target.availHeight - 48)),
+        )
+        if (target.label) popup.document.title = `Ripple — ${target.label}`
+      } catch {
+        /* browser restricted cross-screen window move */
+      }
+    })
+  }
   popup.document.head.innerHTML = `<style>
     html,body{margin:0;height:100%;background:#0a0b0e;color:#f5f5f7;font:500 13px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden}
     .grid{display:grid;gap:10px;padding:12px;height:100%;box-sizing:border-box;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-content:center}
