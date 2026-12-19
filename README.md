@@ -227,3 +227,9 @@ The measurement scripts print JSON. Preview frame rates subtract dropped frames.
 - **Cleanup.** The soak check collects the JavaScript heap, DOM node count and listener count after each hangup. Look for retained media and growth that continues after warm-up. Isolated increases can reflect compiled code or browser buffers.
 
 See [third-party notices](public/NOTICE.txt) for bundled components and model provenance.
+
+## License & trademarks
+
+Ripple is licensed under the **GNU Affero General Public License v3.0** (`AGPL-3.0-only`) — see [LICENSE](LICENSE). You are free to inspect, audit, modify, and self-host Ripple; if you run a modified version as a network service, you must make your modified source available under the same license.
+
+The **Ripple** name, wordmark, and app icons/logo are reserved and are not granted under the source license; modified forks or hosted derivatives should use a distinct name and icon. Third-party attributions remain in [public/NOTICE.txt](public/NOTICE.txt) and [public/OFL.txt](public/OFL.txt).

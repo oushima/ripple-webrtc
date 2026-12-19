@@ -79,7 +79,7 @@ const reject = (message) => {
   throw Error(message)
 }
 const allowed =
-  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main|moderation|nearby|push|turn|webhook)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|desktop\/(?:Cargo\.toml|build\.rs|tauri\.conf\.json|Entitlements\.plist|README\.md|src\/[\w.-]+\.rs|capabilities\/[\w.-]+\.json)|extension\/[\w.-]+\.(?:json|html|css|js)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest|sw\.js)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
+  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main|moderation|nearby|push|turn|webhook)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|desktop\/(?:Cargo\.toml|build\.rs|tauri\.conf\.json|Entitlements\.plist|README\.md|src\/[\w.-]+\.rs|capabilities\/[\w.-]+\.json)|extension\/[\w.-]+\.(?:json|html|css|js)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest|sw\.js)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|LICENSE|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
 const sensitive =
   /(?:\/(?:Users|home|var\/folders)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/]|-----BEGIN [\w ]*PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^/\s]*:[^/\s]*@)/i
 function inspect(name, bytes) {
