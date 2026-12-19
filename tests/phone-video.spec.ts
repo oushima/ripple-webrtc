@@ -63,7 +63,7 @@ test('a late iPhone camera sends upright pixels to a separate browser with and w
     for (const tab of [p, other]) {
       await button(tab, 'Settings').click()
       await tab.getByRole('switch', { name: 'Self-hosted signaling' }).click()
-      await button(tab, 'Done').click()
+      await button(tab, 'Close').click()
       await expect(tab.locator('dialog')).not.toBeVisible()
       await expect(tab.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
     }
@@ -229,4 +229,98 @@ test('Background redirects one iPhone preview, then returns it to the call', asy
   await button(page, 'Camera').click()
   await page.evaluate(() => dispatchEvent(new Event('stop-sensor')))
   expect(await page.evaluate(() => window.sources.map((t) => t.readyState))).toEqual(['ended'])
+})
+test('remote video renders onto ios-preview on iPhone and restores camera and playback across app switches', async ({
+  browser,
+  page: p,
+}) => {
+  await portrait(p)
+  const guestBrowser = await guests(browser)
+  const other = await guestBrowser.newPage(
+    guestBrowser !== browser
+      ? { baseURL: 'http://127.0.0.1:4297', permissions: ['camera', 'microphone'] }
+      : undefined,
+  )
+  await other.addInitScript(() => localStorage.setItem('ripple-name', 'Moon'))
+  await portrait(other)
+  try {
+    for (const tab of [p, other]) {
+      await button(tab, 'Settings').click()
+      await tab.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+      await button(tab, 'Close').click()
+      await expect(tab.locator('dialog')).not.toBeVisible()
+      await expect(tab.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
+      await button(tab, 'Camera').click()
+    }
+    await other
+      .getByLabel('Their six-digit code')
+      .fill((await p.locator('.your-number span:not(.icon)').textContent())!)
+    await button(other, 'Dial').click()
+    await button(p, 'Answer').click()
+    await connected(p, 1)
+    await connected(other, 1)
+    const movingRemoteCanvas = async (tab: Page) => {
+      const canvas = tab.locator('.tile:not(.local) .ios-preview')
+      await expect(tab.locator('.tile:not(.local)')).toHaveClass(/live/)
+      await expect(canvas).toHaveClass(/ready/)
+      await expect
+        .poll(() => pixels(tab, '.tile:not(.local) .ios-preview'))
+        .toEqual(['portrait', true, true])
+      const level = () =>
+        canvas.evaluate((el) => {
+          const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+          ctx.drawImage(el as HTMLCanvasElement, 0, 0, 8, 16)
+          return ctx.getImageData(4, 8, 1, 1).data[0] > 128
+        })
+      const first = await level()
+      await expect.poll(level).not.toBe(first)
+    }
+    await movingRemoteCanvas(p)
+    await movingRemoteCanvas(other)
+    await expect
+      .poll(() =>
+        p.evaluate(() => {
+          const v = document.querySelector<HTMLVideoElement & { autoPictureInPicture?: boolean }>(
+            '.tile:not(.local) video',
+          )
+          return [
+            Boolean(v?.hasAttribute('autopictureinpicture')),
+            navigator.mediaSession?.playbackState,
+          ]
+        }),
+      )
+      .toEqual([true, 'playing'])
+    // Simulate remote iPhone switching apps and iOS terminating its camera track while hidden.
+    await other.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      const active = window.sources.at(-1)!
+      active.stop()
+      active.dispatchEvent(new Event('ended'))
+    })
+    await expect(p.locator('.tile:not(.local) .status')).toHaveText('In another app')
+    await expect(p.getByText('Camera unavailable')).toHaveCount(0)
+    // Returning to Ripple automatically re-acquires the camera and restores remote video.
+    await other.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect
+      .poll(() => other.evaluate(() => [window.sources.length, window.sources.at(-1)?.readyState]))
+      .toEqual([2, 'live'])
+    await expect(p.locator('.tile:not(.local) .status')).toHaveCount(0)
+    await movingRemoteCanvas(p)
+    // Simulate local iPhone switching apps and returning: remote ios-preview keeps painting live frames.
+    await p.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await movingRemoteCanvas(p)
+  } finally {
+    await p.evaluate(() => dispatchEvent(new Event('stop-sensor'))).catch(() => {})
+    await other.evaluate(() => dispatchEvent(new Event('stop-sensor'))).catch(() => {})
+    await other.close()
+  }
 })

@@ -60,12 +60,16 @@ export function useDial(
     inviteRequest = '',
     retry = 0,
     timer = 0,
+    ackTimer = 0,
+    pendingDial: { target: string; name: string; retried: boolean } | undefined,
     inviteTimer = 0,
+    inviteAckTimer = 0,
     inviteConnectTimer = 0
   const nearby = useNearby(transmit)
   let selectedNearby = false
   function clearInvite(reason = '') {
     clearTimeout(inviteTimer)
+    clearTimeout(inviteAckTimer)
     clearTimeout(inviteConnectTimer)
     inviteState.value = 'idle'
     invitePeer.value = inviteRequest = ''
@@ -74,6 +78,8 @@ export function useDial(
   }
   function clear(next: typeof state.value, reason = '') {
     clearTimeout(timer)
+    clearTimeout(ackTimer)
+    ackTimer = 0
     state.value = next
     selectedNearby = false
     callerName.value = peer.value = request = ''
@@ -81,6 +87,8 @@ export function useDial(
   }
   function disconnect() {
     clearTimeout(timer)
+    clearTimeout(ackTimer)
+    ackTimer = 0
     clearInvite()
     nearby.stop('', false)
     const prev = socket
@@ -93,6 +101,7 @@ export function useDial(
   function stop() {
     wanted = occupied = false
     key = previous = ''
+    pendingDial = undefined
     disconnect()
     clear('offline')
   }
@@ -131,6 +140,7 @@ export function useDial(
     }
   }
   function cancel() {
+    pendingDial = undefined
     if (state.value === 'incoming' && !request) return clear('ready')
     if (!request) return
     if (send(state.value === 'incoming' ? 'decline' : 'cancel')) clear('ready')
@@ -186,6 +196,11 @@ export function useDial(
           previous = number.value = m.number
           clear('ready')
           availability()
+          if (!occupied && pendingDial) {
+            const resume = pendingDial
+            pendingDial = undefined
+            if (resume.target !== m.number) start(resume.target, resume.name, resume.retried)
+          }
           return
         }
         if (!validId(m.id)) return
@@ -207,6 +222,7 @@ export function useDial(
           return
         }
         if (inviteRequest && m.id === inviteRequest) {
+          clearTimeout(inviteAckTimer)
           if (m.type === 'ringing') {
             inviteState.value = 'ringing'
             return
@@ -247,6 +263,10 @@ export function useDial(
           return
         }
         if (request !== m.id) return
+        clearTimeout(ackTimer)
+        ackTimer = 0
+        pendingDial = undefined
+        if (m.type === 'ringing') return
         if (m.type === 'expired') return expire(false)
         if (
           m.type === 'answered' &&
@@ -288,16 +308,18 @@ export function useDial(
     if (!socket) connect()
     else availability()
   }
-  function start(input: string, name: string) {
+  function start(input: string, name: string, retried = false) {
     if (state.value !== 'ready') return
     const target = normalizeNumber(input)
     if (!numberPattern.test(target)) {
       message.value = 'Enter the six digits on the other person’s screen.'
       return
     }
+    const trimmed = name.trim().slice(0, 65)
     if (target === number.value) {
+      pendingDial = undefined
       peer.value = target
-      callerName.value = name.trim().slice(0, 65)
+      callerName.value = trimmed
       state.value = 'incoming'
       message.value = ''
       timeout()
@@ -306,10 +328,22 @@ export function useDial(
     request = token()
     peer.value = target
     message.value = ''
-    if (send('dial', target, name.trim().slice(0, 65))) {
+    pendingDial = { target, name: trimmed, retried }
+    if (send('dial', target, trimmed)) {
       state.value = 'ringing'
       timeout()
-    }
+      clearTimeout(ackTimer)
+      ackTimer = window.setTimeout(() => {
+        const saved = pendingDial
+        pendingDial = undefined
+        if (!saved || saved.retried || state.value !== 'ringing') return
+        retry = 0
+        disconnect()
+        pendingDial = { ...saved, retried: true }
+        clear('offline', 'Reconnecting')
+        if (wanted) connect()
+      }, 4000)
+    } else pendingDial = undefined
   }
   function dialNearby(person: Neighbour) {
     if (
@@ -369,7 +403,13 @@ export function useDial(
     ) {
       inviteState.value = 'calling'
       clearTimeout(inviteTimer)
+      clearTimeout(inviteAckTimer)
       clearTimeout(inviteConnectTimer)
+      inviteAckTimer = window.setTimeout(() => {
+        if (inviteState.value !== 'calling' || !inviteRequest) return
+        clearInvite('Connection interrupted. Try dialing again.')
+        lost()
+      }, 4000)
       inviteTimer = window.setTimeout(() => {
         if (inviteRequest) transmit({ type: 'cancel', id: inviteRequest })
         clearInvite('No answer.')
@@ -385,6 +425,7 @@ export function useDial(
     if (inviteState.value !== 'idle' || inviteRequest) clearInvite()
   }
   function wake() {
+    retry = 0
     if (wanted && (socket?.readyState === WebSocket.CLOSED || socket?.readyState === WebSocket.CLOSING))
       lost()
     if (wanted && !socket) connect()

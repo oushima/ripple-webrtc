@@ -1,4 +1,5 @@
 import './theme'
+import { cleanVersionParam } from './version'
 import { createVaporApp } from 'vue'
 import App from './App.vue'
 import './style.css'
@@ -47,5 +48,6 @@ if ('ongesturestart' in window) {
   for (const name of ['gesturestart', 'gesturechange'])
     document.addEventListener(name, keepScale, { passive: false })
 }
+cleanVersionParam()
 document.documentElement.classList.add('js')
 createVaporApp(App).mount('#app')

@@ -32,7 +32,7 @@ async function pixels(page: Page, selector: string) {
       image.naturalWidth,
       image.naturalHeight,
       ...[9, 14, 49, 54].map((i) => (colors[i * 4] > 200 ? 'red' : 'blue')),
-      ...(image.naturalWidth === 128
+      ...(image.naturalWidth === 512
         ? [0, 7, 56, 63].map((i) => Math.max(...colors.slice(i * 4, i * 4 + 3)) < 32)
         : []),
     ]
@@ -123,8 +123,8 @@ test('profile crop uses the peer channel only and removal updates a connected pa
     const local = '.local .avatar img'
     await expect(host.locator(local)).toBeVisible()
     expect(await pixels(host, local)).toEqual([
-      128,
-      128,
+      512,
+      512,
       'blue',
       'red',
       'blue',

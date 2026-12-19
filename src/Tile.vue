@@ -80,6 +80,7 @@ const props = defineProps<{
   effectsActive?: boolean
   reactions?: Reaction[]
   reactionMotion?: boolean
+  autoPip?: boolean
 }>()
 const emit = defineEmits<{
   rename: []
@@ -340,6 +341,14 @@ const playing = ref(false)
 const videoOn = computed(
   () => held.value || ((props.user.video === 'on' || props.user.video === 'paused') && playing.value),
 )
+const enableAutoPip = computed(() =>
+  Boolean(!props.local && !props.testCall && videoOn.value && props.autoPip),
+)
+watchEffect(() => {
+  const el = player.value as (HTMLVideoElement & { autoPictureInPicture?: boolean }) | undefined
+  if (!el) return
+  el.autoPictureInPicture = enableAutoPip.value
+})
 watchEffect((cleanup) => {
   const track = props.local
     ? props.user.audio === 'on'
@@ -553,11 +562,11 @@ function bind(kind: 'audio' | 'video') {
         attachedTrack: MediaStreamTrack | undefined
       deferredCheck = false
       blocked.value = false
+      el.autoplay = true
       if (kind === 'video') {
         playing.value = false
         el.muted = true
         el.defaultMuted = true
-        el.autoplay = true
         ;(el as HTMLVideoElement).playsInline = true
       }
       if (!stream || !on) return
@@ -607,8 +616,9 @@ function bind(kind: 'audio' | 'video') {
         void play()
       }
       function resumeInterrupted() {
+        const allowBackground = kind === 'audio' || (kind === 'video' && poppedOut.value)
         if (
-          !document.hidden &&
+          (!document.hidden || (allowBackground && !deferredCheck)) &&
           el?.paused &&
           el.srcObject &&
           !blocked.value &&
@@ -695,6 +705,7 @@ function resume() {
     <video
       ref="player"
       :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
+      :autopictureinpicture="enableAutoPip || undefined"
       :class="{ mirror, fill }"
       @loadeddata="ready"
       @canplay="ready"
@@ -718,7 +729,7 @@ function resume() {
       :class="{ show: held, fading, mirror: heldMirror, fill }"
       aria-hidden="true"
     ></canvas>
-    <audio v-if="!local && !testCall" ref="sound"></audio>
+    <audio v-if="!local && !testCall" ref="sound" autoplay></audio>
     <Popover v-if="editablePhoto" label="Profile photo" align="center" class="avatar-popover">
       <template #trigger="{ toggle, expanded }"
         ><button

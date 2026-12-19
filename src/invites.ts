@@ -76,7 +76,12 @@ export async function decode(text: string): Promise<Invitation> {
   throw Error('Invalid invitation')
 }
 
-export const defaultStunUrls = 'stun:stun.cloudflare.com:3478\nstun:stun.l.google.com:19302'
+export const defaultStunUrls = [
+  'stun:stun.cloudflare.com:3478',
+  'stun:stun.l.google.com:19302',
+  'stun:stun1.l.google.com:3478',
+  'stun:global.stun.twilio.com:3478',
+].join('\n')
 
 export function iceConfig(
   enabled: boolean,
@@ -116,11 +121,16 @@ export function iceConfig(
       throw Error('Check the server address.')
     }
   }
-  return servers.map((url) => {
+  const stuns: string[] = []
+  const turns: RTCIceServer[] = []
+  for (const url of servers) {
     if (/^turn/i.test(url)) {
       if (!user.trim() || !credential) throw Error('Enter the TURN username and password.')
-      return { urls: url, username: user.trim(), credential }
-    }
-    return { urls: url }
-  })
+      turns.push({ urls: url, username: user.trim(), credential })
+    } else stuns.push(url)
+  }
+  const out: RTCIceServer[] = []
+  if (stuns.length) out.push({ urls: stuns.length === 1 ? stuns[0] : stuns })
+  out.push(...turns)
+  return out
 }

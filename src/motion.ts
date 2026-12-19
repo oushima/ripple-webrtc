@@ -9,7 +9,10 @@ import {
 // Shared Motion framework layer for persistent controls, dialog geometry,
 // sheet swipe settle, icon swaps, and tile layout transitions. Vue transitions
 // own conditional children. Do not copy media, credentials or message contents.
-export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+export const reducedMotion =
+  typeof matchMedia === 'function'
+    ? matchMedia('(prefers-reduced-motion: reduce)')
+    : ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
 
 // Springs matching Apple's duration and bounce model (WWDC23 10158).
 // The owner rejected bouncy motion, so nothing here overshoots visibly.

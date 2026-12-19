@@ -173,8 +173,14 @@ test('ICE syntax, credential requirements and disabled defaults', async () => {
     iceConfig(true, 'stun:example.invalid\nturns:example.invalid:5349?transport=tcp', 'test', 'example'),
   ).toHaveLength(2)
   expect(iceConfig(true, defaultStunUrls, '', '')).toEqual([
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
+    {
+      urls: [
+        'stun:stun.cloudflare.com:3478',
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:3478',
+        'stun:global.stun.twilio.com:3478',
+      ],
+    },
   ])
   await expect(decode('A'.repeat(65000))).rejects.toThrow()
 })

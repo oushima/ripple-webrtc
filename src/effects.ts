@@ -59,6 +59,7 @@ export function processVideo(
     revision = 0,
     started = 0,
     configured = 0,
+    workerReady = false,
     playing = false,
     queued = false
   const watchdog = window.setTimeout(() => failed('Background loading timed out.'), 25000)
@@ -81,8 +82,25 @@ export function processVideo(
     timer = request = 0
     due = 0
   }
+  function startInput() {
+    if (stopped || !workerReady || playing) return
+    void input.play().then(
+      () => {
+        if (stopped) return
+        playing = true
+        next()
+      },
+      () => {
+        if (!stopped && !document.hidden) failed('Could not start the preview.')
+      },
+    )
+  }
   function visibility() {
     unschedule()
+    if (!document.hidden) {
+      if (!playing) startInput()
+      else if (input.paused) void input.play().catch(() => {})
+    }
     next()
   }
   document.addEventListener('visibilitychange', visibility)
@@ -143,15 +161,8 @@ export function processVideo(
       return
     }
     if (data.ready) {
-      void input.play().then(
-        () => {
-          playing = true
-          next()
-        },
-        () => {
-          if (!stopped) failed('Could not start the preview.')
-        },
-      )
+      workerReady = true
+      startInput()
       return
     }
     queued = false

@@ -2471,6 +2471,7 @@ function mobileRaise() {
               :weak="person.weak"
               :reactions="tileReactions(person.id)"
               :reaction-motion="prefs.motion"
+              :auto-pip="person.id === pip.targetId.value"
               @remove="call.drop(person.id)"
             />
           </TransitionGroup>

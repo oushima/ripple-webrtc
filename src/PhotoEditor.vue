@@ -39,8 +39,8 @@ function loaded() {
   height.value = node.naturalHeight
 }
 const box = computed(() => {
-  const w = props.profile ? 128 : portrait.value ? 540 : 960
-  const h = props.profile ? 128 : portrait.value ? 960 : 540
+  const w = props.profile ? 512 : portrait.value ? 540 : 960
+  const h = props.profile ? 512 : portrait.value ? 960 : 540
   const turn = angle.value % 180 !== 0
   const a = (turn ? height : width).value || 1,
     b = (turn ? width : height).value || 1
@@ -115,6 +115,8 @@ async function apply() {
     c.width = w
     c.height = h
     const ctx = c.getContext('2d')!
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     // KEEP: remove hidden corners before sharing the circular crop. The
     // profile photo test found original colors in all four corners.
     if (props.profile) {
@@ -135,10 +137,16 @@ async function apply() {
     ctx.scale(scale * fx.value, scale * fy.value)
     ctx.rotate((angle.value * Math.PI) / 180)
     ctx.drawImage(node, -width.value / 2, -height.value / 2)
-    const blob = await new Promise<Blob | null>((resolve) =>
-      c.toBlob(resolve, props.profile ? 'image/jpeg' : 'image/png', 0.7),
-    )
-    if (!blob || (props.profile && blob.size > 11500)) throw Error()
+    let blob: Blob | null = null
+    if (props.profile) {
+      for (const quality of [0.88, 0.82, 0.75, 0.68, 0.58, 0.45]) {
+        blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/jpeg', quality))
+        if (blob && blob.size <= 44000) break
+      }
+    } else {
+      blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/png'))
+    }
+    if (!blob || (props.profile && blob.size > 44000)) throw Error()
     if (!disposed)
       emit(
         'apply',

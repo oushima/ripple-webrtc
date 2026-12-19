@@ -374,3 +374,119 @@ test('stats exclude stale jitter, absent frame counts and network addresses', as
   expect(report.outgoing[0]).toBe('Video · 8 kbps')
   expect(JSON.stringify(report)).not.toContain('private.invalid')
 })
+
+test('cellular and low-data networks adapt auto video ceilings and detect silent RTP blackholes', async () => {
+  const { cameraBudget, videoLimits, defaultQuality, monitor } = await import('../src/quality')
+  const priorNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const priorDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const priorWin = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let connection: Record<string, unknown> = { type: 'cellular', effectiveType: '4g', saveData: false }
+  const tasks = new Map<number, { fn: () => Promise<void>; ms: number }>()
+  let next = 0
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      get: () => ({ connection }),
+    })
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { hidden: false },
+    })
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        setTimeout: (fn: () => Promise<void>, ms: number) => {
+          tasks.set(++next, { fn, ms })
+          return next
+        },
+        clearTimeout: (id: number) => tasks.delete(id),
+      },
+    })
+    const q = defaultQuality()
+    expect(videoLimits(1, q, 0, 0, { width: 960, height: 540 }).maxBitrate).toBe(1300000)
+    connection = { type: 'cellular', effectiveType: '3g', saveData: false }
+    expect(cameraBudget(1, q)).toEqual({ width: 640, height: 360, fps: 20 })
+    expect(videoLimits(1, q, 0, 0, { width: 640, height: 360 }).maxBitrate).toBe(700000)
+    connection = { type: 'cellular', effectiveType: '4g', saveData: true }
+    expect(cameraBudget(1, q)).toEqual({ width: 480, height: 270, fps: 15 })
+    expect(videoLimits(1, q, 0, 0, { width: 480, height: 270 }).maxBitrate).toBe(320000)
+
+    connection = { type: 'cellular', effectiveType: '4g', saveData: false }
+    let packets = 80
+    let ts = 1
+    let stalls = 0
+    const pc = {
+      connectionState: 'connected',
+      getSenders: () => [],
+      getReceivers: () => [{ track: { kind: 'video', readyState: 'live', muted: false } }],
+      getStats: async () => [
+        { id: 'rx', type: 'inbound-rtp', packetsReceived: packets, packetsLost: 0, timestamp: ts++ },
+      ],
+    } as unknown as RTCPeerConnection
+    const m = monitor(
+      pc,
+      () => {},
+      q,
+      () => {
+        stalls++
+      },
+    )
+    m.refresh(1)
+    expect(tasks.get(next)?.ms).toBe(2500)
+    const step = async () => {
+      const entry = tasks.get(next)
+      tasks.delete(next)
+      await entry?.fn()
+    }
+    await step()
+    packets = 95
+    await step()
+    expect(stalls).toBe(0)
+    // Two consecutive cellular windows with zero advancing packets trigger stalled recovery.
+    await step()
+    expect(stalls).toBe(0)
+    await step()
+    expect(stalls).toBe(1)
+    m.stop()
+  } finally {
+    if (priorNav) Object.defineProperty(globalThis, 'navigator', priorNav)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+    if (priorDoc) Object.defineProperty(globalThis, 'document', priorDoc)
+    else Reflect.deleteProperty(globalThis, 'document')
+    if (priorWin) Object.defineProperty(globalThis, 'window', priorWin)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
+test('build version helper extracts bundle hashes and strips cache-busting query params cleanly', async () => {
+  const { extractBuildHash, cleanVersionParam } = await import('../src/version')
+  expect(
+    extractBuildHash('<script type="module" crossorigin src="./assets/index-Dp-AkbMi.js"></script>'),
+  ).toBe('Dp-AkbMi')
+  expect(extractBuildHash('<html></html>')).toBe('')
+  const priorLoc = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const priorHist = Object.getOwnPropertyDescriptor(globalThis, 'history')
+  let replaced = ''
+  try {
+    Object.defineProperty(globalThis, 'location', {
+      configurable: true,
+      value: { href: 'https://oushima.github.io/ripple-webrtc/?view=preview&_v=Dp-AkbMi#ripple=abc' },
+    })
+    Object.defineProperty(globalThis, 'history', {
+      configurable: true,
+      value: {
+        state: { ok: 1 },
+        replaceState: (_s: unknown, _t: string, url: string) => {
+          replaced = url
+        },
+      },
+    })
+    cleanVersionParam()
+    expect(replaced).toBe('/ripple-webrtc/?view=preview#ripple=abc')
+  } finally {
+    if (priorLoc) Object.defineProperty(globalThis, 'location', priorLoc)
+    else Reflect.deleteProperty(globalThis, 'location')
+    if (priorHist) Object.defineProperty(globalThis, 'history', priorHist)
+    else Reflect.deleteProperty(globalThis, 'history')
+  }
+})

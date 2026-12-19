@@ -117,6 +117,18 @@ function isSignal(value: Signal) {
   )
 }
 
+function enhanceAudioResilience(sdp: string) {
+  const map = /^a=rtpmap:(\d+) opus\/48000\/2\b/im.exec(sdp)
+  if (!map) return sdp
+  const prefix = 'a=fmtp:' + map[1] + ' '
+  return sdp
+    .split('\r\n')
+    .map((line) =>
+      line.startsWith(prefix) && !/\buseinbandfec=/i.test(line) ? line + ';useinbandfec=1' : line,
+    )
+    .join('\r\n')
+}
+
 // Assisted calls trickle late STUN/TURN candidates over signaling. Briefly capture
 // immediately available local or pre-pooled candidates first so loopback and fast paths
 // carry usable candidates inside the initial SDP.
@@ -152,7 +164,7 @@ async function quickDescribe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionD
     })
   }
   if (!pc.localDescription) throw Error('No local description')
-  return pc.localDescription.sdp
+  return enhanceAudioResilience(pc.localDescription.sdp)
 }
 
 // KEEP: collect the final local description. The direct invitation is a single
@@ -213,7 +225,7 @@ async function describe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescri
     (desc.type === 'offer' && !pc.localDescription.sdp.includes('a=candidate:'))
   )
     throw Error('No network candidates')
-  return pc.localDescription.sdp
+  return enhanceAudioResilience(pc.localDescription.sdp)
 }
 
 // Only a small, inline JPEG is a profile image. Never resolve a peer-supplied URL.
@@ -221,7 +233,7 @@ function validPhoto(value: unknown): value is string {
   if (value === '') return true
   if (
     typeof value !== 'string' ||
-    value.length > 15400 ||
+    value.length > 60000 ||
     !/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(value)
   )
     return false
@@ -229,7 +241,11 @@ function validPhoto(value: unknown): value is string {
   const word = (i: number) => jpeg.charCodeAt(i) * 256 + jpeg.charCodeAt(i + 1)
   for (let i = 2; i + 9 < jpeg.length && jpeg.charCodeAt(i) === 255;) {
     const type = jpeg.charCodeAt(i + 1)
-    if (type === 192 || type === 194) return word(i + 5) === 128 && word(i + 7) === 128
+    if (type === 192 || type === 194) {
+      const height = word(i + 5)
+      const width = word(i + 7)
+      return width === height && (width === 512 || width === 128)
+    }
     const n = word(i + 2)
     if (n < 2 || type === 218) return false
     i += n + 2
@@ -310,6 +326,7 @@ export function useCall(
     attempt = 0
   let pendingProbe: AbortController | undefined
   let joinTimeout = 0
+  let lastSocketActivity = 0
   let terminal = false
   const reconnecting = ref(false)
   const connectionNotice = computed(() => {
@@ -580,7 +597,11 @@ export function useCall(
     return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
   }
   function healthy(link: Link) {
-    return link.pc.connectionState === 'connected' && link.channel?.readyState === 'open'
+    return (
+      link.pc.connectionState === 'connected' &&
+      !['disconnected', 'failed', 'closed'].includes(link.pc.iceConnectionState) &&
+      link.channel?.readyState === 'open'
+    )
   }
   function restored(link: Link) {
     if (!healthy(link)) return
@@ -592,7 +613,7 @@ export function useCall(
     link.person.status = ''
   }
   function renew(link: Link) {
-    const { id, name, shade } = link.person
+    const { id, name, role, photo: peerPhoto, identified, callback, shade } = link.person
     const retries = link.retries
     drop(id, true)
     const fresh = admit(id, link.via)
@@ -602,7 +623,15 @@ export function useCall(
       return
     }
     fresh.retries = retries
-    Object.assign(fresh.person, { name, shade, status: 'Reconnecting' })
+    Object.assign(fresh.person, {
+      name,
+      role,
+      photo: peerPhoto,
+      identified,
+      callback,
+      shade,
+      status: 'Reconnecting',
+    })
     deadline(fresh)
     return fresh
   }
@@ -1031,7 +1060,7 @@ export function useCall(
     const pc = new RTCPeerConnection({
       iceServers: servers,
       bundlePolicy: 'max-bundle',
-      iceCandidatePoolSize: assisted.value && servers.length ? 2 : 0,
+      iceCandidatePoolSize: assisted.value && servers.length ? 4 : 0,
     })
     const person = shallowReactive<Person>({
       id,
@@ -1054,6 +1083,15 @@ export function useCall(
         update()
       },
       settings,
+      () => {
+        if (
+          current(link) &&
+          !testing.value &&
+          !document.hidden &&
+          (person.audio === 'on' || person.video === 'on')
+        )
+          recover(link, true)
+      },
     )
     const link: Link = {
       pc,
@@ -1078,10 +1116,11 @@ export function useCall(
     pc.onicecandidate = ({ candidate }) => {
       if (!current(link) || !assisted.value) return
       if (pc.localDescription?.sdp) {
+        const updatedSdp = enhanceAudioResilience(pc.localDescription.sdp)
         if (link.outgoing && link.outgoing.request === link.localRequest)
-          link.outgoing = { ...link.outgoing, sdp: pc.localDescription.sdp }
+          link.outgoing = { ...link.outgoing, sdp: updatedSdp }
         if (link.response && link.response.request === link.localRequest)
-          link.response = { ...link.response, sdp: pc.localDescription.sdp }
+          link.response = { ...link.response, sdp: updatedSdp }
       }
       if (!candidate || !candidate.candidate || !link.localRequest) return
       const json = candidate.toJSON()
@@ -1105,9 +1144,14 @@ export function useCall(
     }
     pc.oniceconnectionstatechange = () => {
       if (!current(link)) return
-      if (pc.iceConnectionState === 'failed') {
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        restored(link)
+      } else if (pc.iceConnectionState === 'failed') {
         person.connected = false
         recover(link, true)
+      } else if (pc.iceConnectionState === 'disconnected') {
+        person.connected = false
+        recover(link)
       }
     }
     pc.onconnectionstatechange = () => {
@@ -1191,11 +1235,14 @@ export function useCall(
       retrySignal()
     }, 8000)
     ws.onopen = () => {
-      if (socket === ws && generation === epoch)
+      if (socket === ws && generation === epoch) {
+        lastSocketActivity = Date.now()
         ws.send(JSON.stringify({ type: 'join', room, id: self }))
+      }
     }
     ws.onmessage = ({ data }) => {
       if (socket !== ws) return
+      lastSocketActivity = Date.now()
       let msg
       try {
         msg = JSON.parse(data)
@@ -1260,19 +1307,58 @@ export function useCall(
     retrySignal()
   }
   function foreground() {
-    if (!document.hidden && reconnecting.value) wake()
+    if (!document.hidden) wake()
+  }
+  function networkChanged() {
+    retune()
+    wake()
   }
   function wake() {
+    if (socket && (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED)) {
+      const old = socket
+      socket = undefined
+      online.value = false
+      present.clear()
+      old.close()
+    }
+    const broken: Link[] = []
+    if (!testing.value) {
+      for (const link of links.values()) {
+        if (link.person.id === pending || healthy(link)) continue
+        if (
+          ['failed', 'disconnected', 'closed'].includes(link.pc.connectionState) ||
+          ['failed', 'disconnected', 'closed'].includes(link.pc.iceConnectionState) ||
+          ['Connection lost', 'Reconnecting', 'Connection interrupted'].includes(link.person.status) ||
+          (link.pc.connectionState === 'connected' && link.channel?.readyState !== 'open')
+        )
+          broken.push(link)
+      }
+    }
+    if (
+      assisted.value &&
+      !terminal &&
+      socket?.readyState === WebSocket.OPEN &&
+      broken.length > 0 &&
+      lastSocketActivity > 0 &&
+      Date.now() - lastSocketActivity > 15000
+    ) {
+      const old = socket
+      socket = undefined
+      online.value = false
+      present.clear()
+      old.close()
+    }
     if (assisted.value && !online.value && !socket && !terminal) {
       cancelProbe()
       attempt = 0
       void connect()
     }
-    for (const link of links.values())
-      if (['failed', 'disconnected'].includes(link.pc.connectionState)) {
-        link.retries = 0
-        recover(link, true)
-      }
+    for (const link of broken) {
+      link.retries = 0
+      if (notice.value.startsWith('No direct route') || notice.value.startsWith('If the network'))
+        notice.value = ''
+      recover(link, true)
+    }
     update()
   }
   let hangup: (() => void) | undefined
@@ -1294,8 +1380,13 @@ export function useCall(
     cancelProbe()
     window.removeEventListener('offline', offline)
     document.removeEventListener('visibilitychange', foreground)
+    window.removeEventListener('focus', foreground)
     window.removeEventListener('online', wake)
     window.removeEventListener('pageshow', wake)
+    ;(navigator as Navigator & { connection?: EventTarget }).connection?.removeEventListener?.(
+      'change',
+      networkChanged,
+    )
     localBus?.close()
     localBus = undefined
     for (const [id, link] of links) {
@@ -1310,6 +1401,7 @@ export function useCall(
     present.clear()
     socket?.close()
     socket = undefined
+    lastSocketActivity = 0
     replyTo = ''
     shade.value = 0
     assigned = false
@@ -1332,8 +1424,13 @@ export function useCall(
     assisted.value = useServer
     window.addEventListener('offline', offline)
     document.addEventListener('visibilitychange', foreground)
+    window.addEventListener('focus', foreground)
     window.addEventListener('online', wake)
     window.addEventListener('pageshow', wake)
+    ;(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener?.(
+      'change',
+      networkChanged,
+    )
     if (useServer) connect()
     else if (typeof BroadcastChannel !== 'undefined') {
       try {

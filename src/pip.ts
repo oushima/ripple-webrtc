@@ -1,4 +1,4 @@
-import { watch, watchEffect, onBeforeUnmount, type Ref } from 'vue'
+import { computed, watch, watchEffect, onBeforeUnmount, type Ref } from 'vue'
 import { createElement, Mic, MicOff, Video, VideoOff, PhoneOff, type IconNode } from 'lucide'
 import type { Person } from './call'
 import { hue } from './aura'
@@ -72,10 +72,45 @@ function icon(node: IconNode) {
   return createElement(node, { 'stroke-width': '2.1', 'aria-hidden': 'true' })
 }
 
+type PipVideo = HTMLVideoElement & {
+  autoPictureInPicture?: boolean
+  webkitSupportsPresentationMode?: (mode: 'picture-in-picture' | 'inline') => boolean
+  webkitSetPresentationMode?: (mode: 'picture-in-picture' | 'inline') => void
+  webkitPresentationMode?: string
+}
+type RichMediaSession = MediaSession & {
+  setMicrophoneActive?: (active: boolean) => void
+  setCameraActive?: (active: boolean) => void
+}
+type WakeSentinel = { released?: boolean; release: () => Promise<void> }
+
 export function useCallPip(o: Options) {
   let win: Window | undefined
+  let autoVideo: PipVideo | undefined
   let automatic = false
   let stop: (() => void) | undefined
+  let screenLock: WakeSentinel | undefined
+  let releaseWebLock: (() => void) | undefined
+  let lockEpoch = 0
+
+  function primaryRemoteId() {
+    const remote = o.people.value.filter((p) => p.video === 'on')
+    const pick =
+      remote.find((p) => o.talking.value.includes(p.id)) ??
+      remote.find((p) => o.featured.value.includes(p.id)) ??
+      remote[0]
+    return pick?.id ?? ''
+  }
+
+  function findRemoteVideo(memberId?: string): PipVideo | undefined {
+    if (typeof document === 'undefined') return undefined
+    if (memberId) {
+      const exact = document.querySelector<PipVideo>(`.tile[data-member="${memberId}"] video`)
+      if (exact && exact.readyState >= 2 && exact.videoWidth > 0) return exact
+    }
+    const candidates = Array.from(document.querySelectorAll<PipVideo>('.tile:not(.local).live video'))
+    return candidates.find((v) => v.readyState >= 2 && v.videoWidth > 0)
+  }
 
   function subject() {
     const remote = o.people.value
@@ -100,6 +135,13 @@ export function useCallPip(o: Options) {
     stop = undefined
     win?.close()
     win = undefined
+    if (autoVideo) {
+      if (document.pictureInPictureElement === autoVideo)
+        void document.exitPictureInPicture().catch(() => {})
+      else if (autoVideo.webkitPresentationMode === 'picture-in-picture')
+        autoVideo.webkitSetPresentationMode?.('inline')
+      autoVideo = undefined
+    }
     automatic = false
   }
 
@@ -167,7 +209,32 @@ export function useCallPip(o: Options) {
   async function open(auto = false) {
     if (!o.active.value) return
     if (win && !win.closed) return win.focus()
-    if (!api) return
+    if (!api) {
+      const video = findRemoteVideo(primaryRemoteId())
+      if (
+        !video ||
+        document.pictureInPictureElement ||
+        video.webkitPresentationMode === 'picture-in-picture'
+      )
+        return
+      try {
+        if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') {
+          await video.requestPictureInPicture()
+          autoVideo = auto ? video : undefined
+          automatic = auto
+        } else if (
+          video.webkitSetPresentationMode &&
+          video.webkitSupportsPresentationMode?.('picture-in-picture')
+        ) {
+          video.webkitSetPresentationMode('picture-in-picture')
+          autoVideo = auto ? video : undefined
+          automatic = auto
+        }
+      } catch {
+        autoVideo = undefined
+      }
+      return
+    }
     try {
       const w = await api.requestWindow({ width: 320, height: 300 })
       if (!o.active.value) return w.close()
@@ -179,35 +246,155 @@ export function useCallPip(o: Options) {
     }
   }
 
-  // Returning to the call's tab closes a window the browser opened by itself.
+  async function syncScreenWakeLock() {
+    const epoch = ++lockEpoch
+    if (!o.active.value || document.hidden) {
+      const current = screenLock
+      screenLock = undefined
+      if (current && !current.released) await current.release().catch(() => {})
+      return
+    }
+    if (screenLock && !screenLock.released) return
+    const wakeApi = (
+      navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<WakeSentinel> } }
+    ).wakeLock
+    if (!window.isSecureContext || !wakeApi?.request) return
+    try {
+      const sentinel = await wakeApi.request('screen')
+      if (epoch !== lockEpoch || !o.active.value || document.hidden) {
+        await sentinel.release().catch(() => {})
+        return
+      }
+      screenLock = sentinel
+    } catch {
+      /* Screen Wake Lock may be disallowed by battery saver or policy. */
+    }
+  }
+
+  function acquireBackgroundLock(on: boolean) {
+    releaseWebLock?.()
+    releaseWebLock = undefined
+    if (!on || !window.isSecureContext || !navigator.locks?.request) return
+    try {
+      void navigator.locks
+        .request(
+          'ripple-active-call',
+          { mode: 'shared' },
+          () =>
+            new Promise<void>((resolve) => {
+              releaseWebLock = resolve
+            }),
+        )
+        .catch(() => {})
+    } catch {
+      /* Ignore environments without Web Locks. */
+    }
+  }
+
+  // Returning to the call's tab closes a window the browser opened by itself
+  // and re-acquires the foreground screen wake lock.
   function visible() {
-    if (document.visibilityState === 'visible' && automatic) close()
+    if (document.visibilityState === 'visible' && automatic && (win || autoVideo)) close()
+    void syncScreenWakeLock()
   }
   document.addEventListener('visibilitychange', visible)
 
-  const session = navigator.mediaSession as MediaSession | undefined
-  const action = 'enterpictureinpicture' as MediaSessionAction
+  const session = navigator.mediaSession as RichMediaSession | undefined
+  const enterAction = 'enterpictureinpicture' as MediaSessionAction
+  const micAction = 'togglemicrophone' as MediaSessionAction
+  const camAction = 'togglecamera' as MediaSessionAction
+  const hangupAction = 'hangup' as MediaSessionAction
+
+  function setHandler(name: MediaSessionAction, handler: MediaSessionActionHandler | null) {
+    if (!session) return
+    try {
+      session.setActionHandler(name, handler)
+    } catch {
+      /* Unsupported MediaSession actions throw TypeError on older engines. */
+    }
+  }
+
+  const targetId = computed(() => (o.active.value ? primaryRemoteId() : ''))
+
+  // Keep OS MediaSession metadata and hardware mic/camera states synchronized
+  // so Lock Screen, Control Center, Dynamic Island, Android notifications,
+  // headsets, and native PiP controls stay live while backgrounded.
+  const stopSessionSync = watchEffect(() => {
+    if (!session) return
+    if (!o.active.value) {
+      try {
+        session.playbackState = 'none'
+        session.metadata = null
+      } catch {
+        /* Ignore read-only implementations. */
+      }
+      return
+    }
+    const names = o.people.value
+      .map((p) => p.name?.trim() || 'Guest')
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(', ')
+    try {
+      session.playbackState = 'playing'
+      if (typeof MediaMetadata === 'function') {
+        const icon192 = new URL('icon-192.png', document.baseURI).href
+        const icon512 = new URL('icon-512.png', document.baseURI).href
+        session.metadata = new MediaMetadata({
+          title: names ? 'Call with ' + names : 'Ripple call',
+          artist: 'Ripple',
+          artwork: [
+            { src: icon192, sizes: '192x192', type: 'image/png' },
+            { src: icon512, sizes: '512x512', type: 'image/png' },
+          ],
+        })
+      }
+      void Promise.resolve(session.setMicrophoneActive?.(o.mic())).catch(() => {})
+      void Promise.resolve(session.setCameraActive?.(o.camera())).catch(() => {})
+    } catch {
+      /* Partial MediaSession support is fine. */
+    }
+  })
+
   watch(
     o.active,
     (on) => {
       if (!on) close()
-      if (!session || !api) return
-      try {
-        session.setActionHandler(action, on ? () => void open(true) : null)
-      } catch {
-        // Browsers without automatic picture in picture reject the action.
-      }
+      acquireBackgroundLock(on)
+      void syncScreenWakeLock()
+      setHandler(enterAction, on ? () => void open(true) : null)
+      setHandler(micAction, on ? () => o.toggle('audio') : null)
+      setHandler(camAction, on ? () => o.toggle('video') : null)
+      setHandler(
+        hangupAction,
+        on
+          ? () => {
+              o.end()
+              close()
+            }
+          : null,
+      )
     },
     { immediate: true },
   )
   onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', visible)
+    stopSessionSync()
+    acquireBackgroundLock(false)
+    lockEpoch++
+    const current = screenLock
+    screenLock = undefined
+    if (current && !current.released) void current.release().catch(() => {})
     close()
+    for (const act of [enterAction, micAction, camAction, hangupAction]) setHandler(act, null)
     try {
-      session?.setActionHandler(action, null)
+      if (session) {
+        session.playbackState = 'none'
+        session.metadata = null
+      }
     } catch {
-      // Same as above.
+      /* Ignore cleanup errors. */
     }
   })
-  return { open: () => open(false) }
+  return { open: () => open(false), targetId }
 }
