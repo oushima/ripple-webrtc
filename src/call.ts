@@ -24,6 +24,8 @@ export interface RoomPolicy {
   disallowUnmute?: boolean
   disableChat?: boolean
   disableVideo?: boolean
+  disableScreenShare?: boolean
+  lockCollab?: boolean
   spotlight?: string
   host?: string
   cohosts?: string[]
@@ -310,6 +312,7 @@ export function useCall(
   const waitingInLobby = ref(false)
   const roomDenied = ref('')
   const joinPasscode = ref('')
+  const joinHostToken = ref('')
   const modHandlers = new Set<(ev: ModEvent) => void>()
   const channelHandlers = new Map<
     string,
@@ -1603,6 +1606,7 @@ export function useCall(
         lastSocketActivity = Date.now()
         const payload: Record<string, string> = { type: 'join', room, id: self }
         if (joinPasscode.value) payload.passcode = joinPasscode.value
+        if (joinHostToken.value) payload.hostToken = joinHostToken.value
         const myName = local().name?.trim()
         if (myName) payload.name = myName.slice(0, 48)
         ws.send(JSON.stringify(payload))
@@ -1858,6 +1862,7 @@ export function useCall(
     waitingInLobby.value = false
     roomDenied.value = ''
     joinPasscode.value = ''
+    joinHostToken.value = ''
     clearTimeout(reconnect)
     clearTimeout(joinTimeout)
     terminal = false
@@ -2199,6 +2204,9 @@ export function useCall(
     waitingInLobby,
     roomDenied,
     joinPasscode,
+    setHostToken: (tok?: string) => {
+      joinHostToken.value = tok && validId(tok) ? tok : ''
+    },
     sendMod: (mod: Record<string, unknown>) => {
       if (socket?.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: 'mod', mod }))

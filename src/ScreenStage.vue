@@ -16,12 +16,13 @@ const props = defineProps<{
   screens: ScreenFeed[]
   annotating: boolean
   strokes: Stroke[]
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
   toggleAnnotate: []
   stopLocal: []
-  stroke: [stroke: Omit<Stroke, 'id' | 'author' | 'authorName' | 'createdAt'>]
+  stroke: [stroke: Omit<Stroke, 'id' | 'author' | 'authorName' | 'createdAt'> & { id?: string }]
   undo: []
   clear: []
 }>()
@@ -38,6 +39,8 @@ const tool = ref<'pen' | 'highlighter' | 'laser'>('pen')
 const color = ref('#34d399')
 const palette = ['#34d399', '#60a5fa', '#fbbf24', '#f472b6', '#f87171', '#ffffff']
 let draft: StrokePoint[] | null = null
+let draftId = ''
+let lastLivePush = 0
 
 const current = computed(() => {
   return props.screens.find((s) => s.id === selectedId.value) ?? props.screens[0]
@@ -136,28 +139,44 @@ function normPoint(e: PointerEvent): StrokePoint {
 }
 
 function onPointerDown(e: PointerEvent) {
-  if (!props.annotating || e.button !== 0) return
+  if (!props.annotating || props.readonly || e.button !== 0) return
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   draft = [normPoint(e)]
+  draftId = 'a_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36)
+  lastLivePush = 0
   drawAll()
 }
 function onPointerMove(e: PointerEvent) {
   if (!draft) return
   draft.push(normPoint(e))
   drawAll()
+  const now = performance.now()
+  if (draft.length >= 2 && now - lastLivePush >= 45) {
+    lastLivePush = now
+    emit('stroke', {
+      id: draftId,
+      target: 'screen',
+      tool: tool.value,
+      color: color.value,
+      width: 3.5,
+      points: draft.slice(),
+    })
+  }
 }
 function onPointerUp() {
   if (!draft) return
   if (draft.length >= 2) {
     emit('stroke', {
+      id: draftId,
       target: 'screen',
       tool: tool.value,
       color: color.value,
       width: 3.5,
-      points: draft,
+      points: draft.slice(),
     })
   }
   draft = null
+  draftId = ''
   drawAll()
 }
 
@@ -212,6 +231,7 @@ if (typeof document !== 'undefined') {
           <Icon :icon="audioMuted ? VolumeX : Volume2" />
         </button>
         <button
+          v-if="!readonly"
           type="button"
           class="stage-chip"
           :aria-pressed="annotating"

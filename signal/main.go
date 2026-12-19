@@ -25,10 +25,11 @@ import (
 type hub struct {
 	origin string
 	sync.Mutex
-	rooms map[string]map[string]*client
-	meta  map[string]*roomMeta
-	lines directory
-	turn  *turnProvider
+	rooms      map[string]map[string]*client
+	meta       map[string]*roomMeta
+	hostTokens map[string]string
+	lines      directory
+	turn       *turnProvider
 }
 
 type client struct {
@@ -57,6 +58,7 @@ type event struct {
 	Pong       bool            `json:"pong,omitempty"`
 	Turn       bool            `json:"turn,omitempty"`
 	Waiting    bool            `json:"waiting,omitempty"`
+	HostToken  string          `json:"hostToken,omitempty"`
 	Policy     *roomPolicy     `json:"policy,omitempty"`
 	Mod        json.RawMessage `json:"mod,omitempty"`
 }
@@ -75,12 +77,27 @@ func (c *client) enqueue(e event) {
 	}
 }
 
+func (h *hub) reserveHost(room, hostToken string) {
+	if !valid.MatchString(room) || !valid.MatchString(hostToken) {
+		return
+	}
+	h.Lock()
+	defer h.Unlock()
+	if h.hostTokens == nil {
+		h.hostTokens = make(map[string]string)
+	}
+	if len(h.hostTokens) > 2048 {
+		clear(h.hostTokens)
+	}
+	h.hostTokens[room] = hostToken
+}
+
 func (h *hub) join(c *client) websocket.StatusCode {
-	status, _, _ := h.joinWithOpts(c, "", "")
+	status, _, _ := h.joinWithOpts(c, "", "", "")
 	return status
 }
 
-func (h *hub) joinWithOpts(c *client, passcode, name string) (websocket.StatusCode, bool, string) {
+func (h *hub) joinWithOpts(c *client, passcode, name, hostToken string) (websocket.StatusCode, bool, string) {
 	h.Lock()
 	defer h.Unlock()
 	if h.meta == nil {
@@ -103,7 +120,12 @@ func (h *hub) joinWithOpts(c *client, passcode, name string) (websocket.StatusCo
 	if room[c.id] != nil || meta.waiting[c.id] != nil {
 		return websocket.StatusTryAgainLater, false, ""
 	}
-	if len(room) > 0 {
+	claimedHost := false
+	if hostToken != "" && h.hostTokens != nil && h.hostTokens[c.room] == hostToken {
+		delete(h.hostTokens, c.room)
+		claimedHost = true
+	}
+	if len(room) > 0 && !claimedHost {
 		if meta.locked {
 			return 0, false, "locked"
 		}
@@ -125,6 +147,12 @@ func (h *hub) joinWithOpts(c *client, passcode, name string) (websocket.StatusCo
 			return 0, true, ""
 		}
 	}
+	hostChanged := false
+	if claimedHost && meta.host != c.id {
+		meta.host = c.id
+		delete(meta.cohosts, c.id)
+		hostChanged = true
+	}
 	var ids []string
 	for id, other := range room {
 		ids = append(ids, id)
@@ -132,6 +160,9 @@ func (h *hub) joinWithOpts(c *client, passcode, name string) (websocket.StatusCo
 	}
 	room[c.id] = c
 	c.enqueue(event{Type: "peers", IDs: ids, Pong: true, Turn: h.turn != nil, Policy: meta.snapshot()})
+	if hostChanged {
+		h.broadcastRoomStateLocked(c.room)
+	}
 	return 0, false, ""
 }
 
@@ -150,6 +181,7 @@ func (h *hub) leave(c *client) {
 	if len(room) == 0 {
 		delete(h.rooms, c.room)
 		delete(h.meta, c.room)
+		delete(h.hostTokens, c.room)
 		return
 	}
 	hostChanged := false
@@ -236,7 +268,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handshake, done := context.WithTimeout(r.Context(), 5*time.Second)
 	kind, data, err := conn.Read(handshake)
 	done()
-	var hello struct{ Type, ID, Room, Number, Passcode, Name string }
+	var hello struct{ Type, ID, Room, Number, Passcode, Name, HostToken string }
 	if err != nil || kind != websocket.MessageText || json.Unmarshal(data, &hello) != nil {
 		conn.Close(websocket.StatusPolicyViolation, "Invalid request")
 		return
@@ -254,7 +286,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &client{id, room, make(chan []byte, 128), cancel}
-	status, _, denyReason := h.joinWithOpts(c, hello.Passcode, hello.Name)
+	status, _, denyReason := h.joinWithOpts(c, hello.Passcode, hello.Name, hello.HostToken)
 	if status != 0 {
 		conn.Close(status, "Cannot join room")
 		return
@@ -349,12 +381,15 @@ func validOrigin(origin string) bool {
 }
 
 func routes(dir, origin string) http.Handler {
-	return routesWithHub(dir, origin, &hub{
-		origin: origin,
-		rooms:  make(map[string]map[string]*client),
-		lines:  directory{pusher: newPushSender(origin)},
-		turn:   newTurnProviderFromEnv(),
-	})
+	h := &hub{
+		origin:     origin,
+		rooms:      make(map[string]map[string]*client),
+		hostTokens: make(map[string]string),
+		lines:      directory{pusher: newPushSender(origin)},
+		turn:       newTurnProviderFromEnv(),
+	}
+	h.lines.onRoomCreated = h.reserveHost
+	return routesWithHub(dir, origin, h)
 }
 
 func routesWithHub(dir, origin string, h *hub) http.Handler {

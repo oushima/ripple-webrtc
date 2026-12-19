@@ -251,7 +251,18 @@ const activeScreens = computed<ScreenFeed[]>(() => {
 })
 
 const hasSecondCamera = computed(() => devices.cameraChoices.value.length > 1)
+function toggleShare() {
+  if (!display.value && active.value && !isRoomMod.value && call.roomPolicy.value.disableScreenShare) {
+    warning.value = 'The host has locked screen sharing for this meeting.'
+    return
+  }
+  void presentation.toggle()
+}
 function startSecondCamera() {
+  if (active.value && !isRoomMod.value && call.roomPolicy.value.disableScreenShare) {
+    warning.value = 'The host has locked screen sharing for this meeting.'
+    return
+  }
   const alt = devices.cameraChoices.value.find((c) => !c.selected)
   void presentation.startSecondCamera(alt?.id)
 }
@@ -411,6 +422,12 @@ watch(
       if (pol.disableVideo && enabled('video')) {
         devices.release('video')
         call.replace('video')
+      }
+      if (pol.disableScreenShare && display.value) {
+        presentation.stop()
+      }
+      if (pol.lockCollab && annotating.value) {
+        annotating.value = false
       }
     }
     if (pol.spotlight) {
@@ -704,7 +721,7 @@ function pipChromeClick() {
 }
 
 const dial = useDial(
-  (room, peer, label, alias) => {
+  (room, peer, label, alias, hostToken) => {
     nearbyAlias.value = alias
     destination.value = peer
     originalCaller.value = label
@@ -713,6 +730,7 @@ const dial = useDial(
     callDirection = lastLineState === 'ringing' ? 'out' : 'in'
     callPeerCode = peer
     callPeerLabel = label || peer
+    call.setHostToken(hostToken)
     void join({ type: 'room', room })
   },
   (event) => {
@@ -738,12 +756,13 @@ const dial = useDial(
     void switchToInvite({ type: 'room', room })
   },
   () => answerPhone(),
-  (room, peer, label) => {
+  (room, peer, label, hostToken) => {
     destination.value = peer
     originalCaller.value = label
     callDirection = 'in'
     callPeerCode = peer
     callPeerLabel = label || peer
+    call.setHostToken(hostToken)
     void switchToInvite({ type: 'room', room })
   },
 )
@@ -2787,7 +2806,7 @@ function mobileReaction(face: number) {
   hide()
 }
 function mobileShare() {
-  void presentation.toggle()
+  toggleShare()
   hide()
 }
 function mobileRaise() {
@@ -3087,6 +3106,7 @@ function mobileRaise() {
               :strokes="collab.boardStrokes.value"
               :stickies="collab.stickyNotes.value"
               :cursors="collab.cursors"
+              :readonly="!isRoomMod && !!call.roomPolicy.value.lockCollab"
               @close="setActivity('')"
               @stroke="collab.pushStroke($event)"
               @undo="collab.undoStroke('board')"
@@ -3099,7 +3119,10 @@ function mobileRaise() {
               v-else-if="collab.activeActivity.value === 'notes'"
               :text="collab.notesText.value"
               :updated-by="collab.notesUpdatedBy.value"
+              :editors="collab.notesEditors.value"
+              :readonly="!isRoomMod && !!call.roomPolicy.value.lockCollab"
               @update="collab.updateNotes($event)"
+              @editing="collab.notifyNotesEditing($event)"
               @close="setActivity('')"
             />
             <WatchTogether
@@ -3113,6 +3136,7 @@ function mobileRaise() {
               :screens="activeScreens"
               :annotating="annotating"
               :strokes="collab.screenStrokes.value"
+              :readonly="!isRoomMod && !!call.roomPolicy.value.lockCollab"
               @toggle-annotate="annotating = !annotating"
               @stop-local="presentation.stop()"
               @stroke="collab.pushStroke($event)"
@@ -3739,7 +3763,7 @@ function mobileRaise() {
       :captions="captions.enabled.value"
       @audio="toggle('audio')"
       @video="toggle('video')"
-      @share="presentation.toggle()"
+      @share="toggleShare"
       @toggle-share-audio="presentation.shareAudio.value = !presentation.shareAudio.value"
       @set-overlay-mode="presentation.overlayMode.value = $event"
       @second-camera="startSecondCamera"

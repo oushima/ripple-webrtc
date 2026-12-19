@@ -20,32 +20,36 @@ type waitingGuest struct {
 }
 
 type roomPolicy struct {
-	Locked         bool           `json:"locked,omitempty"`
-	Lobby          bool           `json:"lobby,omitempty"`
-	HasPasscode    bool           `json:"hasPasscode,omitempty"`
-	DisallowUnmute bool           `json:"disallowUnmute,omitempty"`
-	DisableChat    bool           `json:"disableChat,omitempty"`
-	DisableVideo   bool           `json:"disableVideo,omitempty"`
-	Spotlight      string         `json:"spotlight,omitempty"`
-	Host           string         `json:"host,omitempty"`
-	Cohosts        []string       `json:"cohosts,omitempty"`
-	Waiting        []waitingGuest `json:"waiting,omitempty"`
-	Breakouts      []breakoutRoom `json:"breakouts,omitempty"`
+	Locked             bool           `json:"locked,omitempty"`
+	Lobby              bool           `json:"lobby,omitempty"`
+	HasPasscode        bool           `json:"hasPasscode,omitempty"`
+	DisallowUnmute     bool           `json:"disallowUnmute,omitempty"`
+	DisableChat        bool           `json:"disableChat,omitempty"`
+	DisableVideo       bool           `json:"disableVideo,omitempty"`
+	DisableScreenShare bool           `json:"disableScreenShare,omitempty"`
+	LockCollab         bool           `json:"lockCollab,omitempty"`
+	Spotlight          string         `json:"spotlight,omitempty"`
+	Host               string         `json:"host,omitempty"`
+	Cohosts            []string       `json:"cohosts,omitempty"`
+	Waiting            []waitingGuest `json:"waiting,omitempty"`
+	Breakouts          []breakoutRoom `json:"breakouts,omitempty"`
 }
 
 type roomMeta struct {
-	host           string
-	cohosts        map[string]bool
-	locked         bool
-	lobby          bool
-	passcode       string
-	disallowUnmute bool
-	disableChat    bool
-	disableVideo   bool
-	spotlight      string
-	waiting        map[string]*client
-	waitingNames   map[string]string
-	breakouts      []breakoutRoom
+	host               string
+	cohosts            map[string]bool
+	locked             bool
+	lobby              bool
+	passcode           string
+	disallowUnmute     bool
+	disableChat        bool
+	disableVideo       bool
+	disableScreenShare bool
+	lockCollab         bool
+	spotlight          string
+	waiting            map[string]*client
+	waitingNames       map[string]string
+	breakouts          []breakoutRoom
 }
 
 func newRoomMeta(hostID string) *roomMeta {
@@ -71,17 +75,19 @@ func (m *roomMeta) snapshot() *roomPolicy {
 		waiting = append(waiting, waitingGuest{ID: id, Name: m.waitingNames[id]})
 	}
 	return &roomPolicy{
-		Locked:         m.locked,
-		Lobby:          m.lobby,
-		HasPasscode:    m.passcode != "",
-		DisallowUnmute: m.disallowUnmute,
-		DisableChat:    m.disableChat,
-		DisableVideo:   m.disableVideo,
-		Spotlight:      m.spotlight,
-		Host:           m.host,
-		Cohosts:        cohosts,
-		Waiting:        waiting,
-		Breakouts:      m.breakouts,
+		Locked:             m.locked,
+		Lobby:              m.lobby,
+		HasPasscode:        m.passcode != "",
+		DisallowUnmute:     m.disallowUnmute,
+		DisableChat:        m.disableChat,
+		DisableVideo:       m.disableVideo,
+		DisableScreenShare: m.disableScreenShare,
+		LockCollab:         m.lockCollab,
+		Spotlight:          m.spotlight,
+		Host:               m.host,
+		Cohosts:            cohosts,
+		Waiting:            waiting,
+		Breakouts:          m.breakouts,
 	}
 }
 
@@ -104,17 +110,19 @@ func (h *hub) broadcastRoomStateLocked(roomID string) {
 }
 
 type modPayload struct {
-	Action         string         `json:"action"`
-	Target         string         `json:"target,omitempty"`
-	Passcode       string         `json:"passcode,omitempty"`
-	Enabled        bool           `json:"enabled,omitempty"`
-	DisallowUnmute *bool          `json:"disallowUnmute,omitempty"`
-	DisableChat    *bool          `json:"disableChat,omitempty"`
-	DisableVideo   *bool          `json:"disableVideo,omitempty"`
-	Text           string         `json:"text,omitempty"`
-	Count          int            `json:"count,omitempty"`
-	Names          []string       `json:"names,omitempty"`
-	Breakouts      []breakoutRoom `json:"breakouts,omitempty"`
+	Action             string         `json:"action"`
+	Target             string         `json:"target,omitempty"`
+	Passcode           string         `json:"passcode,omitempty"`
+	Enabled            bool           `json:"enabled,omitempty"`
+	DisallowUnmute     *bool          `json:"disallowUnmute,omitempty"`
+	DisableChat        *bool          `json:"disableChat,omitempty"`
+	DisableVideo       *bool          `json:"disableVideo,omitempty"`
+	DisableScreenShare *bool          `json:"disableScreenShare,omitempty"`
+	LockCollab         *bool          `json:"lockCollab,omitempty"`
+	Text               string         `json:"text,omitempty"`
+	Count              int            `json:"count,omitempty"`
+	Names              []string       `json:"names,omitempty"`
+	Breakouts          []breakoutRoom `json:"breakouts,omitempty"`
 }
 
 func (h *hub) handleMod(c *client, raw json.RawMessage) {
@@ -151,6 +159,12 @@ func (h *hub) handleMod(c *client, raw json.RawMessage) {
 		}
 		if cmd.DisableVideo != nil {
 			meta.disableVideo = *cmd.DisableVideo
+		}
+		if cmd.DisableScreenShare != nil {
+			meta.disableScreenShare = *cmd.DisableScreenShare
+		}
+		if cmd.LockCollab != nil {
+			meta.lockCollab = *cmd.LockCollab
 		}
 	case "spotlight":
 		if cmd.Target == "" || room[cmd.Target] != nil {

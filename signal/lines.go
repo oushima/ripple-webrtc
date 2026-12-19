@@ -41,8 +41,9 @@ const maxParkedLines = 2048
 
 type directory struct {
 	sync.Mutex
-	entries map[string]*line
-	parked  map[string]*line
+	entries       map[string]*line
+	parked        map[string]*line
+	onRoomCreated func(room, hostToken string)
 	visible map[string]*listing
 	pusher  *pushSender
 	recent  [64]reservation
@@ -247,7 +248,7 @@ func (r *ring) finish(reason string) {
 	}
 	r.caller.call = nil
 	r.callee.call = nil
-	var room, callerCode, calleeCode, callerName, calleeName string
+	var room, hostToken, callerCode, calleeCode, callerName, calleeName string
 	if reason == "answered" {
 		if r.caller.busy == "" {
 			r.caller.busy = r.id
@@ -259,11 +260,15 @@ func (r *ring) finish(reason string) {
 			room = r.room
 		} else {
 			room = randomID()
+			hostToken = randomID()
+			if r.dir != nil && r.dir.onRoomCreated != nil {
+				r.dir.onRoomCreated(room, hostToken)
+			}
 		}
 		callerCode, calleeCode = r.caller.id, r.callee.id
 		callerName, calleeName = r.callerAlias, r.calleeAlias
 	}
-	r.caller.enqueue(event{Type: reason, ID: r.id, Number: calleeCode, Name: callerName, Room: room})
+	r.caller.enqueue(event{Type: reason, ID: r.id, Number: calleeCode, Name: callerName, Room: room, HostToken: hostToken})
 	r.callee.enqueue(event{Type: reason, ID: r.prompt, Number: callerCode, Name: calleeName, Room: room})
 	if r.pushed && !r.acked && r.dir != nil && r.callee.push != nil && (reason == "cancelled" || reason == "expired") {
 		r.dir.dispatchPush(r.callee.id, r.callee.push, pushPayload{

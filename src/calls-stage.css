@@ -5692,6 +5692,52 @@ dialog.entry-form:not(#_):not(#_),
   font: 400 12px/16px var(--font);
   color: rgb(255 255 255 / 0.6);
 }
+.scope-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+.scope-switch > button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(255 255 255 / 0.68);
+  font: 500 12px/16px var(--font);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.scope-switch > button[aria-selected='true'] {
+  background: #ffffff;
+  color: #111827;
+  font-weight: 600;
+}
+.activity-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(245 158 11 / 0.22);
+  color: #fbbf24;
+  font: 600 11.5px/16px var(--font);
+}
+.activity-lock-badge .icon {
+  width: 12px;
+  height: 12px;
+}
+.whiteboard-canvas.readonly {
+  cursor: default;
+}
+.notes-editing-row {
+  padding: 6px 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.06);
+  color: rgb(255 255 255 / 0.72);
+}
 .screen-tab,
 .stage-chip {
   display: inline-flex;

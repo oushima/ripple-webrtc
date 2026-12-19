@@ -473,6 +473,27 @@ function onTouchStart(e: TouchEvent) {
                   Disable video
                 </button>
                 <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.disableScreenShare"
+                  @click="
+                    $emit('mod', {
+                      action: 'policy',
+                      disableScreenShare: !policy?.disableScreenShare,
+                    })
+                  "
+                >
+                  Lock screen share
+                </button>
+                <button
+                  type="button"
+                  class="stage-chip"
+                  :aria-pressed="policy?.lockCollab"
+                  @click="$emit('mod', { action: 'policy', lockCollab: !policy?.lockCollab })"
+                >
+                  Lock board &amp; notes
+                </button>
+                <button
                   v-if="isHost"
                   type="button"
                   class="stage-chip danger"

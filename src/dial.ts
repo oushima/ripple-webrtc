@@ -75,11 +75,11 @@ export function hasStoredPushLine(): boolean {
 
 // A line socket has no media. Only the server can pair two reserved codes.
 export function useDial(
-  join: (room: string, peer: string, label: string, alias: string) => void,
+  join: (room: string, peer: string, label: string, alias: string, hostToken?: string) => void,
   feedback: (event: 'unavailable' | 'noAnswer') => void,
   inviteAnswered?: (room: string, peer: string) => void,
   onAutoAnswer?: () => void,
-  onWaitingSwitch?: (room: string, peer: string, label: string) => void,
+  onWaitingSwitch?: (room: string, peer: string, label: string, hostToken?: string) => void,
 ) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
     'offline',
@@ -384,8 +384,9 @@ export function useDial(
           const w = waitingCall.value
           if (m.type === 'answered' && validId(m.room)) {
             const merged = waitingMergeRoom && waitingMergeRoom === m.room
+            const hostTok = validId(m.hostToken) ? m.hostToken : undefined
             clearWaiting()
-            if (!merged) onWaitingSwitch?.(m.room, w.number, w.name)
+            if (!merged) onWaitingSwitch?.(m.room, w.number, w.name, hostTok)
             return
           }
           if (['cancelled', 'expired', 'declined', 'unavailable'].includes(m.type)) {
@@ -453,7 +454,8 @@ export function useDial(
           busyId = request
           occupied = true
           const alias = typeof m.name === 'string' ? m.name.slice(0, 65) : ''
-          join(m.room, recipient, label, alias)
+          const hostTok = validId(m.hostToken) ? m.hostToken : undefined
+          join(m.room, recipient, label, alias, hostTok)
           if (state.value === 'ringing' || state.value === 'answering') clear('busy')
           return
         }

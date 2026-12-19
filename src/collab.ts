@@ -102,6 +102,8 @@ export function useCollab(selfId: () => string, selfName: () => string) {
   const notesText = ref('')
   const notesVersion = ref(0)
   const notesUpdatedBy = ref('')
+  const notesEditors = ref<string[]>([])
+  const notesEditorTimers = new Map<string, number>()
   const activeActivity = ref<ActivityKind>('')
   const watchState = ref<WatchState>({
     url: '',
@@ -253,6 +255,25 @@ export function useCollab(selfId: () => string, selfName: () => string) {
         }
         break
       }
+      case 'notes-editing': {
+        const clean = (peer.name || 'Guest').trim() || 'Guest'
+        if (msg.active === true) {
+          if (!notesEditors.value.includes(clean)) notesEditors.value = [...notesEditors.value, clean]
+          clearTimeout(notesEditorTimers.get(clean))
+          notesEditorTimers.set(
+            clean,
+            window.setTimeout(() => {
+              notesEditorTimers.delete(clean)
+              notesEditors.value = notesEditors.value.filter((n) => n !== clean)
+            }, 3000),
+          )
+        } else {
+          clearTimeout(notesEditorTimers.get(clean))
+          notesEditorTimers.delete(clean)
+          notesEditors.value = notesEditors.value.filter((n) => n !== clean)
+        }
+        break
+      }
       case 'activity': {
         if (typeof msg.kind === 'string' && ['', 'whiteboard', 'notes', 'watch'].includes(msg.kind)) {
           activeActivity.value = msg.kind as ActivityKind
@@ -322,6 +343,10 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     const cleanup = () => {
       if (channels.get(person.id) === channel) channels.delete(person.id)
       delete cursors[person.id]
+      const clean = (person.name || 'Guest').trim() || 'Guest'
+      clearTimeout(notesEditorTimers.get(clean))
+      notesEditorTimers.delete(clean)
+      notesEditors.value = notesEditors.value.filter((n) => n !== clean)
       recordLeave(person.id)
     }
     channel.onclose = cleanup
@@ -345,16 +370,25 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     )
   }
 
-  function pushStroke(stroke: Omit<Stroke, 'id' | 'author' | 'authorName' | 'createdAt'>) {
+  function pushStroke(
+    stroke: Omit<Stroke, 'id' | 'author' | 'authorName' | 'createdAt'> & { id?: string },
+  ) {
     const full: Stroke = {
       ...stroke,
-      id: uid(),
+      id: stroke.id || uid(),
       author: selfId() || 'self',
       authorName: selfName() || 'You',
       createdAt: Date.now(),
     }
     const list = full.target === 'screen' ? screenStrokes : boardStrokes
-    list.value = [...list.value.slice(-240), full]
+    const idx = list.value.findIndex((x) => x.id === full.id)
+    if (idx >= 0) {
+      const copy = list.value.slice()
+      copy[idx] = full
+      list.value = copy
+    } else {
+      list.value = [...list.value.slice(-240), full]
+    }
     if (full.tool === 'laser') {
       window.setTimeout(() => {
         list.value = list.value.filter((x) => x.id !== full.id)
@@ -411,11 +445,29 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     broadcast({ t: 'cursor', x, y })
   }
 
+  let lastNotesEdit = 0
+  let notesEditActive = false
+  function notifyNotesEditing(active: boolean) {
+    if (!active) {
+      if (!notesEditActive) return
+      notesEditActive = false
+      lastNotesEdit = 0
+      broadcast({ t: 'notes-editing', active: false })
+      return
+    }
+    const now = performance.now()
+    if (notesEditActive && now - lastNotesEdit < 1500) return
+    notesEditActive = true
+    lastNotesEdit = now
+    broadcast({ t: 'notes-editing', active: true })
+  }
+
   function updateNotes(text: string) {
     notesText.value = text.slice(0, 60000)
     notesVersion.value++
     notesUpdatedBy.value = selfName() || 'You'
     broadcast({ t: 'notes', text: notesText.value, version: notesVersion.value })
+    notifyNotesEditing(true)
   }
 
   function setActivity(kind: ActivityKind) {
@@ -505,6 +557,11 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     notesText.value = ''
     notesVersion.value = 0
     notesUpdatedBy.value = ''
+    notesEditors.value = []
+    notesEditActive = false
+    lastNotesEdit = 0
+    for (const t of notesEditorTimers.values()) clearTimeout(t)
+    notesEditorTimers.clear()
     activeActivity.value = ''
     watchState.value = { url: '', playing: false, time: 0, rate: 1, updatedAt: 0, updatedBy: '' }
     qaItems.value = []
@@ -523,6 +580,7 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     cursors,
     notesText,
     notesUpdatedBy,
+    notesEditors,
     activeActivity,
     watchState,
     qaItems,
@@ -535,6 +593,7 @@ export function useCollab(selfId: () => string, selfName: () => string) {
     deleteSticky,
     sendCursor,
     updateNotes,
+    notifyNotesEditing,
     setActivity,
     updateWatch,
     addQuestion,

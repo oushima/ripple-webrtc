@@ -159,3 +159,51 @@ func TestModerationLobbyLockPasscodeAndBreakouts(t *testing.T) {
 		t.Fatalf("expected kicked, got %+v", ev)
 	}
 }
+
+func TestCallerAlwaysBecomesHostEvenIfCalleeJoinsFirst(t *testing.T) {
+	h := &hub{
+		rooms:      make(map[string]map[string]*client),
+		hostTokens: make(map[string]string),
+		lines:      directory{},
+	}
+	h.lines.onRoomCreated = h.reserveHost
+	srv := httptest.NewServer(routesWithHub("", "", h))
+	defer srv.Close()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/signal"
+	origin := srv.URL
+
+	room := strings.Repeat("b", 32)
+	hostToken := strings.Repeat("c", 32)
+	callerID := strings.Repeat("4", 32)
+	calleeID := strings.Repeat("5", 32)
+
+	h.reserveHost(room, hostToken)
+
+	// Callee arrives first without hostToken.
+	callee := dialSignal(t, wsURL, origin, map[string]string{
+		"type": "join", "id": calleeID, "room": room, "name": "Callee",
+	})
+	defer callee.CloseNow()
+	_ = readUntil(t, callee, "peers")
+
+	// Caller arrives second WITH the server-issued hostToken -> Caller MUST become Host!
+	caller := dialSignal(t, wsURL, origin, map[string]string{
+		"type": "join", "id": callerID, "room": room, "name": "Caller", "hostToken": hostToken,
+	})
+	defer caller.CloseNow()
+	peers := readUntil(t, caller, "peers")
+	if peers.Policy == nil || peers.Policy.Host != callerID {
+		t.Fatalf("expected caller %s to be host, got %+v", callerID, peers.Policy)
+	}
+
+	// Callee receives updated room-state showing caller as host + collab lock works.
+	updated := readUntil(t, callee, "room-state")
+	if updated.Policy == nil || updated.Policy.Host != callerID {
+		t.Fatalf("expected callee to receive updated host %s, got %+v", callerID, updated.Policy)
+	}
+	sendMod(t, caller, map[string]any{"action": "policy", "lockCollab": true, "disableScreenShare": true})
+	locked := readUntil(t, callee, "room-state")
+	if !locked.Policy.LockCollab || !locked.Policy.DisableScreenShare {
+		t.Fatalf("expected lockCollab & disableScreenShare true, got %+v", locked.Policy)
+	}
+}
