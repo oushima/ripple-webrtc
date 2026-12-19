@@ -27,6 +27,7 @@ import type { useDevices } from './devices'
 import type { useCaptions } from './captions'
 import type { useTimer } from './session'
 import { settingsTabs } from './settingsTabs'
+import { noteCopied } from './clipboardTarget'
 import Icon from './Icon.vue'
 import CallLayoutPanel from './CallLayoutPanel.vue'
 import QualityPanel from './QualityPanel.vue'
@@ -64,6 +65,8 @@ const props = defineProps<{
   dialPeer?: string
   dialStartedAt?: number
   dialMessage?: string
+  ownCode?: string
+  currentRoom?: string
 }>()
 defineEmits<{
   close: []
@@ -98,6 +101,7 @@ const copied = ref(false)
 async function copy() {
   try {
     await navigator.clipboard.writeText(props.link)
+    noteCopied(props.link)
     copied.value = true
   } catch {
     document.querySelector<HTMLInputElement>('.joining-info')?.select()
@@ -258,6 +262,8 @@ function onTouchStart(e: TouchEvent) {
               :started-at="dialStartedAt"
               :message="dialMessage"
               :reset-key="panel"
+              :own-code="ownCode"
+              :current-room="currentRoom"
               @dial="$emit('dial', $event)"
               @cancel="$emit('cancelDial')"
               @clear="$emit('clearDial')"
@@ -440,6 +446,8 @@ function onTouchStart(e: TouchEvent) {
               :started-at="dialStartedAt"
               :message="dialMessage"
               :reset-key="panel"
+              :own-code="ownCode"
+              :current-room="currentRoom"
               @dial="$emit('dial', $event)"
               @cancel="$emit('cancelDial')"
               @clear="$emit('clearDial')"

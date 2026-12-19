@@ -29,6 +29,7 @@ import {
 import type { useDevices } from './devices'
 import type { Nearby, Neighbour } from './nearby'
 import { clampCodeOrLink, normalizeNumber } from './dial'
+import { clipboardTarget, watchClipboard } from './clipboardTarget'
 import { reducedMotion } from './motion'
 import Icon from './Icon.vue'
 import MicIcon from './MicIcon.vue'
@@ -325,9 +326,30 @@ const looksLikeLink = computed(() => {
   return !!trimmed && !dialDigits.value && /[#:/?.a-z_]/i.test(trimmed)
 })
 
-const canSubmitConnect = computed(
-  () => (!!dialDigits.value && props.lineReady) || (looksLikeLink.value && !props.inviteBusy),
+const clipboardAction = computed(() => (query.value.trim() ? null : clipboardTarget.value))
+
+const effectiveIsLink = computed(() =>
+  query.value.trim() ? looksLikeLink.value : clipboardAction.value?.kind === 'link',
 )
+
+const canSubmitConnect = computed(() => {
+  if (query.value.trim()) {
+    return (!!dialDigits.value && props.lineReady) || (looksLikeLink.value && !props.inviteBusy)
+  }
+  const clip = clipboardAction.value
+  if (!clip) return false
+  return clip.kind === 'code' ? props.lineReady : !props.inviteBusy
+})
+
+const connectTitle = computed(() => {
+  const clip = clipboardAction.value
+  if (clip?.kind === 'code') {
+    const formatted = clip.value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
+    return `Dial ${formatted} from clipboard`
+  }
+  if (clip?.kind === 'link') return 'Join invite link from clipboard'
+  return effectiveIsLink.value ? 'Join call' : 'Dial'
+})
 
 watch(
   () => props.code,
@@ -426,6 +448,7 @@ watch(
 )
 
 onMounted(() => {
+  watchClipboard()
   document.addEventListener('pointerdown', outside)
   document.addEventListener('keydown', onEscape)
   window.addEventListener('resize', onWindowResize)
@@ -468,7 +491,23 @@ function updateQuery(event: Event) {
 
 function submitConnect() {
   const q = query.value.trim()
-  if (!q) return
+  if (!q) {
+    const clip = clipboardAction.value
+    if (!clip) return
+    if (clip.kind === 'code') {
+      if (!props.lineReady) return
+      returnTray = ''
+      closeTray()
+      emit('dial', clip.value)
+      return
+    }
+    if (!props.inviteBusy) {
+      returnTray = ''
+      closeTray()
+      emit('submitInvite', clip.value)
+    }
+    return
+  }
   if (dialDigits.value) {
     if (!props.lineReady) return
     returnTray = ''
@@ -819,12 +858,13 @@ function runAction(fn: () => void) {
                 <button
                   type="submit"
                   class="dock-dial"
+                  :class="{ 'from-clipboard': !!clipboardAction && canSubmitConnect }"
                   :disabled="!canSubmitConnect"
-                  :aria-label="looksLikeLink ? 'Join call' : 'Dial'"
-                  :title="looksLikeLink ? 'Join call' : 'Dial'"
+                  :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
+                  :title="connectTitle"
                 >
-                  <Icon :icon="looksLikeLink ? ArrowUpRight : Phone" /><span>{{
-                    looksLikeLink ? 'Join' : 'Dial'
+                  <Icon :icon="effectiveIsLink ? ArrowUpRight : Phone" /><span>{{
+                    effectiveIsLink ? 'Join' : 'Dial'
                   }}</span>
                 </button>
               </form>

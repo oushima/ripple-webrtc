@@ -39,6 +39,7 @@ import {
   parseRichText,
   type LinkPreview,
 } from './chatRich'
+import { noteCopied } from './clipboardTarget'
 
 const props = defineProps<{ messages: Messages }>()
 const { log, draft, error, sending, unread, open } = props.messages
@@ -280,6 +281,7 @@ function hydrateMessageLinks() {
 async function copyCodeBlock(key: string, code: string) {
   try {
     await navigator.clipboard.writeText(code)
+    noteCopied(code)
     copiedCode.value = key
     window.setTimeout(() => {
       if (copiedCode.value === key) copiedCode.value = ''

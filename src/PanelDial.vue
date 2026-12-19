@@ -1,7 +1,8 @@
 <script setup lang="ts" vapor>
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { Phone, Link2, ArrowUpRight, Check, CircleAlert } from 'lucide'
 import { clampCodeOrLink, normalizeNumber, type InviteState } from './dial'
+import { clipboardTarget, watchClipboard } from './clipboardTarget'
 import Icon from './Icon.vue'
 
 const props = defineProps<{
@@ -10,6 +11,8 @@ const props = defineProps<{
   startedAt?: number
   message?: string
   resetKey?: string
+  ownCode?: string
+  currentRoom?: string
 }>()
 
 const emit = defineEmits<{
@@ -31,7 +34,30 @@ const dialLooksLikeLink = computed(() => {
   const trimmed = dialInput.value.trim()
   return !!trimmed && !dialDigits.value && /[#:/?.a-z_]/i.test(trimmed)
 })
-const canSubmit = computed(() => !isDialing.value && (!!dialDigits.value || dialLooksLikeLink.value))
+const clipboardAction = computed(() => {
+  if (dialInput.value.trim()) return null
+  const clip = clipboardTarget.value
+  if (!clip) return null
+  if (clip.kind === 'code' && props.ownCode && clip.value === props.ownCode) return null
+  if (clip.kind === 'link' && props.currentRoom && clip.room === props.currentRoom) return null
+  return clip
+})
+const effectiveIsLink = computed(() =>
+  dialInput.value.trim() ? dialLooksLikeLink.value : clipboardAction.value?.kind === 'link',
+)
+const canSubmit = computed(
+  () => !isDialing.value && (!!dialDigits.value || dialLooksLikeLink.value || !!clipboardAction.value),
+)
+const submitTitle = computed(() => {
+  const clip = clipboardAction.value
+  if (clip?.kind === 'code') {
+    const formatted = clip.value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
+    return `Dial ${formatted} from clipboard`
+  }
+  if (clip?.kind === 'link') return 'Join invite link from clipboard'
+  return effectiveIsLink.value ? 'Join call' : 'Dial'
+})
+onMounted(watchClipboard)
 const formattedPeer = computed(() => (props.peer ? props.peer.replace(/^(\d{3})(\d{3})$/, '$1 $2') : ''))
 
 // Live elapsed timer for active outbound dialing.
@@ -124,8 +150,9 @@ function onDialInput(event: Event) {
   emit('clear')
 }
 function submitDial() {
-  const value = dialInput.value.trim()
-  if (!value || isDialing.value) return
+  if (isDialing.value) return
+  const value = dialInput.value.trim() || clipboardAction.value?.value || ''
+  if (!value) return
   emit('dial', value)
 }
 </script>
@@ -186,12 +213,13 @@ function submitDial() {
         <button
           type="submit"
           class="panel-dial-go"
-          :class="{ 'is-link': dialLooksLikeLink }"
+          :class="{ 'is-link': effectiveIsLink, 'from-clipboard': !!clipboardAction && canSubmit }"
           :disabled="!canSubmit"
-          :aria-label="dialLooksLikeLink ? 'Join call' : 'Dial'"
+          :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
+          :title="submitTitle"
         >
-          <Icon :icon="dialLooksLikeLink ? ArrowUpRight : Phone" /><span>{{
-            dialLooksLikeLink ? 'Join' : 'Dial'
+          <Icon :icon="effectiveIsLink ? ArrowUpRight : Phone" /><span>{{
+            effectiveIsLink ? 'Join' : 'Dial'
           }}</span>
         </button>
       </form>

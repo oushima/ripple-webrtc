@@ -106,6 +106,7 @@ import { ANIMATED_BACKGROUNDS, SCENES, type AnimatedId, type SceneId } from './b
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
 import { useDial, clampCode, normalizeNumber } from './dial'
+import { noteCopied, watchClipboard } from './clipboardTarget'
 import { readTab, tabPath, appRoot, tabInPath } from './route'
 import PhoneScreen from './Phone.vue'
 import SoundPanel from './SoundPanel.vue'
@@ -516,6 +517,7 @@ async function copyNumber() {
   if (!value) return
   try {
     await navigator.clipboard.writeText(value)
+    noteCopied(value)
     if (address.value === value) {
       sound.cue('copy')
       numberCopied.value = true
@@ -966,6 +968,8 @@ const panelProps = computed(() => ({
   dialPeer: dial.invitePeer.value,
   dialStartedAt: dial.inviteStartedAt.value,
   dialMessage: peopleDialError.value || dial.inviteMessage.value,
+  ownCode: address.value,
+  currentRoom: call.rejoinRoom(),
   onLower: raise,
   onPin: pin,
   onInvite: openInvite,
@@ -1287,6 +1291,7 @@ async function copyMeeting() {
   if (!room) return
   try {
     await navigator.clipboard.writeText(room)
+    noteCopied(room)
     if (shareRequest !== request || room !== meetingLink.value) return
     copied.value = true
     clearTimeout(copyTimer)
@@ -1796,7 +1801,9 @@ async function copy() {
   const request = ++shareRequest
   error.value = ''
   try {
-    await navigator.clipboard.writeText(shareLink.value || output.value)
+    const link = shareLink.value || output.value
+    await navigator.clipboard.writeText(link)
+    noteCopied(link)
     if (op !== operation || request !== shareRequest) return
     sound.cue('copy')
     copied.value = true
@@ -2121,6 +2128,7 @@ function returned(event: PageTransitionEvent) {
 }
 onMounted(() => {
   running = true
+  watchClipboard()
   rejoin.value = takeCall()
   if (rejoin.value) show(rejoin.value.room ? 'Rejoin call?' : 'Call interrupted')
   else if (location.hash) void loadInvite().finally(refreshLine)

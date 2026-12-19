@@ -575,6 +575,9 @@ test('People panel can dial another person by 6-digit code into the active call 
 }) => {
   const ctxA = await browser.newContext()
   const ctxB = await browser.newContext()
+  if (browser.browserType().name() === 'chromium') {
+    await ctxA.grantPermissions(['camera', 'microphone', 'clipboard-read', 'clipboard-write'])
+  }
   const pageA = await ctxA.newPage()
   const pageB = await ctxB.newPage()
   try {
@@ -757,6 +760,9 @@ test('Call or join caps digits at 6 while keeping URLs working, and dialing from
 }) => {
   const ctxA = await browser.newContext()
   const ctxB = await browser.newContext()
+  if (browser.browserType().name() === 'chromium') {
+    await ctxA.grantPermissions(['camera', 'microphone', 'clipboard-read', 'clipboard-write'])
+  }
   const pageA = await ctxA.newPage()
   const pageB = await ctxB.newPage()
   try {
@@ -786,14 +792,35 @@ test('Call or join caps digits at 6 while keeping URLs working, and dialing from
 
     // Preview dock: cannot enter more than 6 digits, URLs still work
     const previewInput = pageA.getByLabel('Six-digit code or invite link')
+    const previewDialBtn = pageA.locator('.preview-dock .dock-dial')
+    if (browser.browserType().name() === 'chromium') {
+      await pageA.evaluate(async () => {
+        await navigator.clipboard.writeText('hello world')
+        window.dispatchEvent(new Event('focus'))
+      })
+    }
+    await expect(previewDialBtn).toBeDisabled()
+    // Copying a valid 6-digit code to clipboard turns the Dial button green and pressing it dials
+    await button(pageA, 'Copy your code').click()
+    await expect(previewDialBtn).toBeEnabled()
+    await expect(previewDialBtn).toHaveClass(/from-clipboard/)
+    await expect(previewDialBtn).toHaveAttribute(
+      'title',
+      `Dial ${codeA.slice(0, 3)} ${codeA.slice(3)} from clipboard`,
+    )
+    await previewDialBtn.click()
+    await expect(pageA.locator('.phone-screen')).toBeVisible()
+    await button(pageA, 'Decline').click()
+    await previewInput.fill('')
+
     await previewInput.click()
     await previewInput.pressSequentially('123456789')
     await expect(previewInput).toHaveValue('123456')
-    await expect(pageA.locator('.preview-dock .dock-dial')).toHaveText('Dial')
+    await expect(previewDialBtn).toHaveText('Dial')
     const sampleUrl = 'https://example.com/#AAAAAAAAAAAAAAAAAAAAAQ'
     await previewInput.fill(sampleUrl)
     await expect(previewInput).toHaveValue(sampleUrl)
-    await expect(pageA.locator('.preview-dock .dock-dial')).toHaveText('Join')
+    await expect(previewDialBtn).toHaveText('Join')
 
     // Start self test call on A
     await previewInput.fill(codeA)

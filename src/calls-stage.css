@@ -2978,6 +2978,10 @@ dialog.entry-form:not(#_):not(#_),
   color: var(--on-green);
   font: 600 13px/18px var(--font);
   white-space: nowrap;
+  transition:
+    background-color 220ms var(--spring-smooth),
+    color 220ms var(--spring-smooth),
+    scale 240ms var(--spring-snappy);
 }
 .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial .icon {
   width: 16px;

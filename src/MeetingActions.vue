@@ -4,6 +4,7 @@ import { CalendarPlus, Check, Copy, Download, ExternalLink, Pencil, Trash2 } fro
 import Icon from './Icon.vue'
 import Popover from './Popover.vue'
 import { googleLink, outlookLink, downloadIcs } from './calendarLinks'
+import { noteCopied } from './clipboardTarget'
 import type { Entry } from './library'
 const props = defineProps<{ item: Entry; link: string }>()
 const emit = defineEmits<{ edit: []; remove: []; manualCopy: [room: string] }>()
@@ -24,6 +25,7 @@ async function copyLink() {
   clearTimeout(timer)
   try {
     await navigator.clipboard.writeText(props.link)
+    noteCopied(props.link)
     if (request !== revision) return
     copied.value = true
     timer = window.setTimeout(() => (copied.value = false), 1600)
