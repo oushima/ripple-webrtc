@@ -159,3 +159,143 @@ test('chat, sticker tray and call changes animate on entry and exit', async ({ b
     await page.close()
   }
 })
+
+test('canceling the chat file picker keeps the chat open', async ({ browser }) => {
+  const page = await user(browser, 'Host')
+  try {
+    await button(page, 'Create invite').click()
+    await page.getByLabel('Share code').waitFor()
+    await button(page, 'Close').click()
+    await button(page, 'Chat').click()
+    const input = page.getByLabel('Message', { exact: true })
+    await expect(input).toBeVisible()
+    await page.locator('dialog input[type="file"]').dispatchEvent('cancel', { bubbles: true })
+    await expect(page.locator('dialog')).not.toHaveClass(/closing/)
+    await page.waitForTimeout(300)
+    await expect(input).toBeVisible()
+    await page.locator('dialog').dispatchEvent('cancel')
+    await expect(input).toBeHidden()
+  } finally {
+    await page.close()
+  }
+})
+
+test('poll composer tabs across option inputs, styles delete buttons red, and animates row changes', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'Host')
+  try {
+    await button(page, 'Create invite').click()
+    await page.getByLabel('Share code').waitFor()
+    await button(page, 'Close').click()
+    await button(page, 'Chat').click()
+    await button(page, 'Create poll').click()
+    await page.getByRole('button', { name: 'Add option' }).click()
+    await expect(page.locator('.poll-opt-row')).toHaveCount(3)
+    const del = page.locator('.poll-opt-del').first()
+    await expect(del).toBeVisible()
+    const delColor = await del.evaluate((el) => getComputedStyle(el).color)
+    expect(delColor).toMatch(/rgb\((221, 39, 51|248, 113, 113)\)/)
+    await page.getByLabel('Poll option 1').focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Poll option 2')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Poll option 3')).toBeFocused()
+    await page.getByRole('button', { name: 'Remove option 2' }).click()
+    await expect(page.locator('.poll-opt-row.poll-opt-leave-active')).toHaveCount(1, {
+      timeout: 200,
+    })
+    await expect(page.locator('.poll-opt-row')).toHaveCount(2)
+  } finally {
+    await page.close()
+  }
+})
+
+test('pasted image renders large inside the compose pill and background side rail matches other rails', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'Host')
+  try {
+    await button(page, 'Create invite').click()
+    await page.getByLabel('Share code').waitFor()
+    await button(page, 'Close').click()
+    await button(page, 'Chat').click()
+    await expect(page.locator('dialog.meeting-panel')).toBeVisible()
+    const input = page.getByLabel('Message', { exact: true })
+    await input.evaluate((el) => {
+      const bytes = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='), (c) =>
+        c.charCodeAt(0),
+      )
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'cat.gif', { type: 'image/gif' }))
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+      )
+    })
+    const preview = page.locator('.compose-pill .chat-pending.chat-pending-media img')
+    await expect(preview).toBeVisible()
+    const box = (await preview.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(108)
+    await page.getByRole('button', { name: 'Remove attachment' }).click()
+    await expect(preview).toHaveCount(0)
+
+    await button(page, 'Background').click()
+    const bgDialog = page.locator('dialog.meeting-panel')
+    await expect(bgDialog).toBeVisible()
+    await expect(bgDialog).not.toHaveClass(/wide-sheet/)
+    const bgBox = (await bgDialog.boundingBox())!
+    expect(Math.round(bgBox.width)).toBe(360)
+    const closeBtn = bgDialog.getByRole('button', { name: 'Close' })
+    await expect(closeBtn).toBeVisible()
+    await closeBtn.click()
+    await expect(bgDialog).toBeHidden()
+  } finally {
+    await page.close()
+  }
+})
+
+test('copy-pasting a GIF from browser HTML or pasting a GIF URL transforms into an animated GIF preview', async ({
+  browser,
+}) => {
+  const page = await user(browser, 'Host')
+  try {
+    const gifUrl = 'https://media0.giphy.com/media/test/giphy.gif'
+    await page.route(gifUrl, (route) =>
+      route.fulfill({ status: 200, contentType: 'image/gif', body: gif }),
+    )
+    await button(page, 'Create invite').click()
+    await page.getByLabel('Share code').waitFor()
+    await button(page, 'Close').click()
+    await button(page, 'Chat').click()
+    const input = page.getByLabel('Message', { exact: true })
+
+    // 1. Copy-image paste (static PNG + text/html with <img src="...giphy.gif">)
+    await input.evaluate((el, url) => {
+      const pngBytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+      const dt = new DataTransfer()
+      dt.items.add(new File([pngBytes], 'image.png', { type: 'image/png' }))
+      dt.setData('text/html', `<img src="${url}" alt="cat">`)
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+      )
+    }, gifUrl)
+    const preview = page.locator('.compose-pill .chat-pending.chat-pending-media img')
+    await expect(preview).toHaveAttribute('alt', 'Clipboard GIF')
+    await page.getByRole('button', { name: 'Remove attachment' }).click()
+    await expect(preview).toHaveCount(0)
+
+    // 2. Direct GIF URL paste into textarea
+    await input.fill(gifUrl)
+    await input.evaluate((el, url) => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', url)
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+      )
+    }, gifUrl)
+    await expect(preview).toHaveAttribute('alt', 'Clipboard GIF')
+    await expect(input).toHaveValue('')
+  } finally {
+    await page.close()
+  }
+})

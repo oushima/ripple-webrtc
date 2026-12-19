@@ -38,7 +38,7 @@ import Popover from './Popover.vue'
 import SaveActions from './SaveActions.vue'
 import DateTimeField from './DateTimeField.vue'
 import { token, compact } from './invites'
-import { cleanNumber, normalizeNumber } from './dial'
+import { clampCode, normalizeNumber } from './dial'
 import { appRoot } from './route'
 import type { Entry, useLibrary } from './library'
 export type Page = 'meetings' | 'calls' | 'contacts'
@@ -69,6 +69,12 @@ const themes: { id: ThemeMode; label: string; title: string; icon: typeof Moon }
 const themeIcon = computed(() =>
   themeMode.value === 'light' ? Sun : themeMode.value === 'auto' ? Monitor : Moon,
 )
+// Freeze the checked row shown inside the Theme popover while it folds closed so
+// switching themes never flickers the clicked row or checkmark mid-dismissal.
+const menuThemeMode = ref<ThemeMode>(themeMode.value)
+function syncMenuTheme() {
+  menuThemeMode.value = themeMode.value
+}
 const emit = defineEmits<{
   near: [person: Neighbour]
   preview: []
@@ -193,7 +199,7 @@ function submit() {
 }
 function updateQuery(event: Event) {
   const field = event.target as HTMLInputElement
-  const value = contactsTab.value ? field.value : cleanNumber(field.value)
+  const value = contactsTab.value ? field.value : clampCode(field.value)
   if (value !== field.value) field.value = value
   query.value = value
 }
@@ -272,7 +278,7 @@ function focusSearch(e: PointerEvent) {
         </button>
       </div>
       <div class="home-actions">
-        <Popover label="Theme" align="end">
+        <Popover label="Theme" align="end" @open="syncMenuTheme">
           <template #trigger="{ toggle, expanded }"
             ><button
               type="button"
@@ -288,11 +294,11 @@ function focusSearch(e: PointerEvent) {
             :key="item.id"
             type="button"
             role="menuitemradio"
-            :aria-checked="themeMode === item.id"
+            :aria-checked="menuThemeMode === item.id"
             @click="setTheme(item.id)"
           >
             <Icon :icon="item.icon" />{{ item.label
-            }}<Icon v-if="themeMode === item.id" :icon="Check" class="theme-check" />
+            }}<Icon v-if="menuThemeMode === item.id" :icon="Check" class="theme-check" />
           </button>
         </Popover>
         <button
@@ -508,7 +514,7 @@ function focusSearch(e: PointerEvent) {
       class="entry-form"
       aria-label="Save on this device"
       ref="form"
-      @cancel.prevent="close"
+      @cancel.self.prevent="close"
       @click.self="close"
     >
       <form v-if="draft" @submit.prevent="save()">

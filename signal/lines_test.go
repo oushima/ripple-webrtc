@@ -199,3 +199,44 @@ func TestSixDigitCodes(t *testing.T) {
 		t.Fatal("live code reused")
 	}
 }
+
+func TestInviteDialIntoRoom(t *testing.T) {
+	var d directory
+	a, b, c := newLine(t, &d), newLine(t, &d), newLine(t, &d)
+	busy := randomID()
+	room := randomID()
+	d.handle(a, event{Type: "busy", ID: busy})
+	req := event{Type: "dial", ID: randomID(), Number: b.id, Name: "River", Room: room}
+	d.handle(a, req)
+	sending, receiving := take(t, a), take(t, b)
+	if sending.Type != "ringing" || receiving.Type != "incoming" || receiving.Number != a.id || receiving.Room != "" {
+		t.Fatal("bad invite ring")
+	}
+	d.handle(b, event{Type: "accept", ID: receiving.ID})
+	callerAns, calleeAns := take(t, a), take(t, b)
+	if callerAns.Type != "answered" || calleeAns.Type != "answered" || callerAns.Room != room || calleeAns.Room != room {
+		t.Fatal("invite dial did not join caller room")
+	}
+	if a.busy != busy {
+		t.Fatal("caller busy token overwritten")
+	}
+	// Cancel an in-progress invite ring without clearing busy state.
+	req2 := event{Type: "dial", ID: randomID(), Number: c.id, Name: "River", Room: room}
+	d.handle(a, req2)
+	take(t, a)
+	take(t, c)
+	d.handle(a, event{Type: "cancel", ID: req2.ID})
+	if take(t, a).Type != "cancelled" || take(t, c).Type != "cancelled" {
+		t.Fatal("cancel invite ring failed")
+	}
+	// Caller stays busy until releasing with original busy token.
+	d.handle(c, event{Type: "dial", ID: randomID(), Number: a.id})
+	if take(t, c).Type != "unavailable" {
+		t.Fatal("caller stopped being busy")
+	}
+	d.handle(a, event{Type: "available", ID: busy})
+	d.handle(c, event{Type: "dial", ID: randomID(), Number: a.id})
+	if take(t, c).Type != "ringing" || take(t, a).Type != "incoming" {
+		t.Fatal("caller could not become available")
+	}
+}

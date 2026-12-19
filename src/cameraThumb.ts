@@ -47,11 +47,11 @@ function ensurePortraitMask() {
     // Smooth oval head-and-shoulders focus mask so the user's face stays sharp
     // while the surrounding room blurs in the unsegmented live Blur thumbnail.
     ctx.save()
-    ctx.translate(W * 0.5, H * 0.58)
-    ctx.scale(W * 0.3, H * 0.52)
-    const grad = ctx.createRadialGradient(0, 0, 0.54, 0, 0, 1)
+    ctx.translate(W * 0.5, H * 0.62)
+    ctx.scale(W * 0.25, H * 0.48)
+    const grad = ctx.createRadialGradient(0, 0, 0.44, 0, 0, 1)
     grad.addColorStop(0, 'rgba(0,0,0,1)')
-    grad.addColorStop(0.76, 'rgba(0,0,0,0.92)')
+    grad.addColorStop(0.7, 'rgba(0,0,0,0.85)')
     grad.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = grad
     ctx.fillRect(-1.5, -1.5, 3, 3)

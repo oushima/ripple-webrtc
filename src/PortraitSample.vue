@@ -65,7 +65,7 @@ function renderer() {
 </script>
 <script setup lang="ts" vapor>
 import { onMounted, onBeforeUnmount, watchEffect } from 'vue'
-import { blitThumbnail, subscribeCameraFrames } from './cameraThumb'
+import { blitThumbnail, subscribeCameraFrames, type SharedCameraFrame } from './cameraThumb'
 
 const props = defineProps<
   Partial<Omit<Sample, 'base' | 'id'>> & {
@@ -76,7 +76,15 @@ const props = defineProps<
 >()
 const surface = ref<HTMLCanvasElement>()
 const liveSurface = ref<HTMLCanvasElement>()
-const state = ref<'loading' | 'ready' | 'failed'>('loading')
+function initialCacheKey() {
+  if (props.large && (props.effect === 'Aura' || props.effect === 'Animated')) return undefined
+  const s = props.settings ?? { Polish: 0, Lighting: 0, Warmth: 0 }
+  return `${props.large ? 1 : 0}|${props.effect ?? 'Original'}|${props.blur ?? 12}|${props.shade ?? 0}|${props.studioColor ?? ''}|${props.animatedId ?? ''}|${s.Polish}|${s.Lighting}|${s.Warmth}`
+}
+const initialKey = initialCacheKey()
+const state = ref<'loading' | 'ready' | 'failed'>(
+  !sampleFailed.value && initialKey && staticCache.has(initialKey) ? 'ready' : 'loading',
+)
 const liveReady = ref(false)
 const id = nextView()
 let pending: (Sample & { key?: string }) | undefined
@@ -169,28 +177,40 @@ onMounted(() => {
   })
 
   // Optimal shared live-camera blitting when camera is active (no per-block video decode/blur).
+  let lastLiveFrame: SharedCameraFrame | undefined
+  let liveCtx: CanvasRenderingContext2D | null = null
+  const liveOptions = () => ({
+    blur: !!(props.liveBlur || props.effect === 'Blur'),
+    settings: props.settings ? { ...props.settings } : undefined,
+    mirror: !!props.liveMirror,
+  })
   watchEffect((cleanup) => {
     const stream = props.liveStream
     const el = liveSurface.value
     if (!stream || !el) {
+      lastLiveFrame = undefined
+      liveCtx = null
       liveReady.value = false
       return
     }
     const lctx = el.getContext('2d', { alpha: false })
     if (!lctx) return
-    const opts = {
-      blur: props.liveBlur ?? props.effect === 'Blur',
-      settings: props.settings ? { ...props.settings } : undefined,
-      mirror: !!props.liveMirror,
-    }
+    liveCtx = lctx
     const unsub = subscribeCameraFrames(stream, (frame) => {
-      blitThumbnail(lctx, frame, opts)
+      lastLiveFrame = frame
+      blitThumbnail(lctx, frame, liveOptions())
       if (!liveReady.value) liveReady.value = true
     })
     cleanup(() => {
       unsub()
+      lastLiveFrame = undefined
+      liveCtx = null
       if (!props.liveStream) liveReady.value = false
     })
+  })
+  watchEffect(() => {
+    const opts = liveOptions()
+    if (liveCtx && lastLiveFrame) blitThumbnail(liveCtx, lastLiveFrame, opts)
   })
 
   document.addEventListener('visibilitychange', animate)

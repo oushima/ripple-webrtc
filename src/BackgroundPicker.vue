@@ -128,6 +128,20 @@ function onFileChange(event: Event) {
         <span>Scenes</span>
       </div>
       <div class="bg-grid">
+        <button type="button" class="bg-card" :aria-pressed="isPhoto" @click="togglePhoto">
+          <span class="bg-thumb">
+            <img
+              v-if="backdrop"
+              :src="backdrop"
+              alt=""
+              class="photo-thumb"
+              :class="{ mirror: mirrored }"
+            />
+            <Icon v-else :icon="ImagePlus" />
+          </span>
+          <span class="bg-label">Photo</span>
+        </button>
+
         <button type="button" class="bg-card" :aria-pressed="isBlur" @click="toggleBlur">
           <span class="bg-thumb">
             <PortraitSample
@@ -143,20 +157,6 @@ function onFileChange(event: Event) {
         <button type="button" class="bg-card" :aria-pressed="isStudio" @click="toggleStudio">
           <span class="bg-thumb bg-studio-swatch" :style="studioStyle"></span>
           <span class="bg-label">Studio</span>
-        </button>
-
-        <button type="button" class="bg-card" :aria-pressed="isPhoto" @click="togglePhoto">
-          <span class="bg-thumb">
-            <img
-              v-if="backdrop"
-              :src="backdrop"
-              alt=""
-              class="photo-thumb"
-              :class="{ mirror: mirrored }"
-            />
-            <Icon v-else :icon="ImagePlus" />
-          </span>
-          <span class="bg-label">Photo</span>
         </button>
 
         <button

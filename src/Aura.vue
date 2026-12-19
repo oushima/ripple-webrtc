@@ -8,9 +8,9 @@ function sharedWorker() {
 </script>
 <script setup lang="ts" vapor>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { painter } from './aura'
+import { painter, type AuraBands } from './aura'
 import { resolvedTheme } from './theme'
-const props = defineProps<{ slotIndex: number; paused: boolean }>()
+const props = defineProps<{ slotIndex: number; paused: boolean; dark?: boolean; bands?: AuraBands }>()
 const el = ref<HTMLCanvasElement>()
 const id = identifiers.next++
 onMounted(() => {
@@ -21,6 +21,18 @@ onMounted(() => {
     timer = 0,
     slot = -1,
     darkMode: boolean | undefined
+  const snapshotBands = (): AuraBands | undefined =>
+    props.bands
+      ? {
+          bass: props.bands.bass,
+          mid: props.bands.mid,
+          high: props.bands.high,
+          beat: props.bands.beat,
+        }
+      : undefined
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let visible = true
+  const isDark = () => Boolean(props.dark) || resolvedTheme.value === 'dark'
   if (canvas.transferControlToOffscreen && typeof Worker !== 'undefined') {
     const surface = canvas.transferControlToOffscreen()
     port = sharedWorker()
@@ -30,18 +42,26 @@ onMounted(() => {
         id,
         canvas: surface,
         slot: props.slotIndex,
-        dark: resolvedTheme.value === 'dark',
-        moving: false,
+        dark: isDark(),
+        moving: !document.hidden && !props.paused && !reduced.matches,
+        reduced: reduced.matches,
+        bands: snapshotBands(),
       },
       [surface],
     )
   }
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  let visible = false
   function refresh() {
-    const dark = resolvedTheme.value === 'dark'
+    const dark = isDark()
     const moving = visible && !document.hidden && !props.paused && !reduced.matches
-    if (port) port.postMessage({ id, slot: props.slotIndex, dark, moving, reduced: reduced.matches })
+    if (port)
+      port.postMessage({
+        id,
+        slot: props.slotIndex,
+        dark,
+        moving,
+        reduced: reduced.matches,
+        bands: snapshotBands(),
+      })
     else if (canvas) {
       clearTimeout(timer)
       if (slot !== props.slotIndex || darkMode !== dark) {
@@ -50,12 +70,13 @@ onMounted(() => {
         paint = painter(canvas, slot, dark)
       }
       const tick = () => {
-        paint?.(reduced.matches ? 0 : performance.timeOrigin + performance.now())
+        paint?.(reduced.matches ? 0 : performance.timeOrigin + performance.now(), snapshotBands())
         if (moving) timer = window.setTimeout(tick, 42)
       }
       tick()
     }
   }
+  if (!port) refresh()
   const observer = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting
     refresh()
@@ -63,9 +84,16 @@ onMounted(() => {
   observer.observe(canvas)
   document.addEventListener('visibilitychange', refresh)
   reduced.addEventListener('change', refresh)
-  const stop = watch(() => [props.paused, props.slotIndex, resolvedTheme.value], refresh)
+  const stop = watch(() => [props.paused, props.slotIndex, props.dark, resolvedTheme.value], refresh)
+  const stopBands = watch(
+    () => [props.bands?.bass, props.bands?.mid, props.bands?.high, props.bands?.beat],
+    () => {
+      if (port) port.postMessage({ id, bandsOnly: true, bands: snapshotBands() })
+    },
+  )
   dispose = () => {
     stop()
+    stopBands()
     observer.disconnect()
     document.removeEventListener('visibilitychange', refresh)
     reduced.removeEventListener('change', refresh)

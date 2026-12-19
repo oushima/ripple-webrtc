@@ -19,6 +19,7 @@ import {
   ChevronRight,
 } from 'lucide'
 import type { Person } from './call'
+import type { InviteState } from './dial'
 import type { LayoutMode } from './layout'
 import type { Options } from './library'
 import type { Quality, CameraMode } from './quality'
@@ -27,10 +28,10 @@ import type { useCaptions } from './captions'
 import type { useTimer } from './session'
 import { settingsTabs } from './settingsTabs'
 import Icon from './Icon.vue'
-import SwitchRow from './SwitchRow.vue'
 import CallLayoutPanel from './CallLayoutPanel.vue'
 import QualityPanel from './QualityPanel.vue'
 import CallSettings from './CallSettings.vue'
+import PanelDial from './PanelDial.vue'
 
 export type Panel = 'People' | 'Meeting tools' | 'Timer' | 'Meeting details' | 'Keyboard shortcuts' | ''
 type SubPage =
@@ -59,11 +60,18 @@ const props = defineProps<{
   captions: ReturnType<typeof useCaptions>
   canNotify: boolean
   alertsHelp?: string
+  dialState?: InviteState
+  dialPeer?: string
+  dialStartedAt?: number
+  dialMessage?: string
 }>()
 defineEmits<{
   close: []
   pin: [id: string]
   invite: []
+  dial: [target: string]
+  cancelDial: []
+  clearDial: []
   switch: [panel: Panel]
   record: []
   lower: []
@@ -129,6 +137,13 @@ const heading = computed(() => {
 })
 
 const canGoBack = computed(() => props.panel === 'Meeting tools' && (!!sub.value || !!settingsTab.value))
+const backLabel = computed(() => {
+  if (props.panel === 'Meeting tools') {
+    if (sub.value === 'Call settings' && settingsTab.value) return 'Settings'
+    if (sub.value) return 'Tools'
+  }
+  return 'Back'
+})
 
 function push(next: SubPage) {
   animateSlide.value = true
@@ -150,6 +165,7 @@ function goBack() {
 }
 
 // Swipe right on the panel body to pop back, matching mobile Settings navigation.
+// Also guard the left edge on touch devices so iOS Safari does not trigger browser back.
 let swipeStartX = 0,
   swipeStartY = 0,
   swipePointer = -1
@@ -171,6 +187,16 @@ function onPointerUp(e: PointerEvent) {
 function onPointerCancel(e: PointerEvent) {
   if (e.pointerId === swipePointer) swipePointer = -1
 }
+function onTouchStart(e: TouchEvent) {
+  if (!canGoBack.value || e.touches.length !== 1) return
+  const target = e.target as Element | null
+  if (
+    e.touches[0].clientX <= 30 &&
+    !target?.closest('button, a, input, textarea, select, label, [role="slider"]')
+  ) {
+    e.preventDefault()
+  }
+}
 </script>
 <template>
   <aside
@@ -178,15 +204,23 @@ function onPointerCancel(e: PointerEvent) {
     :class="{ returning, 'has-back': canGoBack, 'no-slide': !animateSlide }"
     :aria-label="heading"
   >
-    <div class="rail-head">
-      <button v-if="canGoBack" type="button" class="rail-back" aria-label="Back" @click="goBack">
-        <Icon :icon="ChevronLeft" />
+    <div class="rail-head" :class="{ nested: canGoBack }">
+      <button
+        v-if="canGoBack"
+        type="button"
+        class="rail-back"
+        aria-label="Back"
+        :title="'Back to ' + backLabel"
+        @click="goBack"
+      >
+        <Icon :icon="ChevronLeft" /><span class="back-label">{{ backLabel }}</span>
       </button>
       <h2>{{ heading }}</h2>
       <button type="button" aria-label="Close panel" @click="$emit('close')"><Icon :icon="X" /></button>
     </div>
     <div
       class="rail-viewport"
+      @touchstart="onTouchStart"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
       @pointercancel="onPointerCancel"
@@ -217,6 +251,17 @@ function onPointerCancel(e: PointerEvent) {
               ><Icon v-if="p.hand" :icon="Hand" /><Icon :icon="pins.includes(p.id) ? PinOff : Pin" />
             </button>
             <button v-if="hand" type="button" @click="$emit('lower')">Lower my hand</button>
+            <h3>Call or join</h3>
+            <PanelDial
+              :state="dialState"
+              :peer="dialPeer"
+              :started-at="dialStartedAt"
+              :message="dialMessage"
+              :reset-key="panel"
+              @dial="$emit('dial', $event)"
+              @cancel="$emit('cancelDial')"
+              @clear="$emit('clearDial')"
+            />
             <button
               v-if="!testCall"
               type="button"
@@ -255,14 +300,6 @@ function onPointerCancel(e: PointerEvent) {
           </template>
 
           <template v-else-if="activeView === 'Live captions'">
-            <div class="rows rail-card">
-              <SwitchRow
-                label="Live captions"
-                description="Transcribe speech on this device."
-                :checked="captions.enabled.value"
-                @change="$emit('toggleCaptions')"
-              />
-            </div>
             <CallSettings
               class="rail-settings"
               :options="options"
@@ -316,17 +353,18 @@ function onPointerCancel(e: PointerEvent) {
           </template>
 
           <template v-else-if="activeView === 'Quality'">
-            <QualityPanel
-              class="rail-quality"
-              :preferences="preferences"
-              :mode="cameraMode"
-              :camera-rate="cameraRate"
-              :count="count"
-              :active="active"
-              :connections="connections"
-              @change="$emit('quality', $event)"
-              @done="goBack"
-            />
+            <div class="rail-quality">
+              <QualityPanel
+                :preferences="preferences"
+                :mode="cameraMode"
+                :camera-rate="cameraRate"
+                :count="count"
+                :active="active"
+                :connections="connections"
+                @change="$emit('quality', $event)"
+                @done="goBack"
+              />
+            </div>
           </template>
 
           <template v-else-if="activeView === 'Keyboard shortcuts'">
@@ -395,6 +433,17 @@ function onPointerCancel(e: PointerEvent) {
                   : 'Invite another person with an offer and reply.'
               }}
             </p>
+            <h3>Call or join</h3>
+            <PanelDial
+              :state="dialState"
+              :peer="dialPeer"
+              :started-at="dialStartedAt"
+              :message="dialMessage"
+              :reset-key="panel"
+              @dial="$emit('dial', $event)"
+              @cancel="$emit('cancelDial')"
+              @clear="$emit('clearDial')"
+            />
             <button v-if="!testCall" type="button" @click="$emit('invite')">
               <Icon :icon="UserRoundPlus" />Add people
             </button>

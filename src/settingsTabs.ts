@@ -213,7 +213,6 @@ export const profileMeta = {
     'photo',
     'avatar',
     'picture',
-    'remember me',
     'account',
   ],
 } as const

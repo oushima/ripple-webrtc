@@ -144,7 +144,22 @@ function scan(files) {
     const folder = join(base, 'source')
     extract(files, folder)
     const config = join(base, 'default.toml')
-    writeFileSync(config, '[extend]\nuseDefault = true\n')
+    writeFileSync(
+      config,
+      [
+        '[extend]',
+        'useDefault = true',
+        '',
+        '# Allowlist only the public Giphy demo key in src/chatMedia.ts (and its built bundle).',
+        '# Any changed key or other secret is still blocked.',
+        '[[allowlists]]',
+        'description = "Public Giphy demo key"',
+        "paths = ['''^(?:src/chatMedia\\.ts|scripts/release\\.mjs|assets/index-[\\w-]{8}\\.js)$''']",
+        'regexTarget = "secret"',
+        "regexes = ['''^GlVGYHkr3WSBnllca54iNt0yFbjz7L65$''']",
+        '',
+      ].join('\n'),
+    )
     try {
       execFileSync(
         'gitleaks',

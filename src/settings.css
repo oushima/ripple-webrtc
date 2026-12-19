@@ -302,13 +302,9 @@
   align-items: center;
   gap: 12px;
 }
-.shell dialog .profile-actions .option-row {
-  flex: 1 1 245px;
-  min-width: 0;
-}
 .shell dialog .profile-actions .finish-name {
-  flex: 1 0 94px;
-  width: auto;
+  flex: 1 1 100%;
+  width: 100%;
   min-height: 48px;
   margin: 0;
   padding-inline: 18px;
@@ -321,11 +317,6 @@
 .shell:not(#_) dialog .sheet .rows > .effects-switch.option-row {
   height: auto;
   padding-block: 12px;
-}
-.shell dialog .profile-actions .option-row {
-  border-radius: 12px;
-  background: var(--field);
-  padding-block: 10px;
 }
 .effect-options {
   display: flex;
@@ -341,10 +332,12 @@
   grid-template-columns: repeat(2, 1fr);
 }
 .sample-thumb,
-.sample-preview {
+.sample-preview,
+.outgoing-preview {
   position: relative;
 }
-.sample-preview {
+.sample-preview,
+.outgoing-preview {
   flex: none;
   width: min(calc(100% - 44px), 41dvh);
   aspect-ratio: 16 / 9;
@@ -355,7 +348,7 @@
 }
 /* KEEP: the Settings photo and controls belong to the same moving pane.
    A separate grid row left the photo behind (meeting-actions.spec.ts). */
-.shell:not(#_):not(#_) dialog .sheet > .sample-preview {
+.shell:not(#_):not(#_) dialog .sheet > :is(.sample-preview, .outgoing-preview) {
   width: 100%;
   margin: 0;
 }
@@ -381,7 +374,8 @@
 .portrait-sample.ready {
   opacity: 1;
 }
-.sample-preview figcaption {
+.sample-preview figcaption,
+.outgoing-preview figcaption {
   position: absolute;
   left: 8px;
   bottom: 8px;
@@ -394,7 +388,8 @@
 /* KEEP: the full badge overlapped the chin in the 667 × 375 preview.
    Keep the caption below the smile (portrait-sample.spec.ts). */
 @media (max-height: 520px) {
-  .sample-preview figcaption {
+  .sample-preview figcaption,
+  .outgoing-preview figcaption {
     left: 4px;
     bottom: 3px;
     padding: 1px 5px;
@@ -402,25 +397,25 @@
   }
 }
 @media (min-width: 560px) and (max-height: 520px) {
-  .shell dialog[open]:not(.meeting-panel):has(> .sample-preview) {
+  .shell dialog[open]:not(.meeting-panel):has(> :is(.sample-preview, .outgoing-preview)) {
     display: grid;
     grid-template-columns: 34% minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     width: min(748px, calc(100% - 32px));
   }
-  dialog:has(> .sample-preview) > .sheet-head {
+  dialog:has(> :is(.sample-preview, .outgoing-preview)) > .sheet-head {
     grid-column: 1 / -1;
   }
-  dialog:not(.meeting-panel) > .sample-preview {
+  dialog:not(.meeting-panel) > :is(.sample-preview, .outgoing-preview) {
     width: calc(100% - 16px);
     margin: auto 0 auto 16px;
     align-self: center;
     overflow: visible;
   }
-  dialog:not(.meeting-panel) > .sample-preview :is(img, canvas) {
+  dialog:not(.meeting-panel) > :is(.sample-preview, .outgoing-preview) :is(img, canvas) {
     border-radius: inherit;
   }
-  dialog:not(.meeting-panel) > .sample-preview figcaption {
+  dialog:not(.meeting-panel) > :is(.sample-preview, .outgoing-preview) figcaption {
     inset: calc(100% + 6px) 0 auto;
     text-align: center;
     font-size: 12px;
@@ -428,10 +423,10 @@
     background: none;
     text-wrap: balance;
   }
-  .sample-preview + .sheet-scroll .filter-presets .choices button {
+  :is(.sample-preview, .outgoing-preview) + .sheet-scroll .filter-presets .choices button {
     padding-block: 3px;
   }
-  .sample-preview + .sheet-scroll .filter-presets .sample-thumb {
+  :is(.sample-preview, .outgoing-preview) + .sheet-scroll .filter-presets .sample-thumb {
     min-height: 52px;
   }
 }
@@ -452,6 +447,9 @@
   padding: 10px;
   gap: 8px;
 }
+.meeting-panel #adjustments {
+  padding: 12px;
+}
 .shell.conference .meeting-panel .choices button {
   padding: 0 0 6px;
   min-width: 0;
@@ -462,26 +460,21 @@
   height: 68px;
   background-color: var(--control);
 }
-.meeting-panel .outgoing-preview {
-  order: -2;
-  margin: 0;
-}
-.meeting-panel .outgoing-preview canvas {
-  border-radius: 16px;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 16/9;
-}
 .meeting-panel .effects-sections {
   order: -1;
+}
+.meeting-panel .bg-status-hint {
+  min-height: 2.8em;
 }
 .meeting-panel .sheet .rows {
   font-size: 14px;
 }
 .chat-empty svg {
   display: block;
-  width: 130px;
-  margin: 0 auto 20px;
+  width: 220px;
+  height: auto;
+  max-width: 100%;
+  margin: 0 auto 4px;
 }
 
 /* Shared curated + animated background picker (Settings & in-call panel) */

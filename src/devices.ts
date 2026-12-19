@@ -594,14 +594,10 @@ export function useDevices(
   }
   function close() {
     for (const kind of kinds) stop(kind)
-    effect.value = 'Original'
-    effectsEnabled.value = true
-    touch.Polish = touch.Lighting = touch.Warmth = 0
     resizeCall(0)
     facing.value = 'user'
     direction = nextCamera = undefined
     cameras = []
-    photo = undefined
   }
   let checks = Promise.resolve()
   onMounted(() => {

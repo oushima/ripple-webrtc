@@ -103,11 +103,13 @@ function toggle() {
   void nextTick(() => {
     if (!opened.value) return
     place()
-    const p = panel.value
-    ;(
-      p?.querySelector<HTMLButtonElement>('[aria-checked=true]') ??
-      p?.querySelector<HTMLElement>(enabledItems)
-    )?.focus({ preventScroll: true })
+    if (document.documentElement.dataset.keyboard === 'true') {
+      const p = panel.value
+      ;(
+        p?.querySelector<HTMLButtonElement>('[aria-checked=true]') ??
+        p?.querySelector<HTMLElement>(enabledItems)
+      )?.focus({ preventScroll: true })
+    }
   })
 }
 let observer: ResizeObserver | undefined

@@ -6,16 +6,38 @@ const numberPattern = /^\d{6}$/
 export function cleanNumber(value: string) {
   return value.normalize('NFKC').replace(/[\s-]/g, '')
 }
+export function clampCode(value: string) {
+  return cleanNumber(value).replace(/\D/g, '').slice(0, 6)
+}
+export function clampCodeOrLink(value: string) {
+  const normalized = value.normalize('NFKC')
+  if (!/^(?=.*\d)[\d\s-]+$/.test(normalized)) return value
+  let digits = 0
+  let out = ''
+  for (const ch of normalized) {
+    if (ch >= '0' && ch <= '9') {
+      if (digits >= 6) break
+      digits++
+      out += ch
+    } else if (digits > 0 && digits < 6) {
+      out += ch
+    }
+  }
+  return out
+}
 export function normalizeNumber(input: string) {
   const digits = cleanNumber(input)
   return numberPattern.test(digits) ? digits : ''
 }
 export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
 
+export type InviteState = 'idle' | 'calling' | 'ringing' | 'connecting'
+
 // A line socket has no media. Only the server can pair two reserved codes.
 export function useDial(
   join: (room: string, peer: string, label: string, alias: string) => void,
   feedback: (event: 'unavailable' | 'noAnswer') => void,
+  inviteAnswered?: (room: string, peer: string) => void,
 ) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
     'offline',
@@ -23,7 +45,11 @@ export function useDial(
   const callerName = ref(''),
     number = ref(''),
     peer = ref(''),
-    message = ref('')
+    message = ref(''),
+    inviteState = ref<InviteState>('idle'),
+    invitePeer = ref(''),
+    inviteMessage = ref(''),
+    inviteStartedAt = ref(0)
   let socket: WebSocket | undefined,
     wanted = false,
     occupied = false,
@@ -31,10 +57,21 @@ export function useDial(
     previous = '',
     busyId = '',
     request = '',
+    inviteRequest = '',
     retry = 0,
-    timer = 0
+    timer = 0,
+    inviteTimer = 0,
+    inviteConnectTimer = 0
   const nearby = useNearby(transmit)
   let selectedNearby = false
+  function clearInvite(reason = '') {
+    clearTimeout(inviteTimer)
+    clearTimeout(inviteConnectTimer)
+    inviteState.value = 'idle'
+    invitePeer.value = inviteRequest = ''
+    inviteStartedAt.value = 0
+    inviteMessage.value = reason
+  }
   function clear(next: typeof state.value, reason = '') {
     clearTimeout(timer)
     state.value = next
@@ -44,6 +81,7 @@ export function useDial(
   }
   function disconnect() {
     clearTimeout(timer)
+    clearInvite()
     nearby.stop('', false)
     const prev = socket
     socket = undefined
@@ -85,6 +123,7 @@ export function useDial(
       busyId = token()
       if (send('busy', undefined, undefined, busyId)) clear('busy')
     } else if (!occupied && busyId) {
+      clearInvite()
       if (send('available', undefined, undefined, busyId)) {
         busyId = ''
         clear('ready')
@@ -165,6 +204,42 @@ export function useDial(
           message.value = ''
           state.value = 'incoming'
           timeout()
+          return
+        }
+        if (inviteRequest && m.id === inviteRequest) {
+          if (m.type === 'ringing') {
+            inviteState.value = 'ringing'
+            return
+          }
+          if (m.type === 'answered') {
+            const room = validId(m.room) ? m.room : ''
+            const recipient =
+              typeof m.number === 'string' && numberPattern.test(m.number) ? m.number : ''
+            clearTimeout(inviteTimer)
+            clearTimeout(inviteConnectTimer)
+            inviteRequest = ''
+            inviteState.value = 'connecting'
+            inviteConnectTimer = window.setTimeout(() => {
+              if (inviteState.value === 'connecting') clearInvite()
+            }, 4500)
+            if (room) inviteAnswered?.(room, recipient)
+            return
+          }
+          if (m.type === 'expired') {
+            clearInvite('No answer.')
+            feedback('noAnswer')
+            return
+          }
+          const messages: Record<string, string> = {
+            declined: 'Call declined.',
+            cancelled: 'Call cancelled.',
+            unavailable: 'That code is offline or busy.',
+            slow: 'Wait a few seconds before dialing again.',
+          }
+          if (Object.hasOwn(messages, m.type)) {
+            clearInvite(messages[m.type])
+            if (m.type !== 'cancelled') feedback('unavailable')
+          }
           return
         }
         if (m.type === 'answered' && m.id !== request) {
@@ -256,6 +331,59 @@ export function useDial(
   function accept() {
     if (state.value === 'incoming' && send('accept')) state.value = 'answering'
   }
+  function invite(input: string, name: string, room: string) {
+    if (inviteState.value !== 'idle') return false
+    const target = normalizeNumber(input)
+    if (!numberPattern.test(target)) {
+      inviteMessage.value = 'Enter the six digits on the other person’s screen.'
+      return false
+    }
+    if (target === number.value) {
+      inviteMessage.value = 'That’s your own code.'
+      return false
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN || !validId(room)) {
+      inviteMessage.value = 'Signaling is offline. Check your connection.'
+      return false
+    }
+    if (!busyId) {
+      occupied = true
+      availability()
+    }
+    if (!busyId) {
+      inviteMessage.value = 'Signaling is offline. Check your connection.'
+      return false
+    }
+    inviteRequest = token()
+    invitePeer.value = target
+    inviteMessage.value = ''
+    inviteStartedAt.value = Date.now()
+    if (
+      transmit({
+        type: 'dial',
+        id: inviteRequest,
+        number: target,
+        name: name.trim().slice(0, 65),
+        room,
+      })
+    ) {
+      inviteState.value = 'calling'
+      clearTimeout(inviteTimer)
+      clearTimeout(inviteConnectTimer)
+      inviteTimer = window.setTimeout(() => {
+        if (inviteRequest) transmit({ type: 'cancel', id: inviteRequest })
+        clearInvite('No answer.')
+        feedback('noAnswer')
+      }, 47000)
+      return true
+    }
+    clearInvite('Signaling is offline. Check your connection.')
+    return false
+  }
+  function cancelInvite() {
+    if (inviteRequest) transmit({ type: 'cancel', id: inviteRequest })
+    if (inviteState.value !== 'idle' || inviteRequest) clearInvite()
+  }
   function wake() {
     if (wanted && (socket?.readyState === WebSocket.CLOSED || socket?.readyState === WebSocket.CLOSING))
       lost()
@@ -267,9 +395,16 @@ export function useDial(
     callerName,
     peer,
     message,
+    inviteState,
+    invitePeer,
+    inviteMessage,
+    inviteStartedAt,
     nearby,
     dialNearby,
     start,
+    invite,
+    cancelInvite,
+    clearInvite,
     accept,
     cancel,
     listen,

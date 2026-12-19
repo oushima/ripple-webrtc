@@ -25,7 +25,9 @@ dialog.entry-form:not(#_) {
   box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08);
 }
 @media (prefers-color-scheme: dark) {
-  .shell:not(#_, .workspace, .prejoin) dialog:not(.audio-popover, .meeting-panel, .call-menu) {
+  :root:not([data-theme='light'])
+    .shell:not(#_, .workspace, .prejoin)
+    dialog:not(.audio-popover, .meeting-panel, .call-menu) {
     --sheet-bg: #1c1c1e;
     --row: #2c2c2e;
     --field: #2c2c2e;
@@ -107,7 +109,7 @@ dialog.entry-form:not(#_)::backdrop {
 .shell dialog .sheet .row,
 .shell dialog .sheet .rows,
 .shell dialog .sheet .field,
-.shell dialog .sheet textarea {
+.shell dialog .sheet textarea:not(.compose-input) {
   background: var(--row);
   border-radius: 12px;
 }
@@ -182,7 +184,7 @@ dialog.entry-form:not(#_)::backdrop {
     margin: 0 auto calc(8px + env(safe-area-inset-bottom));
     width: min(100% - 16px, 560px);
     max-width: none;
-    max-height: calc(100dvh - max(env(safe-area-inset-top), 10px) - 26px);
+    max-height: calc(100dvh - max(var(--safe-top), 10px) - 26px);
     border-radius: 34px;
     transform-origin: 50% 100%;
   }
@@ -194,20 +196,23 @@ dialog.entry-form:not(#_)::backdrop {
   dialog.entry-form.closing {
     animation: sheet-dismiss 300ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
   }
-  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu)::before {
+  /* Shared bottom-sheet slide indicator across all mobile dialogs (including Settings and entry forms). */
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu)::before,
+  dialog.entry-form::before {
     content: '';
     position: absolute;
     z-index: 3;
-    top: 6px;
+    top: 8px;
     left: 50%;
-    width: 36px;
+    width: 60px;
     height: 5px;
-    margin-left: -18px;
-    border-radius: 3px;
-    background: rgb(120 120 128 / 0.4);
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: rgb(120 120 128 / 0.44);
+    pointer-events: none;
   }
   .shell .preferences-page {
-    height: calc(100dvh - max(env(safe-area-inset-top), 10px) - 26px);
+    height: calc(100dvh - max(var(--safe-top), 10px) - 26px);
   }
   @keyframes sheet-dismiss {
     to {
@@ -748,7 +753,8 @@ dialog.entry-form:not(#_)::backdrop {
   color: var(--on-green);
   border-radius: 22px;
 }
-.shell:not(#_) .call-dock .icon {
+.shell:not(#_) .call-dock .dock-row .icon,
+.shell:not(#_) .call-dock .manual-invite .icon {
   width: 22px;
   height: 22px;
 }
@@ -760,6 +766,9 @@ dialog.entry-form:not(#_)::backdrop {
   border-radius: 18px;
   background: rgb(255 255 255 / 0.12);
   color: #fff;
+}
+.shell.conference:not(#_) .room-actions button:not(:first-child) {
+  width: 36px;
 }
 .shell.conference:not(#_)::after {
   bottom: max(16px, env(safe-area-inset-bottom));
@@ -776,10 +785,10 @@ dialog.entry-form:not(#_)::backdrop {
   font: 600 15px/20px var(--font);
   font-variant-numeric: tabular-nums;
 }
-/* Side panel: inspector on the grouped dark background. */
+/* Side panel: inspector on the grouped dark background (concentric 26px = 16px button radius + 10px inset). */
 .shell:not(#_) .meeting-panel {
   background: #1c1c1e;
-  border-radius: 20px;
+  border-radius: 26px;
   box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08);
 }
 .shell:not(#_) .meeting-panel .rail-head h2 {
@@ -816,17 +825,16 @@ dialog.entry-form:not(#_)::backdrop {
   border-radius: 20px;
 }
 
-/* Reactions: crisp SVG sticker strip inside dialogs and morphed dock. */
+/* Reactions: crisp SVG sticker carousel inside dialogs and morphed dock. */
 .shell:not(#_) dialog .reaction-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
-  gap: 4px;
+  display: flex;
+  align-items: center;
 }
-.shell:not(#_) dialog .reaction-strip button {
+.shell:not(#_) dialog .reaction-carousel button {
   min-width: 0;
-  width: auto;
-  height: 42px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
 }
 
 /* ---------- Menus and popovers ---------- */
@@ -867,10 +875,15 @@ dialog.entry-form:not(#_)::backdrop {
 .menu-list:not(#_) > button[aria-checked] .icon:first-child {
   color: var(--action);
 }
-.menu-list:not(#_) > button:hover:enabled,
 .menu-list:not(#_) > button[aria-checked='true'] {
   border-radius: 10px;
   background: rgb(118 118 128 / 0.12);
+}
+@media (hover: hover) {
+  .menu-list:not(#_) > button:hover:enabled {
+    border-radius: 10px;
+    background: rgb(118 118 128 / 0.12);
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .menu-list:not(#_) {
@@ -908,7 +921,7 @@ dialog.entry-form:not(#_)::backdrop {
   border-block: 12px solid transparent;
   word-break: break-all;
 }
-.shell:not(#_) .sheet textarea:not([readonly]) {
+.shell:not(#_) .sheet textarea:not([readonly], .compose-input) {
   resize: none;
   min-height: 84px;
   font: 400 17px/22px var(--font);
@@ -994,6 +1007,8 @@ dialog.entry-form:not(#_)::backdrop {
 }
 /* Side panel toggles show their open panel in the tint (conf-12). */
 .shell.conference:not(#_) .rail-tools[aria-pressed='true'],
+.shell.conference:not(#_) .meeting-clock button[aria-pressed='true'],
+.shell.conference:not(#_) .room-actions button[aria-pressed='true'],
 .shell.conference:not(#_) .tools .chat-open[aria-pressed='true'] {
   background: var(--green);
   color: var(--on-green);
@@ -1002,6 +1017,7 @@ dialog.entry-form:not(#_)::backdrop {
 .shell.conference:not(#_) .meeting-clock button {
   width: 40px;
   height: 40px;
+  min-height: 0;
   border-radius: 50%;
 }
 .shell.conference:not(#_) .meeting-clock {
@@ -1026,6 +1042,11 @@ dialog.entry-form:not(#_)::backdrop {
   transform: translateX(calc(100% + 16px));
   opacity: 1;
 }
+.shell.conference:not(#_) aside.meeting-panel.rail-left.menu-enter-from,
+.shell.conference:not(#_) aside.meeting-panel.rail-left.menu-leave-to {
+  transform: translateX(calc(-100% - 16px));
+  opacity: 1;
+}
 /* Dark segmented controls: a lighter thumb carries the selection (conf-15). */
 .conference:not(#_) :is(.quality-tabs, .quality-choices) [aria-pressed='true'] {
   background: #636366;
@@ -1039,7 +1060,9 @@ dialog.entry-form:not(#_)::backdrop {
 }
 @media (prefers-reduced-motion: reduce) {
   .shell.conference:not(#_) aside.meeting-panel.menu-enter-from,
-  .shell.conference:not(#_) aside.meeting-panel.menu-leave-to {
+  .shell.conference:not(#_) aside.meeting-panel.menu-leave-to,
+  .shell.conference:not(#_) aside.meeting-panel.rail-left.menu-enter-from,
+  .shell.conference:not(#_) aside.meeting-panel.rail-left.menu-leave-to {
     transform: none;
     opacity: 0;
   }
@@ -1170,9 +1193,54 @@ dialog.entry-form:not(#_)::backdrop {
   flex: none;
   white-space: nowrap;
 }
+.shell:not(.compact-call):not(#_) .meeting-panel.has-back > .rail-head {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(36px, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+}
+.shell:not(#_) .meeting-panel.has-back > .rail-head > h2 {
+  grid-column: 2;
+  text-align: center;
+  justify-self: center;
+  max-width: 100%;
+}
+.shell:not(#_) .meeting-panel.has-back > .rail-head > button[aria-label='Close panel'] {
+  grid-column: 3;
+  justify-self: end;
+}
+.shell:not(#_) .meeting-panel > .rail-head > .rail-back {
+  grid-column: 1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  max-width: 100%;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px 0 4px;
+  gap: 2px;
+  border-radius: 22px;
+  background: none;
+  color: var(--action);
+  font: 400 17px/22px var(--font);
+}
+.shell:not(#_) .meeting-panel > .rail-head > .rail-back .icon {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.4;
+  color: var(--action);
+}
+.shell:not(#_) .meeting-panel > .rail-head > .rail-back .back-label {
+  flex: none;
+  white-space: nowrap;
+}
 @media (hover: hover) {
-  .shell:not(#_) dialog .sheet-head > .back:hover {
+  .shell:not(#_) dialog .sheet-head > .back:hover,
+  .shell:not(#_) .meeting-panel > .rail-head > .rail-back:hover {
     background: rgb(118 118 128 / 0.12);
+    color: var(--action);
   }
 }
 @media (max-width: 359px) {
@@ -1256,10 +1324,6 @@ dialog.entry-form:not(#_)::backdrop {
   color: var(--muted);
 }
 @media (min-width: 768px) and (min-height: 500px) {
-  /* Only the live pane counts; the leaving pane kept the width for a frame. */
-  .shell:not(#_) dialog:has(> .sheet-scroll > .sheet:not([inert]) .quality-tabs) {
-    width: min(680px, calc(100% - 48px));
-  }
   .shell:not(#_) .quality-tabs {
     width: min(100%, 360px);
     justify-self: center;
@@ -1465,14 +1529,6 @@ dialog.entry-form:not(#_)::backdrop {
   line-height: 22px;
 }
 
-/* Active call dock buttons inside morphed trays keep compact dark capsules. */
-.shell:not(#_) .call-dock .dock-tray :is(.choice-trigger, .device-bar > button, .caption-tray button) {
-  height: 36px;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
-  font: 500 13px/18px var(--font);
-}
 /* KEEP: in the side-by-side pair the icon and label are centred together in the capsule
    (the three-column grid centred only the label and pushed the icon left). */
 .shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill:has(> .icon) {
@@ -1529,14 +1585,29 @@ dialog.entry-form:not(#_)::backdrop {
 .shell.conference:not(#_)::after {
   right: 16px;
 }
+.shell.conference:not(#_) .tools .round,
+.shell.conference:not(#_) .rail-tools {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px);
+}
 .shell.conference:not(#_) .tools .round {
-  right: 24px;
+  right: 26px;
 }
 .shell.conference:not(#_) .rail-tools {
   right: 72px;
 }
 .shell.conference:not(#_) .tools .chat-open {
-  right: 120px;
+  right: 118px;
+}
+@media (min-width: 768px) and (max-width: 963px) and (min-height: 500px) {
+  .shell.conference:not(#_)::after {
+    bottom: auto;
+    top: 4px;
+  }
+  .shell.conference:not(#_) .tools .round,
+  .shell.conference:not(#_) .rail-tools {
+    bottom: auto;
+    top: 14px;
+  }
 }
 
 /* A separator sets extra actions (such as Test speakers) apart from the device list. */
@@ -2023,6 +2094,366 @@ dialog.entry-form:not(#_)::backdrop {
   padding-inline-start: 38px;
 }
 
+/* Inline dial/join form in Meeting details and People panels (6-digit code or invite URL). */
+.shell:not(#_) .rail-body .panel-dial-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.shell:not(#_) .rail-body .panel-dial {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 12px;
+  background: rgb(118 118 128 / 0.24);
+  transition:
+    box-shadow 220ms var(--spring-smooth),
+    background-color 220ms var(--spring-smooth);
+}
+.shell:not(#_) .rail-body .panel-dial:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--green);
+}
+.shell:not(#_) .rail-body .panel-dial > .icon {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  flex: none;
+  pointer-events: none;
+}
+.shell:not(#_) .rail-body .panel-dial input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font: 400 15px/20px var(--font);
+  color: inherit;
+}
+.shell:not(#_) .rail-body .panel-dial input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.shell:not(#_) .rail-body .panel-dial-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 13.5px/18px var(--font);
+  flex: none;
+  white-space: nowrap;
+  transition:
+    background-color 220ms var(--spring-smooth),
+    color 220ms var(--spring-smooth),
+    scale 240ms var(--spring-snappy);
+}
+.shell:not(#_) .rail-body .panel-dial-go:not(:disabled):active {
+  scale: 0.95;
+}
+.shell:not(#_) .rail-body .panel-dial-go .icon {
+  width: 15px;
+  height: 15px;
+  color: currentColor;
+}
+.shell:not(#_) .rail-body .panel-dial-go:disabled {
+  background: rgb(255 255 255 / 0.1);
+  color: rgb(255 255 255 / 0.42);
+  cursor: default;
+}
+.shell:not(#_) .rail-body .panel-dial-status {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 8px 10px 10px;
+  border-radius: 14px;
+  background: rgb(44 44 46 / 0.92);
+  box-shadow: inset 0 0 0 1px rgb(48 209 88 / 0.24);
+  font: 500 14px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  transition:
+    box-shadow 300ms var(--spring-smooth),
+    background-color 300ms var(--spring-smooth);
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-ringing {
+  box-shadow: inset 0 0 0 1px rgb(48 209 88 / 0.36);
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-connecting {
+  background: rgb(48 209 88 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(48 209 88 / 0.5);
+}
+.shell:not(#_) .rail-body .panel-dial-orb {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(48 209 88 / 0.16);
+  color: var(--green);
+  flex: none;
+  transition:
+    background-color 260ms var(--spring-smooth),
+    color 260ms var(--spring-smooth),
+    scale 260ms var(--spring-snappy);
+}
+.shell:not(#_) .rail-body .panel-dial-orb::before,
+.shell:not(#_) .rail-body .panel-dial-orb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid rgb(48 209 88 / 0.55);
+  pointer-events: none;
+  animation: dial-orb-pulse 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+.shell:not(#_) .rail-body .panel-dial-orb::after {
+  animation-delay: 0.9s;
+}
+.shell:not(#_) .rail-body .panel-dial-orb .icon {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-calling .panel-dial-orb .icon {
+  animation: dial-orb-breathe 1.2s ease-in-out infinite;
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-ringing .panel-dial-orb .icon {
+  animation: phone-ring 1.65s var(--spring) infinite;
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-connecting .panel-dial-orb {
+  background: var(--green);
+  color: var(--on-green);
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-connecting .panel-dial-orb::before,
+.shell:not(#_) .rail-body .panel-dial-status.is-connecting .panel-dial-orb::after {
+  animation: none;
+  opacity: 0;
+}
+.shell:not(#_) .rail-body .panel-dial-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.shell:not(#_) .rail-body .panel-dial-title {
+  display: block;
+  font: 600 14px/18px var(--font);
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell:not(#_) .rail-body .panel-dial-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 400 12px/16px var(--font);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.shell:not(#_) .rail-body .panel-dial-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shell:not(#_) .rail-body .panel-dial-dot {
+  opacity: 0.55;
+  flex: none;
+}
+.shell:not(#_) .rail-body .panel-dial-time {
+  flex: none;
+  color: rgb(255 255 255 / 0.72);
+  font-variant-numeric: tabular-nums;
+}
+.shell:not(#_) .rail-body .panel-dial-cancel {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: rgb(255 69 58 / 0.2);
+  color: #ff6961;
+  font: 600 13px/18px var(--font);
+  flex: none;
+  transition:
+    background-color 180ms ease,
+    scale 240ms var(--spring-snappy);
+}
+.shell:not(#_) .rail-body .panel-dial-cancel:active {
+  scale: 0.95;
+}
+.shell:not(#_) .rail-body .panel-dial-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: rgb(255 255 255 / 0.08);
+  overflow: hidden;
+  pointer-events: none;
+}
+.shell:not(#_) .rail-body .panel-dial-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--green);
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-calling .panel-dial-bar::after,
+.shell:not(#_) .rail-body .panel-dial-status.is-connecting .panel-dial-bar::after {
+  width: 45%;
+  background: linear-gradient(90deg, transparent, var(--green), transparent);
+  animation: dial-bar-sweep 1.2s ease-in-out infinite;
+}
+.shell:not(#_) .rail-body .panel-dial-status.is-ringing .panel-dial-bar::after {
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(var(--dial-progress, 0));
+  transition: transform 350ms linear;
+}
+.shell:not(#_) .rail-body .panel-dial-msg-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  margin-top: 0;
+  transition:
+    grid-template-rows 280ms var(--spring-smooth),
+    opacity 220ms var(--spring-smooth),
+    transform 280ms var(--spring-smooth),
+    margin-top 280ms var(--spring-smooth);
+}
+.shell:not(#_) .rail-body .panel-dial-msg-wrap.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: none;
+  margin-top: 8px;
+}
+.shell:not(#_) .rail-body .panel-dial-msg-inner {
+  overflow: hidden;
+}
+.shell:not(#_) .rail-body .panel-dial-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #ff6961;
+}
+.shell:not(#_) .rail-body .panel-dial-msg .icon {
+  width: 15px;
+  height: 15px;
+  margin-top: 1.5px;
+  flex: none;
+  color: currentColor;
+}
+.dial-swap-enter-active {
+  transition:
+    opacity 240ms var(--spring-snappy),
+    transform 280ms var(--spring-snappy);
+}
+.dial-swap-leave-active {
+  transition:
+    opacity 130ms ease,
+    transform 130ms ease;
+}
+.dial-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px) scale(0.97);
+}
+.dial-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.985);
+}
+.dial-phase-enter-active {
+  transition:
+    opacity 220ms var(--spring-snappy),
+    transform 240ms var(--spring-snappy);
+}
+.dial-phase-leave-active {
+  transition:
+    opacity 110ms ease,
+    transform 110ms ease;
+}
+.dial-phase-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+.dial-phase-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.dial-icon-enter-active {
+  transition:
+    opacity 180ms var(--spring-snappy),
+    transform 200ms var(--spring-snappy);
+}
+.dial-icon-leave-active {
+  transition:
+    opacity 90ms ease,
+    transform 90ms ease;
+}
+.dial-icon-enter-from,
+.dial-icon-leave-to {
+  opacity: 0;
+  transform: scale(0.75);
+}
+@keyframes dial-orb-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+@keyframes dial-orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+@keyframes dial-bar-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(325%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell:not(#_) .rail-body .panel-dial-orb::before,
+  .shell:not(#_) .rail-body .panel-dial-orb::after,
+  .shell:not(#_) .rail-body .panel-dial-status .panel-dial-orb .icon,
+  .shell:not(#_) .rail-body .panel-dial-bar::after {
+    animation: none;
+  }
+  .shell:not(#_) .rail-body .panel-dial-msg-wrap,
+  .dial-swap-enter-active,
+  .dial-swap-leave-active,
+  .dial-phase-enter-active,
+  .dial-phase-leave-active,
+  .dial-icon-enter-active,
+  .dial-icon-leave-active {
+    transition-duration: 0.01ms;
+  }
+}
+
 /* On Calls the logo and name look exactly as on Meetings; pressing them returns home. */
 .home .brand-home {
   display: inline-flex;
@@ -2062,16 +2493,6 @@ dialog.opening .sheet-head h2 {
    of the Vue entrance and dropped it back to opacity 0.03 (CALL-07). */
 .shell.prejoin:not(#_) .setup.pop-enter-active {
   animation: none;
-}
-.shell:not(#_) .dock-tray .device-bar > button:not(.gear) {
-  flex: none;
-}
-.shell:not(#_) .dock-tray .menu-anchor {
-  flex: 1 1 auto;
-  min-width: max-content;
-}
-.shell:not(#_) .dock-tray .choice-trigger span {
-  text-overflow: clip;
 }
 /* Error text on the dark call surfaces: iOS dark red, 4.99:1 on #1c1c1e
    (the light-mode red measured 2.82:1 there, CALL-13). */
@@ -2356,6 +2777,16 @@ dialog.opening .sheet-head h2 {
     width: 44px;
     height: 44px;
     min-height: 44px;
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 8px);
+  }
+  .shell.conference:not(#_) .tools .round {
+    right: 24px;
+  }
+  .shell.conference:not(#_) .rail-tools {
+    right: 70px;
+  }
+  .shell.conference:not(#_) .tools .chat-open {
+    right: 116px;
   }
   .shell.conference:not(#_) .meeting-clock button {
     width: 44px;
@@ -2839,7 +3270,7 @@ dialog.entry-form:not(#_) input:focus {
 
 /* The Background sheet is wider on iPad and Mac so its tiles and sliders are not squeezed. */
 @media (min-width: 768px) and (min-height: 500px) {
-  .shell:not(#_) dialog.wide-sheet {
+  .shell:not(#_) dialog.wide-sheet:not(.meeting-panel) {
     width: min(640px, calc(100% - 48px));
   }
 }
@@ -2931,15 +3362,24 @@ dialog.entry-form:not(#_) input:focus {
 
 /* The Background preview (sample photo or your own camera) is as wide as the sheet's content, at
    16:9, with no extra bands at the sides. */
-.shell:not(#_) dialog .sample-preview {
-  /* Same 24px side inset as everything else in the sheet: not edge to edge. */
+.shell:not(#_) dialog > :is(.sample-preview, .outgoing-preview) {
+  /* Matches .sheet-scroll (10px) + .sheet (14px) side inset on narrow sheets. */
   width: calc(100% - 48px);
   margin: 0 auto 12px;
 }
+@media (min-width: 600px) and (min-height: 521px) {
+  .shell:not(#_) dialog:not(.meeting-panel) > :is(.sample-preview, .outgoing-preview) {
+    /* Matches .sheet-scroll (10px) + .sheet (10px) side inset on desktop sheets. */
+    width: calc(100% - 40px);
+  }
+}
+.shell:not(#_) dialog.meeting-panel > :is(.sample-preview, .outgoing-preview) {
+  /* Matches .sheet-scroll (10px) + .meeting-panel .sheet (2px) side inset. */
+  width: calc(100% - 24px);
+}
 .shell:not(#_) dialog .outgoing-preview canvas {
   width: 100%;
-  height: auto;
-  aspect-ratio: 16 / 9;
+  height: 100%;
   object-fit: cover;
 }
 
@@ -3662,7 +4102,23 @@ dialog.entry-form .date-time {
   height: 110px;
 }
 .shell:not(#_) .profile-head .name-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
   gap: 10px;
+}
+@media (max-width: 760px) {
+  .shell:not(#_) .profile-head {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 16px;
+  }
+  .shell:not(#_) .profile-head .photo-slot {
+    width: 96px;
+    height: 96px;
+  }
+  .shell:not(#_) .profile-head .name-fields {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .shell:not(#_) .profile-head .name-fields input {
   height: 50px;
@@ -3804,7 +4260,7 @@ dialog.entry-form:not(#_) form > .field-label {
   background: rgb(60 60 67 / 0.18);
 }
 
-/* A switch row on its own in a sheet (Remember me on this device) is always a grouped card with
+/* A switch row on its own in a sheet is always a grouped card with
    16px inner padding, as in iOS Settings, so the hover state never puts white right against the
    text (owner, 18 Dec 2026). */
 .shell:not(#_):not(#_) dialog .sheet :not(.rows) > .option-row {
@@ -3852,7 +4308,7 @@ dialog.entry-form:not(#_) form > .field-label {
 .shell:not(#_) button[role='switch'] i::after {
   transition-timing-function: var(--spring-smooth);
 }
-/* On phones Settings fills the screen, as iOS Settings does (owner, 18 Dec 2026). */
+/* On phones Settings presents as a sheet using the shared slide indicator above. */
 @media (max-width: 760px) {
   .shell:not(#_):not(#_) dialog.settings-frame[open] {
     position: fixed;
@@ -3862,11 +4318,7 @@ dialog.entry-form:not(#_) form > .field-label {
     height: 100dvh;
     max-height: none;
     margin: 0;
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--safe-top);
     border-radius: 0;
-  }
-  /* A full-screen page has no sheet grabber. */
-  .shell:not(#_):not(#_) dialog.settings-frame[open]::before {
-    content: none;
   }
 }

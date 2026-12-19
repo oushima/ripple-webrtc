@@ -1,17 +1,94 @@
 <script setup lang="ts" vapor>
-import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
-import { Smile, ArrowUp, ImagePlay } from 'lucide'
+import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
+import {
+  Smile,
+  ArrowUp,
+  Paperclip,
+  X,
+  Sparkles,
+  BarChart3,
+  Copy,
+  Check,
+  Download,
+  ExternalLink,
+  FileText,
+  Film,
+  Plus,
+  Trash2,
+  Link2,
+} from 'lucide'
 import Icon from './Icon.vue'
-import { stickers, type Messages } from './messages'
+import { prepareChatImage, stickers, type ChatPoll, type Messages } from './messages'
+import {
+  extractClipboardGifUrl,
+  fetchGifFile,
+  fetchRemoteGif,
+  isGifUrl,
+  peekGifCache,
+  searchGifs,
+  slashCommands,
+  type GifResult,
+  type SlashCommand,
+} from './chatMedia'
+import {
+  buildLinkPreview,
+  extractUrls,
+  fileBadge,
+  formatBytes,
+  hydrateLinkPreview,
+  parseRichText,
+  type LinkPreview,
+} from './chatRich'
 
 const props = defineProps<{ messages: Messages }>()
 const { log, draft, error, sending, unread, open } = props.messages
+
 const tray = ref(false)
-const scroll = ref<HTMLElement>(),
-  file = ref<HTMLInputElement>()
+const pollOpen = ref(false)
+const pollQuestion = ref('')
+interface PollOptionDraft {
+  id: number
+  text: string
+}
+let nextPollOptionId = 0
+const makePollOption = (text = ''): PollOptionDraft => ({ id: ++nextPollOptionId, text })
+const pollOptions = ref<PollOptionDraft[]>([makePollOption(), makePollOption()])
+const pollMultiple = ref(false)
+const slashIndex = ref(0)
+const slashDismissed = ref(false)
+const draggingOver = ref(false)
+const lightbox = ref('')
+const copiedCode = ref('')
+const brokenFavicons = ref<Record<string, boolean>>({})
+const brokenThumbs = ref<Record<string, boolean>>({})
+const previews = ref<Record<string, LinkPreview>>({})
+
+interface PendingAttachment {
+  file: File
+  kind: 'image' | 'video' | 'file'
+  previewUrl?: string
+  label: string
+  meta: string
+}
+const pending = ref<PendingAttachment | null>(null)
+
+const scroll = ref<HTMLElement>()
+const file = ref<HTMLInputElement>()
+const inputEl = ref<HTMLTextAreaElement>()
+const pollQuestionEl = ref<HTMLInputElement>()
+const slashTrayEl = ref<HTMLElement>()
+const stickerBtnEl = ref<HTMLButtonElement>()
+const pollBtnEl = ref<HTMLButtonElement>()
+const gifResults = ref<GifResult[]>([])
+const gifLoading = ref(false)
+const gifError = ref('')
+const gifSendingId = ref('')
+let gifTimer = 0
+let gifAbort: AbortController | null = null
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const still = ref(reduced.matches)
 const reveal = ref(new Set<number>())
+
 function play(key: number) {
   if (reveal.value.has(key)) reveal.value.delete(key)
   else reveal.value.add(key)
@@ -26,21 +103,260 @@ function bottom(instant = false) {
     if (s) s.scrollTo({ top: s.scrollHeight, behavior: instant || still.value ? 'instant' : 'smooth' })
   })
 }
+function resizeInput() {
+  const el = inputEl.value
+  if (!el) return
+  if (!draft.value.includes('\n') && draft.value.length < 28) {
+    if (el.style.height !== '44px') el.style.height = '44px'
+    return
+  }
+  const prev = el.style.height
+  el.style.height = '44px'
+  const next = Math.max(44, Math.min(el.scrollHeight, 128)) + 'px'
+  el.style.height = next === prev ? prev : next
+}
+const revokedUrls: string[] = []
+let enteringPendingEl: HTMLElement | null = null
+
+function flushRevokedUrls() {
+  while (revokedUrls.length) URL.revokeObjectURL(revokedUrls.pop()!)
+}
+
+function clearPending(focusInput = false) {
+  cancelPasteGif()
+  const url = pending.value?.previewUrl
+  if (url) revokedUrls.push(url)
+  pending.value = null
+  if (focusInput) inputEl.value?.focus({ preventScroll: true })
+}
+
+function onPendingBeforeEnter(el: Element) {
+  const node = el as HTMLElement
+  enteringPendingEl = node
+  node.style.height = '0px'
+  node.style.marginBottom = '-6px'
+  node.style.opacity = '0'
+}
+
+function onPendingEnter(el: Element) {
+  const node = el as HTMLElement
+  void node.offsetHeight
+  node.style.height = `${node.scrollHeight}px`
+  node.style.marginBottom = '0px'
+  node.style.opacity = '1'
+}
+
+function onPendingImageLoad() {
+  const node = enteringPendingEl
+  if (!node) return
+  node.style.height = `${node.scrollHeight}px`
+}
+
+function onPendingAfterEnter(el: Element) {
+  const node = el as HTMLElement
+  if (enteringPendingEl === node) enteringPendingEl = null
+  node.style.height = ''
+  node.style.marginBottom = ''
+  node.style.opacity = ''
+}
+
+function onPendingBeforeLeave(el: Element) {
+  const node = el as HTMLElement
+  if (enteringPendingEl === node) enteringPendingEl = null
+  node.style.height = `${node.offsetHeight}px`
+  node.style.marginBottom = '0px'
+  node.style.opacity = '1'
+}
+
+function onPendingLeave(el: Element) {
+  const node = el as HTMLElement
+  void node.offsetHeight
+  node.style.height = '0px'
+  node.style.marginBottom = '-6px'
+  node.style.opacity = '0'
+}
+
+function onPendingAfterLeave(el: Element) {
+  const node = el as HTMLElement
+  node.style.height = ''
+  node.style.marginBottom = ''
+  node.style.opacity = ''
+  flushRevokedUrls()
+}
+
+function toggleTray() {
+  tray.value = !tray.value
+  if (tray.value) pollOpen.value = false
+}
+function togglePoll() {
+  pollOpen.value = !pollOpen.value
+  if (pollOpen.value) {
+    tray.value = false
+    slashDismissed.value = true
+    void nextTick(() => pollQuestionEl.value?.focus())
+  }
+}
+function setPollOption(index: number, value: string) {
+  const next = pollOptions.value.slice()
+  const current = next[index]
+  if (!current) return
+  next[index] = { ...current, text: value }
+  pollOptions.value = next
+}
+function addPollOption() {
+  if (pollOptions.value.length >= 6) return
+  pollOptions.value = [...pollOptions.value, makePollOption()]
+}
+function removePollOption(index: number) {
+  if (pollOptions.value.length <= 2) return
+  pollOptions.value = pollOptions.value.filter((_, i) => i !== index)
+}
+const pollValid = computed(
+  () =>
+    pollQuestion.value.trim().length > 0 &&
+    pollOptions.value.filter((o) => o.text.trim().length > 0).length >= 2,
+)
+async function submitPoll() {
+  if (sending.value || !pollValid.value) return
+  const ok = await props.messages.sendPoll(
+    pollQuestion.value,
+    pollOptions.value.map((o) => o.text),
+    pollMultiple.value,
+  )
+  if (ok) {
+    pollOpen.value = false
+    pollQuestion.value = ''
+    pollOptions.value = [makePollOption(), makePollOption()]
+    pollMultiple.value = false
+    void nextTick(() => inputEl.value?.focus())
+  }
+}
+
+function pollTotalVotes(poll: ChatPoll): number {
+  return Object.values(poll.votes).reduce((sum, list) => sum + list.length, 0)
+}
+function pollVotersCount(poll: ChatPoll): number {
+  return Object.keys(poll.votes).length
+}
+function pollOptionVotes(poll: ChatPoll, idx: number): number {
+  let count = 0
+  for (const list of Object.values(poll.votes)) if (list.includes(idx)) count++
+  return count
+}
+function pollOptionRatio(poll: ChatPoll, idx: number): number {
+  const total = pollTotalVotes(poll)
+  if (!total) return 0
+  return pollOptionVotes(poll, idx) / total
+}
+function pollVoted(poll: ChatPoll, idx: number): boolean {
+  return (poll.votes.me ?? []).includes(idx)
+}
+
+function getPreview(url: string): LinkPreview {
+  return previews.value[url] ?? buildLinkPreview(url)
+}
+
+function hydrateMessageLinks() {
+  for (const m of log.value) {
+    if (!m.text) continue
+    for (const url of extractUrls(m.text)) {
+      if (!previews.value[url]) {
+        const initial = buildLinkPreview(url)
+        previews.value = { ...previews.value, [url]: initial }
+        void hydrateLinkPreview(url).then((enriched) => {
+          if (
+            enriched.title !== initial.title ||
+            enriched.description !== initial.description ||
+            enriched.thumbnail !== initial.thumbnail
+          ) {
+            previews.value = { ...previews.value, [url]: enriched }
+          }
+        })
+      }
+    }
+  }
+}
+
+async function copyCodeBlock(key: string, code: string) {
+  try {
+    await navigator.clipboard.writeText(code)
+    copiedCode.value = key
+    window.setTimeout(() => {
+      if (copiedCode.value === key) copiedCode.value = ''
+    }, 1500)
+  } catch {
+    // ignore clipboard denied in restricted contexts
+  }
+}
+
+function onDocumentPointerDown(e: PointerEvent) {
+  const target = e.target
+  if (!(target instanceof Node)) return
+  const el = target instanceof Element ? target : target.parentElement
+  if (tray.value) {
+    const insideSticker = el?.closest('.sticker-tray') || stickerBtnEl.value?.contains(target)
+    if (!insideSticker) tray.value = false
+  }
+  if (pollOpen.value) {
+    const insidePoll = el?.closest('.poll-composer') || pollBtnEl.value?.contains(target)
+    if (!insidePoll) pollOpen.value = false
+  }
+  if (slash.value) {
+    const insideSlash = el?.closest('.chat-float-tray, .compose-pill')
+    if (!insideSlash) slashDismissed.value = true
+  }
+}
+
+function onDocumentKeyDown(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  if (tray.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    tray.value = false
+  } else if (pollOpen.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    pollOpen.value = false
+  } else if (slash.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    slashDismissed.value = true
+  }
+}
+
 onMounted(() => {
   open.value = true
   unread.value = 0
   reduced.addEventListener('change', updateMotion)
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  document.addEventListener('keydown', onDocumentKeyDown, true)
+  hydrateMessageLinks()
+  resizeInput()
   bottom(true)
 })
 onUnmounted(() => {
   open.value = false
+  clearTimeout(gifTimer)
+  gifAbort?.abort()
+  cancelPasteGif()
   reduced.removeEventListener('change', updateMotion)
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  document.removeEventListener('keydown', onDocumentKeyDown, true)
+  clearPending()
+  flushRevokedUrls()
 })
+
 watch(log, () => {
+  hydrateMessageLinks()
   const s = scroll.value
-  if (!s || s.scrollHeight - s.scrollTop - s.clientHeight < 70 || log.value.at(-1)?.mine) bottom()
+  if (!s || s.scrollHeight - s.scrollTop - s.clientHeight < 90 || log.value.at(-1)?.mine) bottom()
 })
-watch(tray, () => bottom())
+watch(draft, () => {
+  slashDismissed.value = false
+  slashIndex.value = 0
+  void nextTick(resizeInput)
+})
+
 function imageReady(e: Event) {
   const s = scroll.value
   if (
@@ -50,123 +366,1109 @@ function imageReady(e: Event) {
   )
     bottom()
 }
-function submit() {
-  const text = draft.value.trim()
-  if (!text) return
-  void props.messages.send({ text })
+
+const slash = computed(() => {
+  if (slashDismissed.value || pollOpen.value) return null
+  const value = draft.value
+  if (!value.startsWith('/') || value.includes('\n')) return null
+  const body = value.slice(1)
+  const space = body.indexOf(' ')
+  if (space === -1) {
+    const cmd = body.toLowerCase()
+    if (cmd === 'gif') return { mode: 'gif' as const, query: '' }
+    if (cmd === 'sticker') return { mode: 'sticker' as const, query: '' }
+    const items = slashCommands.filter((c) => c.name.startsWith(cmd))
+    if (!items.length) return null
+    return { mode: 'commands' as const, query: cmd, items }
+  }
+  const cmd = body.slice(0, space).toLowerCase()
+  const query = body.slice(space + 1).trim()
+  if (cmd === 'gif') return { mode: 'gif' as const, query }
+  if (cmd === 'sticker') return { mode: 'sticker' as const, query }
+  return null
+})
+
+const gifQuery = computed(() => (slash.value?.mode === 'gif' ? slash.value.query : null))
+
+function loadGifs(query: string, immediate = false) {
+  clearTimeout(gifTimer)
+  gifAbort?.abort()
+  gifAbort = null
+  const cached = peekGifCache(query)
+  if (cached) {
+    gifResults.value = cached
+    gifLoading.value = false
+    gifError.value = ''
+    slashIndex.value = 0
+    return
+  }
+  gifLoading.value = true
+  gifError.value = ''
+  const run = async () => {
+    const controller = new AbortController()
+    gifAbort = controller
+    try {
+      const items = await searchGifs(query, controller.signal)
+      if (gifAbort !== controller) return
+      gifResults.value = items
+      gifLoading.value = false
+      slashIndex.value = 0
+    } catch (err) {
+      if (controller.signal.aborted || gifAbort !== controller) return
+      gifResults.value = []
+      gifLoading.value = false
+      gifError.value =
+        err instanceof Error && err.message
+          ? 'Couldn’t load GIFs right now. Try again or upload a file.'
+          : 'Couldn’t load GIFs.'
+    }
+  }
+  if (immediate || !query) void run()
+  else gifTimer = window.setTimeout(() => void run(), 220)
 }
-function choose() {
+
+watch(
+  gifQuery,
+  (q) => {
+    if (q === null) {
+      clearTimeout(gifTimer)
+      gifAbort?.abort()
+      gifAbort = null
+      return
+    }
+    loadGifs(q)
+  },
+  { immediate: true },
+)
+
+const slashStickers = computed(() => {
+  if (slash.value?.mode !== 'sticker') return []
+  const q = slash.value.query.toLowerCase()
+  return stickers
+    .map((label, index) => ({ label, index }))
+    .filter((item) => !q || item.label.toLowerCase().includes(q))
+    .slice(0, 15)
+})
+
+function revealActiveSlashItem() {
+  void nextTick(() => {
+    slashTrayEl.value
+      ?.querySelector<HTMLElement>('.active')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+async function sendGif(gif: GifResult) {
+  if (sending.value || gifSendingId.value) return
+  gifSendingId.value = gif.id
+  error.value = ''
+  try {
+    const gifFile = await fetchGifFile(gif)
+    draft.value = ''
+    tray.value = false
+    await props.messages.send({}, gifFile)
+    inputEl.value?.focus()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Could not send that GIF. Try another one.'
+  } finally {
+    gifSendingId.value = ''
+  }
+}
+
+function runCommand(cmd: SlashCommand) {
+  if (cmd.name === 'poll') {
+    draft.value = ''
+    tray.value = false
+    pollOpen.value = true
+    void nextTick(() => pollQuestionEl.value?.focus())
+    return
+  }
+  if (cmd.immediate) {
+    draft.value = ''
+    void props.messages.send({ text: cmd.immediate })
+    return
+  }
+  draft.value = cmd.insert
+  tray.value = false
+  void nextTick(() => inputEl.value?.focus())
+}
+
+function classifyFile(f: File): 'image' | 'video' | 'file' {
+  if (f.type.startsWith('video/') || /\.(mp4|webm|mov|ogv|m4v)$/i.test(f.name)) return 'video'
+  if (f.type.startsWith('image/') || /\.(gif|png|jpe?g|webp)$/i.test(f.name)) return 'image'
+  return 'file'
+}
+
+function stageFile(f: File, source: 'Clipboard' | 'Dropped') {
+  cancelPasteGif()
+  const oldUrl = pending.value?.previewUrl
+  const kind = classifyFile(f)
+  const previewUrl = kind === 'image' ? URL.createObjectURL(f) : undefined
+  const label =
+    kind === 'image'
+      ? `${source} ${f.type === 'image/gif' ? 'GIF' : 'image'}`
+      : f.name || `${source} ${kind}`
+  pending.value = {
+    file: f,
+    kind,
+    previewUrl,
+    label,
+    meta: `${formatBytes(f.size)} · Press Enter or Send to share`,
+  }
+  if (oldUrl) URL.revokeObjectURL(oldUrl)
+  error.value = ''
+  void nextTick(() => inputEl.value?.focus())
+}
+
+let pasteGifAbort: AbortController | null = null
+function cancelPasteGif() {
+  pasteGifAbort?.abort()
+  pasteGifAbort = null
+}
+
+function upgradePastedGif(url: string, targetFile: File | null, targetDraft: string | null) {
+  cancelPasteGif()
+  const ctrl = new AbortController()
+  pasteGifAbort = ctrl
+  void fetchRemoteGif(url, ctrl.signal).then((gifFile) => {
+    if (ctrl.signal.aborted || !gifFile) return
+    if (targetFile) {
+      if (pending.value?.file !== targetFile) return
+      stageFile(gifFile, 'Clipboard')
+      return
+    }
+    if (targetDraft !== null) {
+      if (draft.value.trim() !== targetDraft || pending.value) return
+      draft.value = ''
+      void nextTick(resizeInput)
+      stageFile(gifFile, 'Clipboard')
+    }
+  })
+}
+
+function onPaste(e: ClipboardEvent) {
+  const html = e.clipboardData?.getData('text/html') || ''
+  const plain = e.clipboardData?.getData('text/plain')?.trim() || ''
+  const gifUrl = extractClipboardGifUrl(html, plain)
+
+  const items = e.clipboardData?.items
+  if (items) {
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file') {
+        const pasted = item.getAsFile()
+        if (pasted) {
+          e.preventDefault()
+          stageFile(pasted, 'Clipboard')
+          if (pasted.type !== 'image/gif' && gifUrl) upgradePastedGif(gifUrl, pasted, null)
+          return
+        }
+      }
+    }
+  }
+  const files = e.clipboardData?.files
+  if (files?.length) {
+    e.preventDefault()
+    const pasted = files[0]
+    stageFile(pasted, 'Clipboard')
+    if (pasted.type !== 'image/gif' && gifUrl) upgradePastedGif(gifUrl, pasted, null)
+    return
+  }
+  const el = inputEl.value
+  const replacingAll = !!el && el.selectionStart === 0 && el.selectionEnd === el.value.length
+  if (
+    plain &&
+    isGifUrl(plain) &&
+    !pending.value &&
+    (!draft.value.trim() || draft.value.trim() === plain || replacingAll)
+  ) {
+    upgradePastedGif(plain, null, plain)
+  }
+}
+
+function onDrop(e: DragEvent) {
+  draggingOver.value = false
+  const dropped = e.dataTransfer?.files?.[0]
+  if (dropped) stageFile(dropped, 'Dropped')
+}
+
+function onInputKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    void submit()
+    return
+  }
+  const s = slash.value
+  if (!s) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    slashDismissed.value = true
+    return
+  }
+  if (s.mode === 'commands' && s.items.length) {
+    const n = s.items.length
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value + 1) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value - 1 + n) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      runCommand(s.items[slashIndex.value] ?? s.items[0])
+    }
+    return
+  }
+  if (s.mode === 'gif' && gifResults.value.length) {
+    const n = gifResults.value.length
+    const cols = 2
+    if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value + 1) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value - 1 + n) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      slashIndex.value = slashIndex.value + cols < n ? slashIndex.value + cols : slashIndex.value % cols
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (slashIndex.value - cols >= 0) slashIndex.value -= cols
+      else {
+        const lastRow = Math.floor((n - 1) / cols) * cols + (slashIndex.value % cols)
+        slashIndex.value = lastRow < n ? lastRow : n - 1
+      }
+      revealActiveSlashItem()
+    }
+    return
+  }
+  if (s.mode === 'sticker' && slashStickers.value.length) {
+    const n = slashStickers.value.length
+    const cols = 5
+    if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value + 1) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value - 1 + n) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value + cols) % n
+      revealActiveSlashItem()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      slashIndex.value = (slashIndex.value - cols + n) % n
+      revealActiveSlashItem()
+    }
+  }
+}
+
+async function sendAttachment(f: File) {
+  const kind = classifyFile(f)
+  if (kind === 'image' && !(f.type === 'image/gif' || /\.gif$/i.test(f.name))) {
+    try {
+      const prepared = await prepareChatImage(f)
+      await props.messages.send({}, prepared)
+    } catch {
+      error.value = 'Choose or paste a valid PNG, JPEG, WebP, or GIF image up to 2 MB.'
+    }
+    return
+  }
+  await props.messages.send({}, f)
+}
+
+async function submit() {
+  if (sending.value) return
+  const attachment = pending.value
+  const raw = draft.value
+  const text = raw.trim()
+
+  if (attachment) {
+    const fileToSend = attachment.file
+    clearPending()
+    await sendAttachment(fileToSend)
+    if (text && !error.value) {
+      await props.messages.send({ text: raw.replace(/^\n+|\n+$/g, '') })
+    }
+    return
+  }
+
+  if (!text) return
+
+  const s = slash.value
+  if (s) {
+    if (s.mode === 'commands') {
+      const exact = s.items.find((c) => c.name === s.query) ?? s.items[slashIndex.value] ?? s.items[0]
+      if (exact) {
+        runCommand(exact)
+        return
+      }
+    } else if (s.mode === 'gif') {
+      if (!gifResults.value.length) return
+      const chosen = gifResults.value[slashIndex.value] ?? gifResults.value[0]
+      await sendGif(chosen)
+      return
+    } else if (s.mode === 'sticker' && slashStickers.value.length) {
+      const chosen = slashStickers.value[slashIndex.value] ?? slashStickers.value[0]
+      draft.value = ''
+      await props.messages.send({ face: chosen.index })
+      return
+    }
+  }
+
+  if (text === '/poll') {
+    draft.value = ''
+    pollOpen.value = true
+    void nextTick(() => pollQuestionEl.value?.focus())
+    return
+  }
+  if (text === '/shrug') {
+    draft.value = ''
+    await props.messages.send({ text: '¯\\_(ツ)_/¯' })
+    return
+  }
+  if (text === '/tableflip') {
+    draft.value = ''
+    await props.messages.send({ text: '(╯°□°)╯︵ ┻━┻' })
+    return
+  }
+  if (text === '/unflip') {
+    draft.value = ''
+    await props.messages.send({ text: '┬─┬ノ( º _ ºノ)' })
+    return
+  }
+
+  if (isGifUrl(text)) {
+    const gifFile = await fetchRemoteGif(text)
+    if (gifFile) {
+      draft.value = ''
+      void nextTick(resizeInput)
+      await props.messages.send({}, gifFile)
+      return
+    }
+  }
+
+  await props.messages.send({ text: raw.replace(/^\n+|\n+$/g, '') })
+}
+
+async function choose() {
   const f = file.value?.files?.[0]
   if (!f || !file.value) return
   file.value.value = ''
-  void props.messages.send({}, f)
+  await sendAttachment(f)
 }
+
 function face(index: number) {
   void props.messages.send({ face: index })
   tray.value = false
 }
 </script>
 <template>
-  <div class="chat">
-    <div ref="scroll" class="conversation" role="log" aria-label="Call messages" aria-live="polite">
-      <p v-if="!log.length" class="chat-empty">
-        <svg
-          viewBox="0 0 144 128"
-          aria-hidden="true"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <path d="M10 15H76V60H56L40 74V60H10Z" fill="#86e4a3" />
-          <path d="M24 28H60M24 39H48" stroke="#154d3b" />
-          <path d="M119 118H46Q63 80 82 73Q101 56 119 118Z" fill="#8eaef5" />
-          <path d="M74 43Q89 25 107 45L108 63Q139 71 122 90Q111 96 87 78Z" fill="#9d452d" />
-          <path d="M77 46L69 66H77Q74 86 91 89L98 72L101 61L94 57L90 63L86 46Z" fill="#ffd7b1" />
-          <path d="M27 89H49L55 120H33Z" fill="#dadce0" />
-          <path d="M53 109L41 95Q37 90 44 89L60 99L69 109L61 117Z" fill="#ffd7b1" />
-        </svg>
-        Only people in this call receive messages. Chat clears when you leave.
-      </p>
-      <TransitionGroup name="pop">
-        <div v-for="m in log" :key="m.key" class="message" :class="{ mine: m.mine }">
-          <small v-if="!m.mine">{{ m.name }}</small>
-          <span class="bubble" v-if="m.text" dir="auto">{{ m.text }}</span>
+  <div
+    class="chat"
+    :class="{ 'drag-active': draggingOver }"
+    @paste="onPaste"
+    @dragover.prevent="draggingOver = true"
+    @dragleave.self="draggingOver = false"
+    @drop.prevent="onDrop"
+  >
+    <div class="conversation-wrap">
+      <Transition name="chat-fade">
+        <div v-if="!log.length" class="chat-empty">
+          <!-- Pure inline optical vector emblem matching HomeArt.vue -->
           <svg
-            v-else-if="m.face !== undefined"
-            class="sticker"
-            :class="'pose-' + (m.face % 4)"
-            viewBox="0 0 100 100"
-            role="img"
-            :aria-label="stickers[m.face]"
+            class="chat-empty-art"
+            width="220"
+            height="176"
+            viewBox="0 0 220 176"
+            fill="none"
+            aria-hidden="true"
           >
-            <use :href="'#face-' + m.face" />
+            <defs>
+              <radialGradient id="chat-art-glow" cx="50%" cy="50%" r="50%">
+                <stop
+                  offset="0%"
+                  stop-color="var(--chat-art-glow)"
+                  stop-opacity="var(--chat-art-glow-a)"
+                />
+                <stop offset="68%" stop-color="var(--chat-art-glow)" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient
+                id="chat-art-tile"
+                x1="110"
+                y1="59"
+                x2="110"
+                y2="117"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop offset="0%" stop-color="var(--chat-art-tile-top)" />
+                <stop offset="100%" stop-color="var(--chat-art-tile-bottom)" />
+              </linearGradient>
+              <linearGradient
+                id="chat-art-rim"
+                x1="110"
+                y1="59"
+                x2="110"
+                y2="117"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop offset="0%" stop-color="var(--chat-art-rim-top)" />
+                <stop offset="100%" stop-color="var(--chat-art-rim-bottom)" />
+              </linearGradient>
+              <radialGradient id="chat-art-fade" cx="110" cy="88" r="86" gradientUnits="userSpaceOnUse">
+                <stop offset="48%" stop-color="#fff" stop-opacity="1" />
+                <stop offset="100%" stop-color="#fff" stop-opacity="0" />
+              </radialGradient>
+              <mask id="chat-art-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="220" height="176">
+                <rect x="0" y="0" width="220" height="176" fill="url(#chat-art-fade)" />
+              </mask>
+            </defs>
+
+            <g mask="url(#chat-art-mask)">
+              <ellipse cx="110" cy="88" rx="84" ry="74" fill="url(#chat-art-glow)" />
+              <line x1="22" y1="88" x2="198" y2="88" stroke="var(--chat-art-axis)" stroke-width="1" />
+              <line x1="110" y1="6" x2="110" y2="170" stroke="var(--chat-art-axis)" stroke-width="1" />
+              <circle cx="110" cy="88" r="46" stroke="var(--chat-art-ring-1)" stroke-width="1" />
+              <circle cx="110" cy="88" r="62" stroke="var(--chat-art-ring-2)" stroke-width="1" />
+              <circle
+                cx="110"
+                cy="88"
+                r="78"
+                stroke="var(--chat-art-ring-3)"
+                stroke-width="1"
+                stroke-dasharray="2 4"
+              />
+            </g>
+
+            <!-- Quiet orbital markers -->
+            <circle cx="52" cy="70" r="2.2" fill="var(--chat-art-dot)" />
+            <circle cx="166" cy="106" r="2.2" fill="var(--chat-art-dot)" />
+            <circle cx="156" cy="52" r="2" fill="var(--chat-art-accent)" opacity="0.72" />
+
+            <!-- Bounded two-cycle ripple accent -->
+            <path
+              class="chat-ripple-pulse"
+              d="M110 59a29 29 0 1 0 0 58a29 29 0 1 0 0-58Z"
+              stroke="var(--chat-art-accent)"
+              stroke-width="1.4"
+              opacity="0"
+            />
+
+            <!-- Centered frosted optical squircle -->
+            <rect x="81" y="61" width="58" height="58" rx="16" fill="var(--chat-art-shadow)" />
+            <rect
+              x="81"
+              y="59"
+              width="58"
+              height="58"
+              rx="16"
+              fill="url(#chat-art-tile)"
+              stroke="url(#chat-art-rim)"
+              stroke-width="1"
+            />
+            <path
+              d="M95 60h30"
+              stroke="var(--chat-art-specular)"
+              stroke-width="1"
+              stroke-linecap="round"
+            />
+
+            <!-- Precision speech bubble glyph + emerald live dot -->
+            <path
+              d="M97 86.2a13 10.8 0 1 1 6.2 9.2L96.6 98.4l1.9-5.9A10.4 10.4 0 0 1 97 86.2Z"
+              stroke="var(--chat-art-ink)"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M104 84.4h12.5M104 89h8"
+              stroke="var(--chat-art-ink)"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              opacity="0.82"
+            />
+            <circle cx="127" cy="71" r="3.5" fill="var(--chat-art-accent)" />
+            <circle cx="127" cy="71" r="6" fill="var(--chat-art-accent)" fill-opacity="0.2" />
           </svg>
-          <button
-            v-else-if="m.url"
-            type="button"
-            class="gif"
-            @click="play(m.key)"
-            :aria-label="still === reveal.has(m.key) ? 'Hide GIF' : 'Play GIF'"
+          <p>Only people in this call receive messages. Chat clears when you leave.</p>
+        </div>
+      </Transition>
+      <div ref="scroll" class="conversation" role="log" aria-label="Call messages" aria-live="polite">
+        <TransitionGroup name="msg">
+          <div
+            v-for="m in log"
+            :key="m.key"
+            class="message"
+            :class="{ mine: m.mine, 'has-poll': !!m.poll }"
           >
-            <img v-if="still === reveal.has(m.key)" :src="m.url" alt="Shared GIF" @load="imageReady" />
-            <span v-else>Play GIF</span>
+            <small v-if="!m.mine">{{ m.name }}</small>
+
+            <template v-if="m.text">
+              <div class="bubble rich-bubble" dir="auto">
+                <template v-for="(block, bi) in parseRichText(m.text)" :key="bi">
+                  <div v-if="block.kind === 'code'" class="chat-code-block">
+                    <div class="chat-code-head">
+                      <span>{{ block.lang || 'code' }}</span>
+                      <button
+                        type="button"
+                        class="chat-code-copy"
+                        :aria-label="copiedCode === m.key + ':' + bi ? 'Copied code' : 'Copy code'"
+                        @click="copyCodeBlock(m.key + ':' + bi, block.code)"
+                      >
+                        <Icon :icon="copiedCode === m.key + ':' + bi ? Check : Copy" />
+                        <span>{{ copiedCode === m.key + ':' + bi ? 'Copied' : 'Copy' }}</span>
+                      </button>
+                    </div>
+                    <pre><code><span v-for="(tok, ti) in block.tokens" :key="ti" :class="'tok-' + tok.kind">{{ tok.text }}</span></code></pre>
+                  </div>
+                  <p v-else class="chat-para">
+                    <template v-for="(run, ri) in block.runs" :key="ri">
+                      <code v-if="run.kind === 'code'" class="chat-inline-code">{{ run.text }}</code>
+                      <strong v-else-if="run.kind === 'bold'">{{ run.text }}</strong>
+                      <em v-else-if="run.kind === 'italic'">{{ run.text }}</em>
+                      <s v-else-if="run.kind === 'strike'">{{ run.text }}</s>
+                      <a
+                        v-else-if="run.kind === 'link'"
+                        class="chat-link"
+                        :href="run.href"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >{{ run.text }}</a
+                      >
+                      <template v-else>{{ run.text }}</template>
+                    </template>
+                  </p>
+                </template>
+              </div>
+              <a
+                v-for="linkUrl in extractUrls(m.text)"
+                :key="linkUrl"
+                class="chat-link-card"
+                :href="linkUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <img
+                  v-if="getPreview(linkUrl).thumbnail && !brokenThumbs[linkUrl]"
+                  class="chat-link-thumb"
+                  :src="getPreview(linkUrl).thumbnail"
+                  :alt="getPreview(linkUrl).title"
+                  loading="lazy"
+                  @error="brokenThumbs = { ...brokenThumbs, [linkUrl]: true }"
+                />
+                <div class="chat-link-body">
+                  <div class="chat-link-site">
+                    <img
+                      v-if="getPreview(linkUrl).favicon && !brokenFavicons[linkUrl]"
+                      class="chat-link-favicon"
+                      :src="getPreview(linkUrl).favicon"
+                      alt=""
+                      @error="brokenFavicons = { ...brokenFavicons, [linkUrl]: true }"
+                    />
+                    <span
+                      v-else
+                      class="chat-link-monogram"
+                      :style="{ '--link-accent': getPreview(linkUrl).accent }"
+                    >
+                      <Icon :icon="Link2" />
+                    </span>
+                    <span>{{ getPreview(linkUrl).siteName }}</span>
+                    <Icon class="chat-link-ext" :icon="ExternalLink" />
+                  </div>
+                  <strong class="chat-link-title">{{ getPreview(linkUrl).title }}</strong>
+                  <small v-if="getPreview(linkUrl).description" class="chat-link-desc">{{
+                    getPreview(linkUrl).description
+                  }}</small>
+                </div>
+              </a>
+            </template>
+
+            <svg
+              v-else-if="m.face !== undefined"
+              class="sticker"
+              :class="'pose-' + (m.face % 4)"
+              viewBox="0 0 100 100"
+              role="img"
+              :aria-label="stickers[m.face]"
+            >
+              <use :href="'#face-' + m.face" />
+            </svg>
+
+            <div v-else-if="m.poll" class="chat-poll-card" role="group" :aria-label="m.poll.question">
+              <div class="chat-poll-head">
+                <span class="chat-poll-badge"><Icon :icon="BarChart3" />Poll</span>
+                <small>{{ m.poll.multiple ? 'Select multiple' : 'Select one' }}</small>
+              </div>
+              <strong class="chat-poll-q">{{ m.poll.question }}</strong>
+              <div class="chat-poll-options">
+                <button
+                  v-for="(opt, oi) in m.poll.options"
+                  :key="oi"
+                  type="button"
+                  class="chat-poll-opt"
+                  :class="{ chosen: pollVoted(m.poll, oi) }"
+                  :aria-pressed="pollVoted(m.poll, oi)"
+                  @click="props.messages.votePoll(m.poll.id, oi)"
+                >
+                  <span
+                    class="chat-poll-bar"
+                    :style="{ transform: `scaleX(${pollOptionRatio(m.poll, oi)})` }"
+                  />
+                  <span class="chat-poll-opt-inner">
+                    <span class="chat-poll-check" aria-hidden="true">
+                      <Icon v-if="pollVoted(m.poll, oi)" :icon="Check" />
+                    </span>
+                    <span class="chat-poll-opt-label">{{ opt }}</span>
+                    <span class="chat-poll-pct">{{
+                      pollTotalVotes(m.poll) ? Math.round(pollOptionRatio(m.poll, oi) * 100) + '%' : '0%'
+                    }}</span>
+                  </span>
+                </button>
+              </div>
+              <div class="chat-poll-foot">
+                <span>
+                  {{
+                    pollVotersCount(m.poll) === 0
+                      ? 'No votes yet'
+                      : pollVotersCount(m.poll) === 1
+                        ? '1 vote'
+                        : pollVotersCount(m.poll) + ' votes'
+                  }}
+                </span>
+              </div>
+            </div>
+
+            <div v-else-if="m.url && m.kind === 'video'" class="chat-video-card">
+              <video :src="m.url" controls playsinline preload="metadata" />
+              <div class="chat-video-foot">
+                <span class="chat-video-meta">
+                  <Icon :icon="Film" />
+                  <span>{{ m.filename || 'Video' }}</span>
+                  <small v-if="m.size">{{ formatBytes(m.size) }}</small>
+                </span>
+                <a
+                  class="chat-download-btn"
+                  :href="m.url"
+                  :download="m.filename || 'video.mp4'"
+                  aria-label="Download video"
+                >
+                  <Icon :icon="Download" />
+                </a>
+              </div>
+            </div>
+
+            <a
+              v-else-if="m.url && m.kind === 'file'"
+              class="chat-file-card"
+              :href="m.url"
+              :download="m.filename || 'document'"
+            >
+              <span
+                class="chat-file-badge"
+                :style="{ '--badge-tone': fileBadge(m.filename || '', m.mime).tone }"
+              >
+                <Icon :icon="FileText" />
+                <b>{{ fileBadge(m.filename || '', m.mime).label }}</b>
+              </span>
+              <span class="chat-file-copy">
+                <strong>{{ m.filename || 'Document' }}</strong>
+                <small>{{ m.size ? formatBytes(m.size) : 'File' }} · Tap to download</small>
+              </span>
+              <span class="chat-file-dl" aria-hidden="true"><Icon :icon="Download" /></span>
+            </a>
+
+            <button
+              v-else-if="m.url && (!m.mime || m.mime === 'image/gif')"
+              type="button"
+              class="gif"
+              @click="play(m.key)"
+              :aria-label="still === reveal.has(m.key) ? 'Hide GIF' : 'Play GIF'"
+            >
+              <img v-if="still === reveal.has(m.key)" :src="m.url" alt="Shared GIF" @load="imageReady" />
+              <span v-else>Play GIF</span>
+            </button>
+
+            <button
+              v-else-if="m.url"
+              type="button"
+              class="gif chat-photo"
+              @click="lightbox = m.url"
+              aria-label="View shared image"
+            >
+              <img :src="m.url" alt="Shared image" @load="imageReady" />
+            </button>
+          </div>
+        </TransitionGroup>
+      </div>
+    </div>
+
+    <div
+      v-if="lightbox"
+      class="chat-lightbox"
+      role="dialog"
+      aria-label="Shared image preview"
+      @click="lightbox = ''"
+    >
+      <button
+        type="button"
+        class="round chat-lightbox-close"
+        aria-label="Close image preview"
+        @click.stop="lightbox = ''"
+      >
+        <Icon :icon="X" />
+      </button>
+      <img :src="lightbox" alt="Shared image preview" @click.stop />
+    </div>
+
+    <div class="compose-dock">
+      <Transition name="pop">
+        <div
+          v-if="slash?.mode === 'commands'"
+          ref="slashTrayEl"
+          class="chat-float-tray slash-menu"
+          role="group"
+          aria-label="Slash commands"
+        >
+          <button
+            v-for="(cmd, idx) in slash.items"
+            :key="cmd.name"
+            type="button"
+            class="slash-item"
+            :class="{ active: idx === slashIndex }"
+            @mouseenter="slashIndex = idx"
+            @click="runCommand(cmd)"
+          >
+            <strong>{{ cmd.usage }}</strong>
+            <span>{{ cmd.description }}</span>
           </button>
         </div>
-      </TransitionGroup>
-    </div>
-    <Transition name="pop">
-      <div class="sticker-tray" v-if="tray" role="group" aria-label="Animated stickers">
-        <button
-          v-for="(label, i) in stickers"
-          :key="label"
-          type="button"
-          :aria-label="label"
-          :disabled="sending"
-          @click="face(i)"
+      </Transition>
+
+      <Transition name="pop">
+        <div
+          v-if="slash?.mode === 'gif'"
+          ref="slashTrayEl"
+          class="chat-float-tray slash-gif-tray"
+          role="group"
+          aria-label="GIF picker"
         >
-          <svg viewBox="0 0 100 100" class="sticker" :class="'pose-' + (i % 4)" aria-hidden="true">
-            <use :href="'#face-' + i" />
-          </svg>
-        </button>
-      </div>
-    </Transition>
-    <Transition name="pop"
-      ><p class="error" role="alert" v-if="error">{{ error }}</p></Transition
-    >
-    <form class="compose" @submit.prevent="submit">
-      <button
-        type="button"
-        class="round"
-        :aria-pressed="tray"
-        aria-label="Stickers"
-        @click="tray = !tray"
+          <div class="slash-tray-head">
+            <span
+              ><Icon :icon="Sparkles" />{{
+                slash.query ? `GIFs · “${slash.query}”` : 'Trending GIFs'
+              }}</span
+            >
+            <button type="button" class="slash-upload" @click="file?.click()">Upload file</button>
+          </div>
+          <div v-if="gifLoading && !gifResults.length" class="slash-gif-grid" aria-busy="true">
+            <span v-for="n in 6" :key="n" class="slash-gif-skeleton" aria-hidden="true" />
+          </div>
+          <div v-else-if="gifError" class="slash-gif-state" role="status">
+            <span>{{ gifError }}</span>
+            <button type="button" class="slash-gif-retry" @click="loadGifs(slash.query, true)">
+              Retry
+            </button>
+          </div>
+          <div v-else-if="!gifResults.length" class="slash-gif-state" role="status">
+            <span>No GIFs found for “{{ slash.query }}”.</span>
+          </div>
+          <template v-else>
+            <div class="slash-gif-grid">
+              <button
+                v-for="(entry, idx) in gifResults"
+                :key="entry.id"
+                type="button"
+                class="slash-gif-card"
+                :class="{ active: idx === slashIndex, sending: gifSendingId === entry.id }"
+                :aria-label="'Send GIF ' + entry.title"
+                :title="entry.title"
+                :aria-pressed="idx === slashIndex"
+                :disabled="sending || !!gifSendingId"
+                @mouseenter="slashIndex = idx"
+                @click="sendGif(entry)"
+              >
+                <img :src="entry.previewUrl" :alt="entry.title" loading="lazy" />
+              </button>
+            </div>
+            <div class="slash-gif-foot">Powered by GIPHY</div>
+          </template>
+        </div>
+      </Transition>
+
+      <Transition name="pop">
+        <div
+          v-if="slash?.mode === 'sticker'"
+          ref="slashTrayEl"
+          class="chat-float-tray slash-sticker-tray"
+          role="group"
+          aria-label="Matching stickers"
+        >
+          <div class="slash-tray-head">
+            <span>Stickers{{ slash.query ? ` · “${slash.query}”` : '' }}</span>
+          </div>
+          <div class="slash-sticker-grid">
+            <button
+              v-for="(item, idx) in slashStickers"
+              :key="item.label"
+              type="button"
+              :class="{ active: idx === slashIndex }"
+              :aria-label="item.label"
+              :title="item.label"
+              :disabled="sending"
+              @mouseenter="slashIndex = idx"
+              @click="
+                () => {
+                  draft = ''
+                  face(item.index)
+                }
+              "
+            >
+              <svg
+                viewBox="0 0 100 100"
+                class="sticker"
+                :class="'pose-' + (item.index % 4)"
+                aria-hidden="true"
+              >
+                <use :href="'#face-' + item.index" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </Transition>
+
+      <Transition name="pop">
+        <div
+          class="chat-float-tray sticker-tray"
+          v-if="tray"
+          role="group"
+          aria-label="Animated stickers"
+        >
+          <button
+            v-for="(label, i) in stickers"
+            :key="label"
+            type="button"
+            :aria-label="label"
+            :disabled="sending"
+            @click="face(i)"
+          >
+            <svg viewBox="0 0 100 100" class="sticker" :class="'pose-' + (i % 4)" aria-hidden="true">
+              <use :href="'#face-' + i" />
+            </svg>
+          </button>
+        </div>
+      </Transition>
+
+      <Transition name="pop">
+        <form
+          v-if="pollOpen"
+          class="chat-float-tray poll-composer"
+          aria-label="Create poll"
+          @submit.prevent="submitPoll"
+        >
+          <div class="poll-composer-head">
+            <span><Icon :icon="BarChart3" />Create poll</span>
+            <button
+              type="button"
+              class="round poll-composer-close"
+              aria-label="Close poll composer"
+              @click="pollOpen = false"
+            >
+              <Icon :icon="X" />
+            </button>
+          </div>
+          <input
+            ref="pollQuestionEl"
+            type="text"
+            class="poll-input poll-q-input"
+            maxlength="240"
+            placeholder="Ask a question..."
+            aria-label="Poll question"
+            :value="pollQuestion"
+            @input="pollQuestion = ($event.target as HTMLInputElement).value"
+          />
+          <TransitionGroup name="poll-opt" tag="div" class="poll-composer-opts">
+            <div v-for="(opt, oi) in pollOptions" :key="opt.id" class="poll-opt-row">
+              <input
+                type="text"
+                class="poll-input"
+                maxlength="120"
+                :placeholder="'Option ' + (oi + 1)"
+                :aria-label="'Poll option ' + (oi + 1)"
+                :value="opt.text"
+                @input="setPollOption(oi, ($event.target as HTMLInputElement).value)"
+              />
+              <button
+                v-if="pollOptions.length > 2"
+                type="button"
+                tabindex="-1"
+                class="round poll-opt-del"
+                :aria-label="'Remove option ' + (oi + 1)"
+                @click="removePollOption(oi)"
+              >
+                <Icon :icon="Trash2" />
+              </button>
+            </div>
+          </TransitionGroup>
+          <div class="poll-composer-foot">
+            <button
+              v-if="pollOptions.length < 6"
+              type="button"
+              class="poll-add-opt"
+              @click="addPollOption"
+            >
+              <Icon :icon="Plus" /><span>Add option</span>
+            </button>
+            <button
+              type="button"
+              class="poll-multi-toggle"
+              role="switch"
+              :aria-checked="pollMultiple"
+              @click="pollMultiple = !pollMultiple"
+            >
+              <span>Multiple</span>
+              <span class="poll-switch-dot" aria-hidden="true" />
+            </button>
+          </div>
+          <button type="submit" class="poll-send-btn" :disabled="sending || !pollValid">
+            Send poll
+          </button>
+        </form>
+      </Transition>
+
+      <Transition name="pop"
+        ><p class="error" role="alert" v-if="error">{{ error }}</p></Transition
       >
-        <Icon :icon="Smile" />
-      </button>
-      <button
-        type="button"
-        class="round"
-        aria-label="Send GIF"
-        :disabled="sending"
-        @click="file?.click()"
-      >
-        <Icon :icon="ImagePlay" />
-      </button>
-      <input ref="file" type="file" hidden accept="image/gif" aria-label="Choose GIF" @change="choose" />
-      <input
-        type="text"
-        maxlength="2000"
-        aria-label="Message"
-        enterkeyhint="send"
-        autocomplete="off"
-        placeholder="Message"
-        v-model="draft"
-        :disabled="sending"
-      />
-      <button class="round" type="submit" :disabled="sending || !draft.trim()" aria-label="Send message">
-        <Icon :icon="ArrowUp" />
-      </button>
-    </form>
-    <small>{{ sending ? 'Sending to the call' : 'Session only · GIFs up to 2 MB' }}</small>
+
+      <form class="compose" @submit.prevent="submit">
+        <input
+          ref="file"
+          type="file"
+          hidden
+          accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,video/ogg,.pdf,.txt,.md,.csv,.json,.xml,.yaml,.yml,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.tar,.gz,.rtf"
+          aria-label="Choose GIF"
+          @change="choose"
+        />
+        <div class="compose-pill">
+          <Transition
+            name="pending-collapse"
+            @before-enter="onPendingBeforeEnter"
+            @enter="onPendingEnter"
+            @after-enter="onPendingAfterEnter"
+            @enter-cancelled="onPendingAfterEnter"
+            @before-leave="onPendingBeforeLeave"
+            @leave="onPendingLeave"
+            @after-leave="onPendingAfterLeave"
+            @leave-cancelled="onPendingAfterLeave"
+          >
+            <div v-if="pending" class="chat-pending-collapse">
+              <div class="chat-pending" :class="{ 'chat-pending-media': !!pending.previewUrl }">
+                <template v-if="pending.previewUrl">
+                  <img :src="pending.previewUrl" :alt="pending.label" @load="onPendingImageLoad" />
+                  <button
+                    type="button"
+                    class="round chat-pending-remove"
+                    aria-label="Remove attachment"
+                    @mousedown.prevent
+                    @click="clearPending(true)"
+                  >
+                    <Icon :icon="X" />
+                  </button>
+                </template>
+                <template v-else>
+                  <span
+                    class="chat-pending-icon"
+                    :style="{ '--badge-tone': fileBadge(pending.file.name, pending.file.type).tone }"
+                  >
+                    <Icon :icon="pending.kind === 'video' ? Film : FileText" />
+                  </span>
+                  <div class="chat-pending-copy">
+                    <strong>{{ pending.label }}</strong>
+                    <small>{{ pending.meta }}</small>
+                  </div>
+                  <button
+                    type="button"
+                    class="round chat-pending-remove"
+                    aria-label="Remove attachment"
+                    @mousedown.prevent
+                    @click="clearPending(true)"
+                  >
+                    <Icon :icon="X" />
+                  </button>
+                </template>
+              </div>
+            </div>
+          </Transition>
+          <textarea
+            ref="inputEl"
+            class="compose-input"
+            rows="2"
+            maxlength="2000"
+            aria-label="Message"
+            enterkeyhint="send"
+            autocomplete="off"
+            placeholder="Message or /"
+            v-model="draft"
+            :disabled="sending"
+            @input="resizeInput"
+            @keydown="onInputKeydown"
+            @paste="onPaste"
+          />
+          <div class="compose-bar">
+            <div class="compose-actions">
+              <button
+                ref="stickerBtnEl"
+                type="button"
+                class="round compose-action"
+                :aria-pressed="tray"
+                aria-label="Stickers"
+                title="Animated stickers"
+                @click="toggleTray"
+              >
+                <Icon :icon="Smile" />
+              </button>
+              <button
+                type="button"
+                class="round compose-action"
+                aria-label="Attach file, image, or video"
+                title="Attach image, video, or document"
+                :disabled="sending"
+                @click="file?.click()"
+              >
+                <Icon :icon="Paperclip" />
+              </button>
+              <button
+                ref="pollBtnEl"
+                type="button"
+                class="round compose-action"
+                :aria-pressed="pollOpen"
+                aria-label="Create poll"
+                title="Create poll (/poll)"
+                :disabled="sending"
+                @click="togglePoll"
+              >
+                <Icon :icon="BarChart3" />
+              </button>
+            </div>
+            <button
+              class="compose-send"
+              type="submit"
+              :disabled="sending || (!draft.trim() && !pending)"
+              aria-label="Send message"
+            >
+              <Icon :icon="ArrowUp" />
+            </button>
+          </div>
+        </div>
+      </form>
+      <small class="chat-footnote">{{
+        sending ? 'Sending to the call' : 'Shift+Enter for new line · /gif · /poll · Session only'
+      }}</small>
+    </div>
   </div>
 </template>

@@ -157,7 +157,7 @@ test('only red Confirm removes the chosen item, never Edit, Cancel, Escape or th
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('Other meeting')
 })
-test('Remember me persists without a name and revoking it erases the entire stored profile', async ({
+test('profile always persists on this device and clearing it erases the stored values', async ({
   page: p,
   context,
 }) => {
@@ -167,52 +167,42 @@ test('Remember me persists without a name and revoking it erases the entire stor
     await q.locator('.settings-profile-footer').click()
     await expect(q.getByRole('textbox', { name: 'Display name' })).toBeVisible()
   }
-  const remember = (q: Page) => q.getByRole('switch', { name: 'Remember me on this device' })
   const saved = () =>
     p.evaluate(
       () =>
-        new Promise<{ keepName: boolean; displayName: string; portrait: string; role?: string }>(
-          (ok, fail) => {
-            const req = indexedDB.open('ripple-library-v1')
-            req.onerror = fail
-            req.onsuccess = () => {
-              const tx = req.result.transaction('options')
-              const read = tx.objectStore('options').get('settings')
-              tx.oncomplete = () => {
-                req.result.close()
-                ok(read.result)
-              }
+        new Promise<{ displayName: string; portrait: string; role?: string }>((ok, fail) => {
+          const req = indexedDB.open('ripple-library-v1')
+          req.onerror = fail
+          req.onsuccess = () => {
+            const tx = req.result.transaction('options')
+            const read = tx.objectStore('options').get('settings')
+            tx.oncomplete = () => {
+              req.result.close()
+              ok(read.result)
             }
-          },
-        ),
+          }
+        }),
     )
   await open(p)
-  await remember(p).click()
-  await button(p, 'Close').click()
-  await expect(p.getByRole('dialog')).not.toBeVisible()
-  await p.reload()
-  await open(p)
-  await expect(remember(p)).toBeChecked()
+  await expect(p.getByRole('switch', { name: 'Remember me on this device' })).toHaveCount(0)
   const name = p.getByRole('textbox', { name: 'Display name' })
+  expect(await name.getAttribute('required')).toBeNull()
   await name.fill('River')
   await expect(button(p, 'Done')).toHaveCount(0)
   await button(p, 'Close').click()
-  await expect.poll(saved).toMatchObject({ displayName: 'River', keepName: true })
+  await expect.poll(saved).toMatchObject({ displayName: 'River' })
   const other = await context.newPage()
   await openMeetings(other)
   await open(other)
   await expect(other.getByRole('textbox', { name: 'Display name' })).toHaveValue('River')
-  await expect(remember(other)).toBeChecked()
   await other.close()
   await open(p)
   await name.fill('')
-  await remember(p).click()
-  await expect.poll(saved).toMatchObject({ displayName: '', keepName: false, portrait: '' })
-  expect((await saved()).role || '').toBe('')
   await button(p, 'Close').click()
+  await expect.poll(saved).toMatchObject({ displayName: '', portrait: '' })
+  expect((await saved()).role || '').toBe('')
   await p.reload()
   await open(p)
-  await expect(remember(p)).not.toBeChecked()
   await expect(name).toHaveValue('')
 })
 
@@ -424,10 +414,10 @@ test('canceling a nested profile screen cannot initiate a call when a profile is
   await expect(p.getByRole('dialog')).not.toBeVisible()
   const code = p.locator('.your-number span:not(.icon)')
   await expect(code).toHaveText(/^\d{6}$/)
-  await p.getByLabel('Their six-digit code').fill(await code.innerText())
-  await button(p, 'Dial').click()
-  await expect(p.getByRole('dialog', { name: 'Your name' })).toBeVisible()
-  await button(p, 'Profile photo').click()
+  await button(p, 'Edit display name').first().click()
+  const nameDialog = p.getByRole('dialog', { name: 'Your name' })
+  await expect(nameDialog).toBeVisible()
+  await nameDialog.getByRole('button', { name: 'Profile photo' }).click()
   const chooser = p.waitForEvent('filechooser')
   await p.getByRole('menuitem', { name: 'Choose photo' }).click()
   const image = await p.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1])
@@ -592,7 +582,7 @@ test('Schedule a meeting places Cancel and Save side by side', async ({ page: p 
   expect(cancel.x + cancel.width).toBeLessThan(save.x)
 })
 
-test('Your name includes an optional surname that persists and clears with Remember me', async ({
+test('Your name has optional first name and surname that always persist on this device', async ({
   page: p,
 }) => {
   await openMeetings(p)
@@ -602,7 +592,9 @@ test('Your name includes an optional surname that persists and clears with Remem
   const surname = p.getByRole('textbox', { name: 'Surname' })
   const role = p.getByRole('textbox', { name: 'Role' })
   await expect(surname).toBeVisible()
+  expect(await name.getAttribute('required')).toBeNull()
   expect(await surname.getAttribute('required')).toBeNull()
+  await expect(p.getByRole('switch', { name: 'Remember me on this device' })).toHaveCount(0)
   const nameBox = (await name.boundingBox())!
   const surnameBox = (await surname.boundingBox())!
   const roleBox = (await role.boundingBox())!
@@ -613,7 +605,6 @@ test('Your name includes an optional surname that persists and clears with Remem
   expect(Math.abs(roleBox.x + roleBox.width - (surnameBox.x + surnameBox.width))).toBeLessThan(2)
   await name.fill('Dennis')
   await surname.fill('Stone')
-  await p.getByRole('switch', { name: 'Remember me on this device' }).click()
   await expect(p.locator('.settings-profile-footer strong')).toHaveText('Dennis Stone')
   await button(p, 'Close').click()
   await expect(p.getByRole('dialog')).not.toBeVisible()
@@ -624,7 +615,8 @@ test('Your name includes an optional surname that persists and clears with Remem
   await p.locator('.settings-profile-footer').click()
   await expect(name).toHaveValue('Dennis')
   await expect(surname).toHaveValue('Stone')
-  await p.getByRole('switch', { name: 'Remember me on this device' }).click()
+  await name.fill('')
+  await surname.fill('')
   await button(p, 'Close').click()
   await expect(p.getByRole('dialog')).not.toBeVisible()
   await p.reload()

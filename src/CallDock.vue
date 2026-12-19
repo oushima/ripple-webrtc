@@ -6,7 +6,6 @@ import {
   ChevronUp,
   CircleDot,
   EllipsisVertical,
-  Gauge,
   Hand,
   LayoutGrid,
   Maximize,
@@ -72,7 +71,6 @@ const emit = defineEmits<{
   displayName: []
   audioDevices: []
   sounds: []
-  quality: []
   record: []
   mutePerson: [id: string]
 }>()
@@ -117,7 +115,7 @@ watch(tray, async (next, prev) => {
     trayHeight.value = '0px'
     unmountTimer = window.setTimeout(() => {
       if (!tray.value) renderedTray.value = ''
-    }, 280)
+    }, 300)
   }
 })
 
@@ -216,8 +214,13 @@ function pressMore() {
               <button v-if="pipSupported" type="button" @click="run(() => $emit('popOut'))">
                 <Icon :icon="PictureInPicture2" /><span>Pop out call</span>
               </button>
-              <button v-if="!presenting" type="button" @click="run(() => $emit('background'))">
-                <Icon :icon="Sparkles" /><span>Backgrounds and effects</span>
+              <button
+                v-if="!presenting"
+                type="button"
+                title="Backgrounds and effects"
+                @click="run(() => $emit('background'))"
+              >
+                <Icon :icon="Sparkles" /><span>Backgrounds</span>
               </button>
               <button type="button" @click="run(() => $emit('displayName'))">
                 <Icon :icon="UserRound" /><span>Display name</span>
@@ -227,9 +230,6 @@ function pressMore() {
               </button>
               <button v-if="soundSupported" type="button" @click="run(() => $emit('sounds'))">
                 <Icon :icon="Bell" /><span>Sounds</span>
-              </button>
-              <button type="button" @click="run(() => $emit('quality'))">
-                <Icon :icon="Gauge" /><span>Call quality</span>
               </button>
               <button v-if="recordable" type="button" @click="run(() => $emit('record'))">
                 <Icon :icon="CircleDot" /><span>Record call</span>

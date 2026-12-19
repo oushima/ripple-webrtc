@@ -114,7 +114,9 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
         !el.open ||
         reducedMotion.matches ||
         el.classList.contains('closing') ||
-        el.classList.contains('settings-frame')
+        el.classList.contains('settings-frame') ||
+        el.classList.contains('chat-sheet') ||
+        el.classList.contains('chat-rail')
       )
         return
       if (!prev || !next || Math.abs(next - prev) < 3) return

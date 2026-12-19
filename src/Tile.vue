@@ -1,5 +1,23 @@
+<script lang="ts">
+let sharedVoiceCtx: AudioContext | undefined
+let voiceUsers = 0
+function acquireVoiceContext() {
+  if (typeof AudioContext === 'undefined') return undefined
+  sharedVoiceCtx ??= new AudioContext()
+  voiceUsers++
+  if (sharedVoiceCtx.state === 'suspended') void sharedVoiceCtx.resume().catch(() => {})
+  return sharedVoiceCtx
+}
+function releaseVoiceContext() {
+  if (--voiceUsers <= 0) {
+    voiceUsers = 0
+    void sharedVoiceCtx?.close().catch(() => {})
+    sharedVoiceCtx = undefined
+  }
+}
+</script>
 <script setup lang="ts" vapor>
-import { computed, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
+import { computed, reactive, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
 import {
   PictureInPicture2,
   Shrink,
@@ -16,7 +34,7 @@ import {
   Hand,
 } from 'lucide'
 import Aura from './Aura.vue'
-import { hue } from './aura'
+import { hue, type AuraBands } from './aura'
 import Icon from './Icon.vue'
 import Popover from './Popover.vue'
 import SelfViewHandle from './SelfView.vue'
@@ -30,6 +48,7 @@ const props = defineProps<{
   black: boolean
   user: Presence
   stream?: MediaStream
+  audioTrack?: MediaStreamTrack
   local?: boolean
   inset?: SelfView
   mirror?: boolean
@@ -76,6 +95,8 @@ const emit = defineEmits<{
 const player = ref<HTMLVideoElement>()
 const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
+const voiceBands = reactive<AuraBands>({ bass: 0, mid: 0, high: 0, beat: 0 })
+const voiceActive = ref(false)
 // KEEP: iOS Safari showed a blank native layer despite advancing decoded
 // frames. The simulator preview test checks actual portrait and landscape pixels.
 // KEEP: test calls have a second, independent decoder. Safari can show
@@ -113,6 +134,7 @@ watchEffect(
         canvas.height = h
       }
       ctx.drawImage(video, 0, 0, w, h)
+      canvas.classList.add('ready')
       last = video.currentTime
     }
     const next = () => {
@@ -132,6 +154,7 @@ watchEffect(
       observer.disconnect()
       if (frame) video.cancelVideoFrameCallback(frame)
       video.removeEventListener('timeupdate', paint)
+      canvas.classList.remove('ready')
       ctx.clearRect(0, 0, canvas.width, canvas.height)
     })
   },
@@ -280,6 +303,101 @@ const playing = ref(false)
 const videoOn = computed(
   () => held.value || ((props.user.video === 'on' || props.user.video === 'paused') && playing.value),
 )
+watchEffect((cleanup) => {
+  const track = props.local
+    ? props.user.audio === 'on'
+      ? props.audioTrack
+      : undefined
+    : props.user.audio === 'on' && !props.silenced
+      ? props.stream?.getAudioTracks()[0]
+      : undefined
+  const speakingFallback = !track && !props.local && !!props.speaking && !props.silenced
+  const shouldReact =
+    !videoOn.value && !props.black && !reducedMotion.matches && (Boolean(track) || speakingFallback)
+  if (!shouldReact) {
+    voiceActive.value = false
+    voiceBands.bass = voiceBands.mid = voiceBands.high = voiceBands.beat = 0
+    return
+  }
+  voiceActive.value = true
+  let frame = 0
+  let cancelled = false
+  let baseline = 0
+  let source: MediaStreamAudioSourceNode | undefined
+  let analyser: AnalyserNode | undefined
+  let data: Uint8Array<ArrayBuffer> | undefined
+  let usedCtx = false
+  if (track && track.readyState === 'live') {
+    try {
+      const ctx = acquireVoiceContext()
+      if (ctx) {
+        usedCtx = true
+        analyser = ctx.createAnalyser()
+        analyser.fftSize = 256
+        analyser.smoothingTimeConstant = 0.42
+        source = ctx.createMediaStreamSource(new MediaStream([track]))
+        source.connect(analyser)
+        data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
+      }
+    } catch {
+      if (usedCtx) {
+        usedCtx = false
+        releaseVoiceContext()
+      }
+    }
+  }
+  const bandAvg = (from: number, to: number) => {
+    if (!data) return 0
+    const end = Math.min(to, data.length)
+    if (end <= from) return 0
+    let sum = 0
+    for (let i = from; i < end; i++) sum += data[i]
+    return Math.min(1, Math.pow(sum / ((end - from) * 135), 1.05))
+  }
+  const sample = (now: number) => {
+    if (cancelled) return
+    let bass = 0
+    let mid = 0
+    let high = 0
+    if (analyser && data) {
+      analyser.getByteFrequencyData(data)
+      bass = bandAvg(1, 6)
+      mid = bandAvg(6, 22)
+      high = bandAvg(22, 52)
+    }
+    if (props.speaking && !props.silenced && bass + mid + high < 0.08) {
+      const s = now / 1000
+      bass = 0.34 + 0.24 * Math.sin(s * 7.2) * Math.sin(s * 7.2)
+      mid = 0.4 + 0.26 * Math.sin(s * 9.6 + 1.1) * Math.sin(s * 9.6 + 1.1)
+      high = 0.28 + 0.2 * Math.sin(s * 13.4 + 2.3) * Math.sin(s * 13.4 + 2.3)
+    }
+    const energy = bass * 0.4 + mid * 0.45 + high * 0.15
+    const jump = Math.max(0, energy - baseline)
+    baseline = baseline * 0.86 + energy * 0.14
+    const punch = Math.min(1, jump * 4.5 + Math.max(0, energy - 0.25) * 0.72)
+    voiceBands.bass =
+      bass > voiceBands.bass ? voiceBands.bass * 0.28 + bass * 0.72 : voiceBands.bass * 0.84
+    voiceBands.mid = mid > voiceBands.mid ? voiceBands.mid * 0.28 + mid * 0.72 : voiceBands.mid * 0.84
+    voiceBands.high =
+      high > voiceBands.high ? voiceBands.high * 0.28 + high * 0.72 : voiceBands.high * 0.82
+    voiceBands.beat = Math.max(punch, voiceBands.beat * 0.82)
+    frame = requestAnimationFrame(sample)
+  }
+  frame = requestAnimationFrame(sample)
+  cleanup(() => {
+    cancelled = true
+    cancelAnimationFrame(frame)
+    try {
+      source?.disconnect()
+      analyser?.disconnect()
+    } catch {
+      /* Already disconnected. */
+    }
+    if (usedCtx) releaseVoiceContext()
+    voiceActive.value = false
+    voiceBands.bass = voiceBands.mid = voiceBands.high = voiceBands.beat = 0
+  })
+})
 const {
   available: canPopOut,
   active: poppedOut,
@@ -507,7 +625,7 @@ function resume() {
     :data-shade="shade"
     :data-member="member"
   >
-    <Aura :slot-index="shade" :paused="videoOn || black" />
+    <Aura :slot-index="shade" :paused="videoOn || black" :bands="voiceActive ? voiceBands : undefined" />
     <video
       ref="player"
       :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
@@ -605,7 +723,7 @@ function resume() {
       <span
         v-for="r in reactions"
         :key="r.id"
-        class="tile-reaction reaction"
+        class="tile-reaction"
         :class="{ drift: reactionMotion }"
         :style="{ '--rx': r.driftX + 'px', '--rt': r.tilt + 'deg' }"
         :data-reaction="r.label"

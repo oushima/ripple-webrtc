@@ -56,13 +56,13 @@ button { all: unset; box-sizing: border-box; cursor: pointer; width: 40px; heigh
   color: #fff; transition: background-color 160ms ease, color 160ms ease,
   scale 300ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 button:active { scale: 0.94; }
-button.off { background: #fff; color: #1c1c1e; }
+button.off { background: rgb(255 255 255 / 0.14); color: #ff453a; }
 button.end { width: 52px; background: #ff3b30; }
 button svg { width: 20px; height: 20px; }
 button:focus-visible { outline: 2px solid #3dd68c; outline-offset: 2px; }
 @media (hover: hover) {
   button:hover { background: rgb(255 255 255 / 0.24); }
-  button.off:hover { background: #e5e5ea; }
+  button.off:hover { background: rgb(255 255 255 / 0.24); }
   button.end:hover { background: #ff5147; }
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }

@@ -1,5 +1,6 @@
 import { ref, shallowRef, onBeforeUnmount, watch, reactive } from 'vue'
 import { validId } from './invites'
+import { SCENES, STUDIO_DEFAULT_COLOR } from './backgrounds'
 
 export type Entry = { id: string; title: string; date: string; code: string }
 export const defaults = {
@@ -16,11 +17,33 @@ export const defaults = {
   background: 'Default',
   leaveEmpty: false,
   target: 'Off',
-  keepName: false,
   displayName: '',
   surname: '',
   role: '',
   portrait: '',
+  send: 0,
+  receive: 0,
+  fps: 0,
+  receiveFps: 0,
+  upload: 0,
+  audio: 0,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  layoutMode: 'Auto',
+  fill: true,
+  effectsEnabled: true,
+  effect: 'Original',
+  blur: 12,
+  sceneId: SCENES[0].id as string,
+  studioColor: STUDIO_DEFAULT_COLOR as string,
+  animatedId: 'silk-wave',
+  touchPolish: 0,
+  touchLighting: 0,
+  touchWarmth: 0,
+  darkTile: false,
+  mirrorForOthers: false,
+  mirrorPreference: '',
 }
 export type Options = typeof defaults
 const dbName = 'ripple-library-v1'
@@ -113,8 +136,8 @@ export function useLibrary() {
       if (!db || !ready.value) return
       const keys = (Object.keys(next) as (keyof Options)[]).filter((k) => next[k] !== before[k])
       if (!keys.length) return
-      if (keys.some((k) => ['keepName', 'portrait', 'displayName', 'surname', 'role'].includes(k)))
-        keys.push('keepName', 'portrait', 'displayName', 'surname', 'role')
+      if (keys.some((k) => ['portrait', 'displayName', 'surname', 'role'].includes(k)))
+        keys.push('portrait', 'displayName', 'surname', 'role')
       const patch = Object.fromEntries(keys.map((k) => [k, next[k]]))
       void access(db, 'options', 'readwrite', (s) => {
         const read = s.get('settings')

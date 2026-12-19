@@ -377,7 +377,7 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
   }
   function startEnergy(audio: AudioContext, gain: GainNode, item: Playback) {
     stopEnergy()
-    if (typeof audio.createAnalyser !== 'function') return
+    if (typeof audio.createAnalyser !== 'function') return false
     try {
       const node = audio.createAnalyser()
       node.fftSize = 256
@@ -417,8 +417,10 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
         energyFrame = requestAnimationFrame(sample)
       }
       energyFrame = requestAnimationFrame(sample)
+      return true
     } catch {
       stopEnergy()
+      return false
     }
   }
   function stop() {
@@ -489,8 +491,8 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       gain.gain.value = level(item)
       source.connect(gain).connect(outputReady)
       if (purpose === 'preview' || purpose === 'incoming' || purpose === 'ringback') {
-        if (purpose === 'incoming' || purpose === 'ringback') ringingAudio.value = true
-        startEnergy(audio, gain, item)
+        if (startEnergy(audio, gain, item) && (purpose === 'incoming' || purpose === 'ringback'))
+          ringingAudio.value = true
       }
       source.onended = () => {
         source.disconnect()

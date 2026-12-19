@@ -28,7 +28,8 @@ import {
 } from 'lucide'
 import type { useDevices } from './devices'
 import type { Nearby, Neighbour } from './nearby'
-import { normalizeNumber } from './dial'
+import { clampCodeOrLink, normalizeNumber } from './dial'
+import { reducedMotion } from './motion'
 import Icon from './Icon.vue'
 import MicIcon from './MicIcon.vue'
 import CamIcon from './CamIcon.vue'
@@ -117,11 +118,18 @@ const statusStyle = ref<Record<string, string>>({})
 const lastPressed = ref<'audio' | 'video' | null>(null)
 const copyCodeEl = ref<HTMLElement>()
 const copyDoneEl = ref<HTMLElement>()
+const connectGroup = ref<HTMLElement>()
+const callEntryEl = ref<HTMLElement>()
+const callShortcutsEl = ref<HTMLElement>()
 const copyTrackWidth = ref('')
 const copyTrackReady = ref(false)
+const connectLockWidth = ref('')
 const query = ref(props.code)
 const inviteInput = ref('')
+const shownConnectError = ref('')
 let unmountTimer = 0
+let unlockConnectTimer = 0
+let connectErrorTimer = 0
 let frameId = 0
 let copyFrameId = 0
 let morphPending = false
@@ -194,6 +202,53 @@ function measureCopyTrack() {
   }
 }
 
+function clearConnectLock() {
+  clearTimeout(unlockConnectTimer)
+  unlockConnectTimer = 0
+  connectLockWidth.value = ''
+}
+
+function lockConnectWidth() {
+  clearTimeout(unlockConnectTimer)
+  unlockConnectTimer = 0
+  if (connectLockWidth.value) return
+  const group = connectGroup.value
+  const entry = callEntryEl.value
+  const shortcuts = callShortcutsEl.value
+  if (!group || !entry || !shortcuts) return
+  if (getComputedStyle(group).display === 'contents') return
+  const groupRect = group.getBoundingClientRect()
+  const entryRect = entry.getBoundingClientRect()
+  const shortcutsRect = shortcuts.getBoundingClientRect()
+  // Only lock when the input bar and shortcuts share a single horizontal row.
+  if (groupRect.width <= 0 || Math.abs(entryRect.top - shortcutsRect.top) >= 8) return
+  connectLockWidth.value = `${groupRect.width}px`
+}
+
+function scheduleConnectUnlock() {
+  clearTimeout(unlockConnectTimer)
+  if (!connectLockWidth.value) return
+  if (reducedMotion.matches) {
+    void nextTick(() => {
+      if (!props.copied) clearConnectLock()
+    })
+    return
+  }
+  unlockConnectTimer = window.setTimeout(() => {
+    if (!props.copied) clearConnectLock()
+  }, 320)
+}
+
+function onCopyTrackTransitionEnd(e: TransitionEvent) {
+  if (e.target !== e.currentTarget || e.propertyName !== 'width') return
+  if (!props.copied) clearConnectLock()
+}
+
+function onWindowResize() {
+  clearConnectLock()
+  positionStatusPill()
+}
+
 watch(tray, async (next, prev) => {
   clearTimeout(unmountTimer)
   cancelAnimationFrame(frameId)
@@ -238,6 +293,21 @@ watch(
 )
 
 watch(
+  [() => props.inviteError, tray],
+  ([err, currentTray]) => {
+    clearTimeout(connectErrorTimer)
+    if (err && !currentTray) {
+      shownConnectError.value = err
+    } else if (shownConnectError.value) {
+      connectErrorTimer = window.setTimeout(() => {
+        if (!props.inviteError || tray.value) shownConnectError.value = ''
+      }, 260)
+    }
+  },
+  { immediate: true },
+)
+
+watch(
   () => props.page,
   () => {
     returnTray = ''
@@ -246,13 +316,13 @@ watch(
 
 const dialDigits = computed(() => {
   const trimmed = query.value.trim()
-  if (!trimmed || /[#:/?a-z]/i.test(trimmed)) return ''
+  if (!trimmed || /[#:/?.a-z_]/i.test(trimmed)) return ''
   return normalizeNumber(trimmed)
 })
 
 const looksLikeLink = computed(() => {
   const trimmed = query.value.trim()
-  return !!trimmed && !dialDigits.value && (/[#:/?a-z]/i.test(trimmed) || trimmed.length > 6)
+  return !!trimmed && !dialDigits.value && /[#:/?.a-z_]/i.test(trimmed)
 })
 
 const canSubmitConnect = computed(
@@ -269,9 +339,12 @@ watch(
 watch(
   () => props.signal,
   (signal) => {
-    if (!signal && (tray.value === 'nearby' || tray.value === 'share')) {
-      tray.value = ''
-      props.nearby.stop()
+    if (!signal) {
+      clearConnectLock()
+      if (tray.value === 'nearby' || tray.value === 'share') {
+        tray.value = ''
+        props.nearby.stop()
+      }
     }
   },
 )
@@ -322,7 +395,20 @@ watch(
 )
 
 watch(
-  [() => props.copied, () => props.address],
+  () => props.copied,
+  (copied) => {
+    if (copied) {
+      lockConnectWidth()
+      measureCopyTrack()
+    } else {
+      measureCopyTrack()
+      scheduleConnectUnlock()
+    }
+  },
+)
+
+watch(
+  () => props.address,
   async () => {
     await nextTick()
     measureCopyTrack()
@@ -342,7 +428,7 @@ watch(
 onMounted(() => {
   document.addEventListener('pointerdown', outside)
   document.addEventListener('keydown', onEscape)
-  window.addEventListener('resize', positionStatusPill)
+  window.addEventListener('resize', onWindowResize)
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => measureTray())
     if (trayContent.value) resizeObserver.observe(trayContent.value)
@@ -359,19 +445,23 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(unmountTimer)
+  clearTimeout(unlockConnectTimer)
+  clearTimeout(connectErrorTimer)
   cancelAnimationFrame(frameId)
   cancelAnimationFrame(copyFrameId)
   resizeObserver?.disconnect()
   copyResizeObserver?.disconnect()
   dockResizeObserver?.disconnect()
-  window.removeEventListener('resize', positionStatusPill)
+  window.removeEventListener('resize', onWindowResize)
   document.removeEventListener('pointerdown', outside)
   document.removeEventListener('keydown', onEscape)
 })
 
 function updateQuery(event: Event) {
   const field = event.target as HTMLInputElement
-  query.value = field.value
+  const next = clampCodeOrLink(field.value)
+  if (next !== field.value) field.value = next
+  query.value = next
   if (props.inviteError) emit('clearInviteError')
   emit('digits', dialDigits.value)
 }
@@ -701,8 +791,14 @@ function runAction(fn: () => void) {
         <span v-if="signal" class="dock-mid-sep" aria-hidden="true"></span>
 
         <template v-if="signal">
-          <div class="dock-group dock-connect">
-            <div class="call-entry">
+          <div
+            ref="connectGroup"
+            class="dock-group dock-connect"
+            :style="
+              connectLockWidth ? { width: connectLockWidth, flex: `0 0 ${connectLockWidth}` } : undefined
+            "
+          >
+            <div ref="callEntryEl" class="call-entry">
               <form
                 class="contact-dial"
                 :class="{ number: canSubmitConnect }"
@@ -718,7 +814,7 @@ function runAction(fn: () => void) {
                   placeholder="Code or invite link"
                   autocomplete="off"
                   spellcheck="false"
-                  maxlength="240"
+                  maxlength="8192"
                 />
                 <button
                   type="submit"
@@ -734,7 +830,7 @@ function runAction(fn: () => void) {
               </form>
             </div>
 
-            <div class="call-shortcuts">
+            <div ref="callShortcutsEl" class="call-shortcuts">
               <button
                 type="button"
                 class="copy-own"
@@ -748,6 +844,7 @@ function runAction(fn: () => void) {
                   class="copy-own-track"
                   :class="{ measured: copyTrackReady }"
                   :style="copyTrackWidth ? { width: copyTrackWidth } : undefined"
+                  @transitionend="onCopyTrackTransitionEnd"
                 >
                   <span ref="copyCodeEl" class="copy-own-state copy-own-code" :aria-hidden="copied">
                     <b>{{ address || '···' }}</b><Icon :icon="Copy" />
@@ -777,7 +874,6 @@ function runAction(fn: () => void) {
               </button>
             </div>
           </div>
-          <p v-if="inviteError && !tray" class="dock-connect-error" role="status">{{ inviteError }}</p>
         </template>
 
         <div v-else class="dock-group dock-direct">
@@ -812,6 +908,19 @@ function runAction(fn: () => void) {
         >
           <Icon :icon="EllipsisVertical" />
         </button>
+      </div>
+
+      <div
+        v-if="signal"
+        class="dock-connect-error-wrap"
+        :class="{ open: !!(inviteError && !tray) }"
+        :aria-hidden="!(inviteError && !tray)"
+      >
+        <div class="dock-connect-error-inner">
+          <p v-if="shownConnectError" class="dock-connect-error" role="status">
+            {{ shownConnectError }}
+          </p>
+        </div>
       </div>
 
       <nav class="dock-nav" aria-label="Navigation">

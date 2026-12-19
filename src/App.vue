@@ -53,7 +53,6 @@ import {
   ArrowUpRight,
   Share2,
   Bell,
-  Gauge,
 } from 'lucide'
 import Icon from './Icon.vue'
 import AvatarBadge from './AvatarBadge.vue'
@@ -102,10 +101,11 @@ import { reducedMotion, useMotion, usePageTheme } from './motion'
 import { resolvedTheme, themeMode } from './theme'
 import { useLayout, type LayoutMode } from './layout'
 import { useDevices } from './devices'
-import { supported, appleMobile } from './effects'
+import { supported, appleMobile, type Effect } from './effects'
+import { ANIMATED_BACKGROUNDS, SCENES, type AnimatedId, type SceneId } from './backgrounds'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
-import { useDial, cleanNumber, normalizeNumber } from './dial'
+import { useDial, clampCode, normalizeNumber } from './dial'
 import { readTab, tabPath, appRoot, tabInPath } from './route'
 import PhoneScreen from './Phone.vue'
 import SoundPanel from './SoundPanel.vue'
@@ -211,6 +211,7 @@ watch(display, (stream) => {
 })
 function setQuality(next: Partial<Quality>) {
   Object.assign(preferences, next)
+  if (library.ready.value) Object.assign(prefs, next)
   devices.resizeCall(call.people.value.length)
   if (
     next.autoGainControl !== undefined ||
@@ -257,6 +258,9 @@ const savedCrop = ref<Crop>()
 const backgroundResult = ref<File>()
 const editingPortrait = ref(false)
 const viewer = ref<HTMLCanvasElement>()
+function setViewer(el: unknown) {
+  viewer.value = el instanceof HTMLCanvasElement ? el : undefined
+}
 const previewBlocked = ref(false)
 const hostedSignal = Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN)
 const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
@@ -276,7 +280,8 @@ const warning = ref(''),
 const manualReply = ref(false)
 const destination = ref(''),
   phoneName = ref(''),
-  numberCopied = ref(false)
+  numberCopied = ref(false),
+  peopleDialError = ref('')
 // KEEP: freeze the sheet's purpose until it finishes closing. Switching Enter
 // to Done mid-dismissal grew the sheet by 115px (dial.spec.ts).
 const sharingCurrentCall = ref(false)
@@ -297,6 +302,13 @@ const dial = useDial(
     void join({ type: 'room', room })
   },
   (event) => sound.cue(event),
+  (room, peer) => {
+    if (!active.value) return
+    if (assisted.value && call.rejoinRoom() === room) return
+    if (peer) destination.value = peer
+    dial.clearInvite()
+    void switchToInvite({ type: 'room', room })
+  },
 )
 const { state: line, number: address, peer, message: dialMessage, callerName } = dial
 // KEEP: copy the validated number on arrival. The line clears peer before
@@ -346,8 +358,10 @@ const sound = useSounds(
 watch(mirrorForOthers, () => call.update())
 watch([active, count], ([live, n], [was, before]) => {
   if (!live && was) sound.cue('end')
-  else if (live && n > before) sound.cue(before === 1 ? 'connect' : 'join')
-  else if (live && n < before) sound.cue('leave')
+  else if (live && n > before) {
+    sound.cue(before === 1 ? 'connect' : 'join')
+    if (dial.inviteState.value === 'connecting') dial.clearInvite()
+  } else if (live && n < before) sound.cue('leave')
 })
 watch(call.messages.log, (items) => {
   const last = items.at(-1)
@@ -387,7 +401,7 @@ function refreshLine() {
 }
 function enterDigits(e: Event) {
   const input = e.target as HTMLInputElement
-  const digits = cleanNumber(input.value)
+  const digits = clampCode(input.value)
   if (digits !== input.value) input.value = digits
   destination.value = digits
 }
@@ -543,7 +557,10 @@ const dialog = ref<HTMLDialogElement>(),
   copied = ref(false)
 const scroller = ref<HTMLElement>()
 const modal = useModal(dialog, scroller)
-useSheetSwipe(dialog, () => hide())
+useSheetSwipe(dialog, () => hide(), {
+  canGoBack: () => showBackButton.value,
+  goBack: () => goBack(),
+})
 const pane = ref<
   | 'Your name'
   | 'Edit photo'
@@ -733,16 +750,11 @@ const permissionsAttention = computed(
     devices.grants.audio !== 'Allowed' ||
     (canNotify && permissionState.value !== 'granted'),
 )
-const rememberName = ref(false)
-// KEEP: the switch is a preference in its own right. An empty name used to
-// discard both opt-in and opt-out (meeting-actions.spec.ts).
-function rememberProfile(remember: boolean) {
-  rememberName.value = remember
-  prefs.keepName = remember
-  prefs.displayName = remember ? nameDraft.value.trim() : ''
-  prefs.surname = remember ? surnameDraft.value.trim() : ''
-  prefs.portrait = remember ? profileDraft.value : ''
-  prefs.role = remember ? roleDraft.value.trim() : ''
+function persistProfile() {
+  prefs.displayName = name.value.trim()
+  prefs.surname = surname.value.trim()
+  prefs.portrait = call.photo.value
+  prefs.role = role.value.trim()
 }
 function restoreScreen() {
   if (location.hash) return
@@ -829,18 +841,99 @@ function instant() {
     void join({ type: 'room', room: token() })
   })
 }
+let restoringPrefs = false
 watch(library.ready, () => {
-  if (prefs.keepName && !name.value && !active.value) {
-    name.value = prefs.displayName.slice(0, 32)
-    surname.value = (prefs.surname || '').slice(0, 32)
-    role.value = (prefs.role || '').slice(0, 40)
+  restoringPrefs = true
+  try {
+    if (!active.value) {
+      if (!name.value && prefs.displayName) name.value = prefs.displayName.slice(0, 32)
+      if (!surname.value && prefs.surname) surname.value = prefs.surname.slice(0, 32)
+      if (!role.value && prefs.role) role.value = prefs.role.slice(0, 40)
+      if (
+        !call.photo.value &&
+        /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(prefs.portrait) &&
+        prefs.portrait.length <= 60000
+      )
+        call.setPhoto(prefs.portrait)
+    }
+    const baseQuality = defaultQuality()
+    for (const key of Object.keys(baseQuality) as (keyof Quality)[]) {
+      if (preferences[key] === baseQuality[key]) {
+        Object.assign(preferences, { [key]: prefs[key] })
+      }
+    }
     if (
-      /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(prefs.portrait) &&
-      prefs.portrait.length <= 60000
+      mode.value === 'Auto' &&
+      (prefs.layoutMode === 'Auto' || prefs.layoutMode === 'Grid' || prefs.layoutMode === 'Speaker')
     )
-      call.setPhoto(prefs.portrait)
+      mode.value = prefs.layoutMode
+    if (fill.value === true && prefs.fill === false) fill.value = false
+    if (!darkTile.value && prefs.darkTile) darkTile.value = true
+    if (!mirrorForOthers.value && prefs.mirrorForOthers) mirrorForOthers.value = true
+    if (mirrorPreference.value === undefined) {
+      if (prefs.mirrorPreference === 'on') mirrorPreference.value = true
+      else if (prefs.mirrorPreference === 'off') mirrorPreference.value = false
+    }
+    if (devices.effectsEnabled.value && !prefs.effectsEnabled) devices.effectsEnabled.value = false
+    if (devices.blur.value === 12 && prefs.blur !== 12) devices.blur.value = prefs.blur
+    if (devices.sceneId.value === SCENES[0].id && SCENES.some((s) => s.id === prefs.sceneId))
+      devices.sceneId.value = prefs.sceneId as SceneId
+    if (prefs.studioColor) devices.studioColor.value = prefs.studioColor
+    if (
+      devices.animatedId.value === 'silk-wave' &&
+      ANIMATED_BACKGROUNDS.some((a) => a.id === prefs.animatedId)
+    )
+      devices.animatedId.value = prefs.animatedId as AnimatedId
+    if (!devices.touch.Polish && prefs.touchPolish) devices.touch.Polish = prefs.touchPolish
+    if (!devices.touch.Lighting && prefs.touchLighting) devices.touch.Lighting = prefs.touchLighting
+    if (!devices.touch.Warmth && prefs.touchWarmth) devices.touch.Warmth = prefs.touchWarmth
+    if (
+      devices.effect.value === 'Original' &&
+      (['Original', 'Blur', 'Scene', 'Studio', 'Animated'] as const).includes(
+        prefs.effect as 'Original' | 'Blur' | 'Scene' | 'Studio' | 'Animated',
+      )
+    )
+      devices.effect.value = prefs.effect as Effect
+  } finally {
+    restoringPrefs = false
   }
 })
+watch(
+  [
+    mode,
+    fill,
+    darkTile,
+    mirrorForOthers,
+    mirrorPreference,
+    () => devices.effectsEnabled.value,
+    () => devices.effect.value,
+    () => devices.blur.value,
+    () => devices.sceneId.value,
+    () => devices.studioColor.value,
+    () => devices.animatedId.value,
+    () => devices.touch.Polish,
+    () => devices.touch.Lighting,
+    () => devices.touch.Warmth,
+  ],
+  () => {
+    if (!library.ready.value || restoringPrefs) return
+    prefs.layoutMode = mode.value
+    prefs.fill = fill.value
+    prefs.darkTile = darkTile.value
+    prefs.mirrorForOthers = mirrorForOthers.value
+    prefs.mirrorPreference =
+      mirrorPreference.value === undefined ? '' : mirrorPreference.value ? 'on' : 'off'
+    prefs.effectsEnabled = devices.effectsEnabled.value
+    if (devices.effect.value !== 'Photo') prefs.effect = devices.effect.value
+    prefs.blur = devices.blur.value
+    prefs.sceneId = devices.sceneId.value
+    prefs.studioColor = devices.studioColor.value
+    prefs.animatedId = devices.animatedId.value
+    prefs.touchPolish = devices.touch.Polish
+    prefs.touchLighting = devices.touch.Lighting
+    prefs.touchWarmth = devices.touch.Warmth
+  },
+)
 
 const desktopQuery = matchMedia('(min-width:768px) and (min-height:500px)')
 const desktop = ref(desktopQuery.matches)
@@ -869,9 +962,16 @@ const panelProps = computed(() => ({
   captions,
   canNotify,
   alertsHelp: alertHelp.value,
+  dialState: dial.inviteState.value,
+  dialPeer: dial.invitePeer.value,
+  dialStartedAt: dial.inviteStartedAt.value,
+  dialMessage: peopleDialError.value || dial.inviteMessage.value,
   onLower: raise,
   onPin: pin,
   onInvite: openInvite,
+  onDial: dialFromPeople,
+  onCancelDial: dial.cancelInvite,
+  onClearDial: clearPeopleDial,
   onClose: () => (conference.value ? (panel.value = '') : hide()),
   onSwitch: side,
   onRecord: () => show('Recording'),
@@ -1040,6 +1140,10 @@ const rail = computed(
   () =>
     conference.value && (pane.value === 'Chat' || (pane.value === 'Background' && !inSettings.value)),
 )
+const leftRail = computed(() => conference.value && panel.value === 'Meeting details')
+const rightRail = computed(
+  () => rail.value || (conference.value && !!panel.value && panel.value !== 'Meeting details'),
+)
 const expandedRail = computed(() => rail.value || !!panel.value)
 watch(expandedRail, (open) => (railOpen.value = open), { immediate: true, flush: 'sync' })
 // The side panel and the space reserved for it must agree: if the dialog is gone while the pane
@@ -1129,6 +1233,10 @@ onUnmounted(() => {
   settingsWideQuery.removeEventListener('change', syncSettingsWidth)
   document.removeEventListener('keydown', escapePanel)
 })
+function toggleChat() {
+  if (pane.value === 'Chat' && dialog.value?.open && !closing.value) hide()
+  else show('Chat')
+}
 function side(value: Panel) {
   if (!conference.value && value) {
     show(value)
@@ -1275,7 +1383,7 @@ function lockLeaving(el: Element) {
 type Pane = typeof pane.value
 const trail = ref<{ pane: Pane; top: number; index: number }[]>([])
 const rootChange = ref(false)
-const canShowSample = computed(() => supported && !enabled('video') && !display.value)
+const canShowSample = computed(() => supported && !preview.value && !display.value)
 const returning = ref(false)
 watch(hasLiveStats, (available) => {
   if (!available && pane.value === 'Live stats' && !closing.value) goBack()
@@ -1343,7 +1451,6 @@ function dialFromSheet() {
 }
 function show(value: Pane, direction?: 'forward' | 'back' | 'root') {
   if (profileTimer && pane.value === 'Your name') applyProfile()
-  if (value !== 'Your name' && value !== 'Edit photo' && value !== 'Take photo') nameAction = undefined
   if (value !== 'Edit photo' && value !== 'Take photo') editingProfilePhoto.value = false
   rootChange.value = direction === 'root'
   swapScroll = scroller.value?.scrollTop ?? 0
@@ -1377,7 +1484,7 @@ function show(value: Pane, direction?: 'forward' | 'back' | 'root') {
 let backgroundShownAt = 0
 function toggleBackground() {
   // A second trigger right after opening (a double click or a repeated event) must not close it.
-  const settled = performance.now() - backgroundShownAt > 450
+  const settled = performance.now() - backgroundShownAt > 180
   if (pane.value === 'Background' && dialog.value?.open && !closing.value) {
     if (settled) hide()
     return
@@ -1387,9 +1494,6 @@ function toggleBackground() {
 }
 function hide(immediate = false, after?: () => void) {
   if (profileTimer) applyProfile()
-  // Closing a photo editor dismisses the entire prompt too. Never retain a
-  // canceled call for the next time the person opens their profile.
-  nameAction = undefined
   editingProfilePhoto.value = false
   pickerRevision++
   if (pane.value === 'Sounds') sound.stopPreview()
@@ -1430,7 +1534,6 @@ function config() {
   return servers
 }
 function loadProfileDraft() {
-  rememberName.value = prefs.keepName
   nameDraft.value = nearbyAlias.value || name.value.trim()
   surnameDraft.value = nearbyAlias.value ? '' : surname.value
   roleDraft.value = nearbyAlias.value ? '' : role.value
@@ -1445,13 +1548,12 @@ function editName() {
 function applyProfile() {
   clearTimeout(profileTimer)
   profileTimer = 0
-  if (!nameDraft.value.trim()) return
   nearbyAlias.value = ''
   name.value = nameDraft.value.trim()
   surname.value = surnameDraft.value.trim()
   role.value = roleDraft.value.trim()
   call.setPhoto(profileDraft.value)
-  rememberProfile(rememberName.value)
+  persistProfile()
   if (active.value) call.update()
 }
 let profileTimer = 0
@@ -1472,7 +1574,7 @@ function setStageProfilePhoto(photo: string) {
   profileTimer = 0
   profileDraft.value = photo
   call.setPhoto(photo)
-  rememberProfile(prefs.keepName)
+  persistProfile()
   if (active.value) call.update()
 }
 function takeStageProfilePhoto() {
@@ -1497,14 +1599,9 @@ function onStageAvatarChosen(event: Event) {
   croppedPhoto.value = image
   show('Edit photo')
 }
-let nameAction: (() => void) | undefined
 function saveName() {
-  if (!nameDraft.value.trim()) return
-  const proceed = nameAction
   if (!nearbyAlias.value || profileTimer) applyProfile()
-  hide(false, () => {
-    if (proceed && !active.value && !ringing.value) void preflight(proceed)
-  })
+  hide(false)
 }
 function save() {
   try {
@@ -1575,27 +1672,7 @@ const access = (k: MediaKind) =>
               ? 'Check'
               : devices.grants[k]
 let pendingCheck = 0
-const nameInput = ref<HTMLInputElement>()
-// KEEP: nobody enters a call without a name (owner, 18 Dec 2026). Every way into a call passes
-// through preflight; without a name it points at the name field, or opens Your name.
-function askForName(proceed: () => void) {
-  if (dialog.value?.open) hide(true)
-  const field = nameInput.value
-  if (field?.isConnected && field.offsetParent) {
-    field.focus()
-    field.reportValidity()
-  } else {
-    nameAction = proceed
-    editName()
-  }
-}
-async function preflight(proceed: () => void, source?: 'nearby') {
-  // A visible Nearby listing already has a name validated by the broker.
-  // Never ask for a personal profile just to use that temporary identity.
-  if (!profileName.value && !(source === 'nearby' && dial.nearby.stage.value === 'visible')) {
-    askForName(proceed)
-    return
-  }
+async function preflight(proceed: () => void) {
   const request = ++pendingCheck
   const screen = pane.value
   await devices.permissionsReady()
@@ -1775,6 +1852,97 @@ function takenPhoto(image: File) {
   croppedPhoto.value = image
   show('Edit photo', 'forward')
 }
+function clearPeopleDial() {
+  peopleDialError.value = ''
+  if (dial.inviteState.value === 'idle') dial.clearInvite()
+}
+async function switchToInvite(data: Invitation) {
+  if (data.type === 'answer') return false
+  const op = ++operation
+  let servers: ReturnType<typeof config>
+  try {
+    servers = config()
+  } catch {
+    peopleDialError.value = 'Check your connection settings.'
+    return false
+  }
+  dial.cancelInvite()
+  recording.stop()
+  muted.clear()
+  phoneSession = false
+  nearbyAlias.value = ''
+  originalCaller.value = phoneName.value = ''
+  hadPeers = false
+  panel.value = ''
+  if (dialog.value?.open) hide(true)
+  const joined = await call.join(data, servers)
+  if (op !== operation) return false
+  if (!joined) {
+    peopleDialError.value = 'Could not join. Check your network or request a fresh invitation.'
+    return false
+  }
+  if (data.type === 'offer' && answering.value) {
+    window.setTimeout(() => {
+      if (op === operation && active.value && answering.value && !dialog.value?.open)
+        show('Send your reply')
+    }, 1200)
+  }
+  return true
+}
+async function dialFromPeople(raw: string) {
+  const q = raw.trim()
+  peopleDialError.value = ''
+  if (!q) return
+  const digits = !/[#:/?a-z]/i.test(q) ? normalizeNumber(q) : ''
+  if (digits) {
+    if (!settings.signal) {
+      peopleDialError.value = 'Turn on self-hosted signaling in Settings to dial a six-digit code.'
+      return
+    }
+    if (digits === address.value) {
+      peopleDialError.value = 'That’s your own code.'
+      return
+    }
+    if (!validConnection()) return
+    const currentRoom = call.rejoinRoom()
+    if (assisted.value && currentRoom) {
+      dial.invite(digits, profileName.value, currentRoom)
+      return
+    }
+    if (testing.value) {
+      dial.invite(digits, profileName.value, token())
+      return
+    }
+    peopleDialError.value = 'Use Add people for a direct invite, or paste a Ripple link.'
+    return
+  }
+  if (/\s/.test(q)) {
+    peopleDialError.value = 'The invitation contains spaces. Paste the complete Ripple link.'
+    return
+  }
+  try {
+    const data = await decode(q)
+    if (data.type === 'answer') {
+      if (!(await call.accept(data))) {
+        peopleDialError.value = 'This reply does not match your current invitation.'
+      }
+      return
+    }
+    if (data.type === 'room') {
+      if (!settings.signal) {
+        peopleDialError.value = 'Turn on self-hosted signaling in Settings to join a room link.'
+        return
+      }
+      if (data.room === call.rejoinRoom()) {
+        peopleDialError.value = 'You’re already in this call.'
+        return
+      }
+    }
+    await switchToInvite(data)
+  } catch {
+    peopleDialError.value = 'Enter a six-digit code or a Ripple invite link.'
+  }
+}
 async function submitInviteFromDock(raw: string) {
   input.value = raw
   const trimmed = raw.trim()
@@ -1837,6 +2005,8 @@ function end(leaveEvent?: PageTransitionEvent | MouseEvent) {
   else rememberCall(null)
   phoneSession = false
   nearbyAlias.value = ''
+  peopleDialError.value = ''
+  dial.cancelInvite()
   pendingRoom = ''
   hadPeers = false
   if (!running) dial.stop()
@@ -2021,7 +2191,8 @@ function mobileRaise() {
       'with-pip': previewPip,
       conference,
       'compact-call': active && !conference && !phoneMode,
-      'has-rail': expandedRail && !closing,
+      'has-rail': rightRail && !closing,
+      'has-left-rail': leftRail,
       prejoin: inlinePreview || (!homeVisible && !active && !phoneMode),
     }"
   >
@@ -2036,7 +2207,7 @@ function mobileRaise() {
         (person) =>
           preflight(() => {
             if (validConnection()) dial.dialNearby(person)
-          }, 'nearby')
+          })
       "
       :address="address"
       :photo="call.photo.value"
@@ -2101,12 +2272,12 @@ function mobileRaise() {
         </Transition>
         <Transition name="pop" @before-leave="freezeControl"
           ><button
-            v-if="active && !testing"
+            v-if="active && conference"
             type="button"
             class="round chat-open"
             aria-label="Chat"
-            :aria-pressed="conference ? pane === 'Chat' : undefined"
-            @click="show('Chat')"
+            :aria-pressed="conference ? pane === 'Chat' && !closing : undefined"
+            @click="toggleChat"
           >
             <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
             ><Transition name="pop"
@@ -2231,6 +2402,7 @@ function mobileRaise() {
             :shade="shade"
             :black="darkTile"
             :stream="display || preview"
+            :audio-track="enabled('audio') ? (devices.track('audio') ?? undefined) : undefined"
             :mirror="!display && mirrored"
             :viewer="viewer"
             :mirror-out="!display && mirrorForOthers"
@@ -2362,6 +2534,22 @@ function mobileRaise() {
           <Transition name="pop" @before-leave="freezeControl"
             ><button
               type="button"
+              v-if="active"
+              class="round chat-open"
+              :class="{ selected: pane === 'Chat' && !closing }"
+              aria-label="Chat"
+              title="Chat"
+              @click="toggleChat"
+            >
+              <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
+              ><Transition name="pop"
+                ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
+              >
+            </button></Transition
+          >
+          <Transition name="pop" @before-leave="freezeControl"
+            ><button
+              type="button"
               v-if="active && !testing && !assisted"
               class="round invite-control"
               :aria-label="answering ? 'Show reply' : 'Invite someone'"
@@ -2489,7 +2677,7 @@ function mobileRaise() {
             (person) =>
               preflight(() => {
                 if (validConnection()) dial.dialNearby(person)
-              }, 'nearby')
+              })
           "
           @access="show('Device access')"
           @check-ring="sound.checkRing"
@@ -2575,10 +2763,9 @@ function mobileRaise() {
               <label class="field" v-if="!settings.signal || incoming"
                 ><Icon :icon="UserRound" /><input
                   v-model="name"
-                  ref="nameInput"
+                  @input="persistProfile"
                   aria-label="Your name"
-                  placeholder="Your name (required)"
-                  required
+                  placeholder="Your name (optional)"
                   autocomplete="off"
                   maxlength="32"
               /></label>
@@ -2586,19 +2773,13 @@ function mobileRaise() {
                 type="submit"
                 class="pill primary"
                 :class="{ 'enter-call': !!incoming }"
-                :disabled="!supportedCall || !profileName"
+                :disabled="!supportedCall"
               >
                 <Icon :icon="Video" /><span class="changed" :key="incoming ? 'join' : 'start'">{{
                   incoming ? 'Enter' : 'Create invite'
                 }}</span>
               </button>
-              <button
-                type="button"
-                v-if="!incoming"
-                class="pill secondary"
-                :disabled="!profileName"
-                @click="openDial"
-              >
+              <button type="button" v-if="!incoming" class="pill secondary" @click="openDial">
                 <Icon :icon="Grid3x3" /><span>Use dial</span>
               </button>
               <button
@@ -2672,6 +2853,7 @@ function mobileRaise() {
           type="button"
           aria-label="Meeting details"
           title="Meeting details"
+          :aria-pressed="panel === 'Meeting details'"
           @click="side('Meeting details')"
         >
           <Icon :icon="Info" />
@@ -2692,6 +2874,7 @@ function mobileRaise() {
           v-if="presentation.supported"
           title="Background"
           aria-label="Background"
+          :aria-pressed="pane === 'Background' && !inSettings && !closing"
           @click="toggleBackground()"
         >
           <Icon :icon="Sparkles" />
@@ -2708,7 +2891,14 @@ function mobileRaise() {
         <Icon :icon="Shapes" />
       </button>
       <Transition name="menu"
-        ><MeetingPanel v-if="panel" :panel="panel" v-bind="panelProps"
+        ><MeetingPanel
+          v-if="panel === 'Meeting details'"
+          class="rail-left"
+          panel="Meeting details"
+          v-bind="panelProps"
+      /></Transition>
+      <Transition name="menu"
+        ><MeetingPanel v-if="panel && panel !== 'Meeting details'" :panel="panel" v-bind="panelProps"
       /></Transition>
       <Transition name="menu">
         <InviteCard
@@ -2770,7 +2960,6 @@ function mobileRaise() {
       @display-name="show('Your name')"
       @audio-devices="show('Audio devices')"
       @sounds="show('Sounds')"
-      @quality="show('Call quality')"
       @record="show('Recording')"
       @mute-person="toggleMute($event)"
     />
@@ -2785,6 +2974,7 @@ function mobileRaise() {
         @ring="sound.toggleRing"
         :peer="phoneName === 'Rejoining' ? '' : phoneName || peer"
         :label="identity"
+        :photo="selfCall ? (nearbyAlias ? '' : call.photo.value) : people[0]?.photo || ''"
         :audio="enabled('audio')"
         :video="enabled('video')"
         :lens="
@@ -2821,7 +3011,7 @@ function mobileRaise() {
         opening,
         returning,
         'info-dialog': pane === 'Capacity' || pane === 'Privacy',
-        'wide-sheet': pane === 'Background' && !inSettings,
+        'wide-sheet': pane === 'Background' && !inSettings && !rail,
         'form-sheet': pane === 'Your name' && !inSettings,
         'sharing-dialog': pane === 'Share link',
         'audio-popover': !!audioAnchor,
@@ -2831,9 +3021,10 @@ function mobileRaise() {
         'root-change': rootChange,
         'meeting-panel': rail,
         'chat-rail': rail && pane === 'Chat',
+        'chat-sheet': !rail && pane === 'Chat',
       }"
       :aria-labelledby="pane ? 'sheet-title' : undefined"
-      @cancel.prevent="goBack"
+      @cancel.self.prevent="goBack"
       @click="dismissOutside"
     >
       <div
@@ -2877,6 +3068,27 @@ function mobileRaise() {
         :backdrop="backdrop"
         :mirrored="mirrorForOthers"
       />
+      <figure v-else-if="pane === 'Background' && !inSettings && preview" class="outgoing-preview">
+        <canvas
+          :ref="setViewer"
+          role="img"
+          aria-label="What others see"
+          :class="{ mirror: mirrorForOthers }"
+        ></canvas>
+        <figcaption :key="String(mirrorForOthers)" class="changed">
+          What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
+        </figcaption>
+        <Transition name="pop"
+          ><button
+            v-if="previewBlocked"
+            type="button"
+            class="pill secondary"
+            @click="devices.retryCamera"
+          >
+            Retry preview
+          </button></Transition
+        >
+      </figure>
       <aside v-if="inSettings" class="settings-rail" aria-label="Settings navigation">
         <SettingsSearch
           v-model="settingsQuery"
@@ -3012,8 +3224,7 @@ function mobileRaise() {
                       maxlength="32"
                       v-model="nameDraft"
                       @input="queueProfile"
-                      placeholder="Name (required)"
-                      required
+                      placeholder="Name (optional)"
                       autocomplete="off"
                       dir="auto"
                     />
@@ -3042,24 +3253,8 @@ function mobileRaise() {
                 <p>
                   Your name appears when you call. Only connected participants see your profile photo.
                 </p>
-                <h3 v-if="inSettings">Device Storage</h3>
-                <div v-if="inSettings" class="rows">
-                  <SwitchRow
-                    label="Remember me on this device"
-                    description="Keep your display name, role, and profile photo in this browser."
-                    :checked="rememberName"
-                    @change="rememberProfile"
-                  />
-                </div>
-                <div v-else class="profile-actions">
-                  <SwitchRow
-                    label="Remember me on this device"
-                    :checked="rememberName"
-                    @change="rememberProfile"
-                  />
-                  <button type="submit" class="pill primary finish-name" :disabled="!nameDraft.trim()">
-                    Done
-                  </button>
+                <div v-if="!inSettings" class="profile-actions">
+                  <button type="submit" class="pill primary finish-name">Done</button>
                 </div>
               </form>
             </template>
@@ -3126,9 +3321,6 @@ function mobileRaise() {
                   sound.settings.ring && sound.settings.volume ? sound.settings.tone : 'Silent'
                 }}</span>
                 <Icon :icon="ChevronRight" />
-              </button>
-              <button type="button" class="row" @click="openChild($event, 'Call quality')">
-                <Icon :icon="Gauge" />Call quality <Icon :icon="ChevronRight" />
               </button>
               <button
                 v-if="recording.supported && !testing"
@@ -3721,6 +3913,27 @@ function mobileRaise() {
                 :backdrop="backdrop"
                 :mirrored="mirrorForOthers"
               />
+              <figure v-else-if="inSettings && preview" class="outgoing-preview">
+                <canvas
+                  :ref="setViewer"
+                  role="img"
+                  aria-label="What others see"
+                  :class="{ mirror: mirrorForOthers }"
+                ></canvas>
+                <figcaption :key="String(mirrorForOthers)" class="changed">
+                  What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
+                </figcaption>
+                <Transition name="pop"
+                  ><button
+                    v-if="previewBlocked"
+                    type="button"
+                    class="pill secondary"
+                    @click="devices.retryCamera"
+                  >
+                    Retry preview
+                  </button></Transition
+                >
+              </figure>
               <div class="rows">
                 <SwitchRow
                   v-if="supported"
@@ -3747,42 +3960,23 @@ function mobileRaise() {
                   ><i></i>
                 </button>
               </div>
-              <Transition name="pop" mode="out-in">
-                <figure v-if="preview" class="outgoing-preview">
-                  <canvas
-                    ref="viewer"
-                    role="img"
-                    aria-label="What others see"
-                    :class="{ mirror: mirrorForOthers }"
-                  ></canvas>
-                  <figcaption :key="String(mirrorForOthers)" class="changed">
-                    What others see · {{ mirrorForOthers ? 'Mirrored' : 'Unmirrored' }}
-                  </figcaption>
-                  <Transition name="pop"
-                    ><button
-                      v-if="previewBlocked"
-                      type="button"
-                      class="pill secondary"
-                      @click="devices.retryCamera"
-                    >
-                      Retry preview
-                    </button></Transition
-                  >
-                </figure>
-                <p v-else-if="!supported">Turn on the camera to check what others see.</p>
-              </Transition>
+              <p v-if="!supported && !preview">Turn on the camera to check what others see.</p>
               <PanelNav v-if="!inSettings && supported && effectsEnabled" />
               <!-- KEEP: no Camera off choice (owner, 18 Dec 2026). With the camera off the tile always
                    shows the animated aura. -->
               <template v-if="supported"
                 ><h3 id="backdrops">Camera on</h3>
-                <p v-if="!effectsEnabled">
+                <p v-if="!effectsEnabled" class="bg-status-hint">
                   Effects are off. Your choices are saved for when you turn them back on.
                 </p>
-                <p v-else-if="display">Camera effects leave your shared screen unchanged.</p>
-                <p v-else-if="processing">Preparing your background</p>
-                <p v-else-if="enabled('video')">Effects are applied on this device.</p>
-                <p v-else-if="!sampleFailed">Try effects on the sample before turning on your camera.</p>
+                <p v-else-if="display" class="bg-status-hint">
+                  Camera effects leave your shared screen unchanged.
+                </p>
+                <p v-else-if="processing" class="bg-status-hint">Preparing your background</p>
+                <p v-else-if="preview" class="bg-status-hint">Effects are applied on this device.</p>
+                <p v-else-if="!sampleFailed" class="bg-status-hint">
+                  Try effects on the sample before turning on your camera.
+                </p>
                 <button v-if="sampleFailed" type="button" class="text" @click="sampleFailed = false">
                   Retry sample
                 </button>

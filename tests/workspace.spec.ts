@@ -49,20 +49,19 @@ test('meetings, calendar and contacts persist locally and can be removed', async
   await expect(p.locator('.agenda-item')).toHaveCount(0)
   expect(await p.evaluate(() => window.sources.length)).toBe(0)
 })
-test('unrelated tab changes cannot resurrect a forgotten profile', async ({ page: p, context }) => {
+test('unrelated tab changes cannot resurrect a cleared profile', async ({ page: p, context }) => {
   await home(p)
-  async function save() {
+  async function save(value: string) {
     await button(p, 'Edit display name').click()
-    await p.getByLabel('Display name', { exact: true }).fill('Pine')
-    await p.getByRole('switch', { name: 'Remember me on this device' }).click()
+    await p.getByLabel('Display name', { exact: true }).fill(value)
     await button(p, 'Done').click()
     await expect(p.locator('dialog[open]')).toHaveCount(0)
   }
-  await save()
+  await save('Pine')
   const other = await context.newPage()
   await home(other)
   await expect(other.locator('.home-profile')).toContainText('P')
-  await save()
+  await save('')
   await button(other, 'Settings').click()
   await other.getByRole('tab', { name: 'Reactions' }).click()
   await other.getByRole('switch', { name: 'Animation' }).click()

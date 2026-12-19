@@ -61,7 +61,7 @@ type line struct {
 type ring struct {
 	caller, callee           *line
 	callerAlias, calleeAlias string
-	id, prompt               string
+	id, prompt, room         string
 	timer                    *time.Timer
 }
 
@@ -129,8 +129,15 @@ func (r *ring) finish(reason string) {
 	r.callee.call = nil
 	var room, callerCode, calleeCode, callerName, calleeName string
 	if reason == "answered" {
-		r.caller.busy, r.callee.busy = r.id, r.prompt
-		room = randomID()
+		if r.caller.busy == "" {
+			r.caller.busy = r.id
+		}
+		r.callee.busy = r.prompt
+		if r.room != "" {
+			room = r.room
+		} else {
+			room = randomID()
+		}
 		callerCode, calleeCode = r.caller.id, r.callee.id
 		callerName, calleeName = r.callerAlias, r.calleeAlias
 	}
@@ -164,9 +171,22 @@ func (d *directory) handle(l *line, m event) {
 	// must not reopen a later call (TestSameCodeAfterHangup).
 	if l.busy != "" {
 		if m.Type == "available" && m.ID == l.busy {
+			l.call.finish("cancelled")
 			l.busy = ""
+			return
 		}
-		return
+		if l.call != nil {
+			r := l.call
+			if m.Type == "cancel" && l == r.caller && r.id == m.ID {
+				r.finish("cancelled")
+			} else if m.Type == "dial" {
+				l.enqueue(event{Type: "unavailable", ID: m.ID})
+			}
+			return
+		}
+		if m.Type != "dial" || !valid.MatchString(m.Room) {
+			return
+		}
 	}
 	if m.Type == "busy" {
 		d.conceal(l)
@@ -224,6 +244,9 @@ func (d *directory) handle(l *line, m event) {
 		return
 	}
 	r := &ring{caller: l, callee: next, id: m.ID, prompt: randomID()}
+	if l.busy != "" && m.Type == "dial" && valid.MatchString(m.Room) {
+		r.room = m.Room
+	}
 	if m.Type == "dial-nearby" {
 		r.callerAlias = l.listing.user.Name
 		r.calleeAlias = next.listing.user.Name

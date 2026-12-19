@@ -243,7 +243,10 @@ export function useCall(
   showPhoto = () => true,
 ) {
   const people = shallowRef<Person[]>([])
-  const messages = useMessages(() => people.value)
+  const messages = useMessages(
+    () => people.value,
+    () => testing.value,
+  )
   const photo = ref('')
   function sharePhoto(link: Link) {
     if (!showPhoto()) return
@@ -1370,7 +1373,17 @@ export function useCall(
         if (track.kind === 'video') link.person.stream.addTrack(track)
         else link.person.receiver = receiver
       }
+      const loopbackChannels: RTCDataChannel[] = []
+      link.abort.signal.addEventListener(
+        'abort',
+        () => {
+          loopbackChannels.forEach((ch) => ch.close())
+          loopbackChannels.length = 0
+        },
+        { once: true },
+      )
       pc.ondatachannel = ({ channel }) => {
+        loopbackChannels.push(channel)
         if (channel.label !== 'ripple') return
         channel.onmessage = ({ data }) => {
           if (!current(link) || channel.readyState !== 'open') return

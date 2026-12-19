@@ -144,6 +144,26 @@ function softOrb(
   ctx.fill()
 }
 
+let animatedScratch: OffscreenCanvas | HTMLCanvasElement | undefined
+
+function getAnimatedScratch(w: number, h: number) {
+  const width = Math.max(1, Math.round(w))
+  const height = Math.max(1, Math.round(h))
+  if (!animatedScratch || animatedScratch.width !== width || animatedScratch.height !== height) {
+    if (typeof OffscreenCanvas !== 'undefined') {
+      animatedScratch = new OffscreenCanvas(width, height)
+    } else if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas')
+      c.width = width
+      c.height = height
+      animatedScratch = c
+    } else {
+      return undefined
+    }
+  }
+  return animatedScratch
+}
+
 export function paintAnimatedBackground(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   id: AnimatedId,
@@ -151,6 +171,24 @@ export function paintAnimatedBackground(
   h: number,
   timeMs: number,
 ) {
+  // KEEP: animated backgrounds switch globalCompositeOperation (e.g. 'screen')
+  // internally to layer glows, ribbons, sunbeams, bokeh, and clouds. When called
+  // under 'destination-over' behind a masked foreground subject (sample.worker.ts
+  // and portrait.worker.ts), switching to 'screen' on the destination context
+  // paints those layers ON TOP OF the person's face. Render to a scratch canvas
+  // in 'source-over' first, then composite the finished background once.
+  if (ctx.globalCompositeOperation !== 'source-over') {
+    const scratch = getAnimatedScratch(w, h)
+    const bgCtx = scratch?.getContext('2d') as
+      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+    if (scratch && bgCtx) {
+      bgCtx.globalCompositeOperation = 'source-over'
+      paintAnimatedBackground(bgCtx, id, w, h, timeMs)
+      ctx.drawImage(scratch, 0, 0, w, h)
+      return
+    }
+  }
+
   const t = timeMs / 1000
   ctx.save()
 

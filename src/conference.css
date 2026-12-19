@@ -66,7 +66,9 @@
   padding: 0;
   flex: 1;
   /* KEEP: the stage resizes with the side sheet instead of snapping when it closes. */
-  transition: margin-right var(--push-time, 300ms) var(--push-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+  transition:
+    margin-left var(--push-time, 300ms) var(--push-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    margin-right var(--push-time, 300ms) var(--push-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 @media (prefers-reduced-motion: reduce) {
   .shell.conference main {
@@ -75,6 +77,9 @@
 }
 .shell.conference.has-rail main {
   margin-right: 394px;
+}
+.shell.conference.has-left-rail main {
+  margin-left: 394px;
 }
 .shell.conference main .stage {
   display: block;
@@ -200,8 +205,9 @@
   border-left: 1px solid var(--muted);
 }
 .meeting-clock button {
-  width: 24px;
+  width: 36px;
   height: 36px;
+  min-height: 0;
 }
 .meeting-clock .icon {
   width: 18px;
@@ -267,7 +273,7 @@
   z-index: 5;
 }
 .shell.conference:not(:has(.chat-open)):after {
-  width: 104px;
+  width: 106px;
 }
 /* Hover only where a pointer hovers, and never over a pressed control:
    a tapped iPad kept the grey under the dark green label at 1.38:1, and the
@@ -296,6 +302,7 @@
   border-radius: 22px;
 }
 .call-dock .dock-tray-collapse {
+  position: relative;
   width: 0;
   min-width: 100%;
   height: 0;
@@ -310,7 +317,7 @@
 }
 .call-dock .dock-tray-collapse.open {
   opacity: 1;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 /* KEEP: the reference dock stays centered over the whole viewport as a side panel opens. The conference tests check its bounds and every hit target. */
 .shell .call-dock .dock-row.controls {
@@ -398,7 +405,6 @@
   flex-direction: column;
   width: 100%;
   padding: 2px 2px 10px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
 }
 .dock-tray > * {
   animation: call-tray-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -417,7 +423,7 @@
 .caption-tray {
   width: 100%;
   gap: 8px;
-  justify-content: center;
+  justify-content: flex-start;
 }
 .caption-tray button,
 .dock-tray .device-bar > button,
@@ -440,7 +446,8 @@
   justify-content: center;
 }
 .dock-tray .menu-anchor {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
 }
 @media (hover: hover) {
   .dock-tray button:hover {
@@ -524,76 +531,191 @@
   width: 14px;
   height: 14px;
 }
+.dock-tray.reactions-tray {
+  padding: 2px 2px 10px;
+}
 .reaction-picker {
+  position: relative;
   width: 100%;
+}
+.reaction-head {
+  position: relative;
+  width: 100%;
+  height: 40px;
+}
+.reaction-picker .reaction-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+  color: #f5f5f7;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    scale 300ms var(--spring-snappy);
+}
+@media (hover: hover) and (pointer: fine) {
+  .reaction-picker .reaction-toggle:hover {
+    background: rgb(255 255 255 / 0.2);
+  }
+}
+.reaction-picker .reaction-toggle:active {
+  scale: 0.94;
+}
+.reaction-picker .reaction-toggle .icon {
+  width: 18px;
+  height: 18px;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reaction-picker .reaction-toggle[aria-expanded='true'] .icon {
+  transform: rotate(180deg);
 }
 .reaction-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px;
   width: 100%;
-  height: 42px;
+  height: 40px;
+  padding-right: 48px;
+  box-sizing: border-box;
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.reaction-strip button,
+.reaction-picker.expanded .reaction-strip {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+.reaction-carousel {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 2px;
+  cursor: grab;
+}
+.reaction-carousel:active {
+  cursor: grabbing;
+}
+.reaction-carousel::-webkit-scrollbar {
+  display: none;
+}
+.reaction-carousel.fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+.reaction-carousel.fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 22px);
+  mask-image: linear-gradient(to right, transparent, #000 22px);
+}
+.reaction-carousel.fade-left.fade-right {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 22px,
+    #000 calc(100% - 22px),
+    transparent
+  );
+  mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+}
+.reaction-carousel button,
 .reaction-grid button {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
-  border-radius: 12px;
+  border-radius: 50%;
   background: transparent;
   color: var(--ink);
   flex: none;
+  scroll-snap-align: start;
   transition:
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 140ms ease;
 }
-.reaction-strip button {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 40px;
-}
-.reaction-strip button .sticker,
+.reaction-carousel button .sticker,
 .reaction-grid button .sticker {
   width: 30px;
   height: 30px;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.reaction-strip button:hover,
-.reaction-grid button:hover {
-  background: rgb(255 255 255 / 0.12);
-  transform: scale(1.12);
-}
-.reaction-strip .reaction-more,
-.reaction-all .reaction-collapse {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.09);
-  color: #f5f5f7;
-}
-.reaction-strip .reaction-more .icon,
-.reaction-all .reaction-collapse .icon {
-  width: 16px;
-  height: 16px;
+@media (hover: hover) and (pointer: fine) {
+  .reaction-carousel button:hover,
+  .reaction-grid button:hover {
+    background: rgb(255 255 255 / 0.12);
+  }
+  .reaction-carousel button:hover .sticker,
+  .reaction-grid button:hover .sticker {
+    transform: scale(1.12);
+  }
 }
 .reaction-all {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   width: 100%;
+  margin-top: 6px;
+  opacity: 1;
+  animation: reaction-grid-in 180ms ease;
+  transition: opacity 160ms ease;
+}
+@keyframes reaction-grid-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.reaction-picker.collapsing .reaction-all {
+  display: none;
+}
+.call-dock .reaction-picker.collapsing .reaction-all {
+  display: flex;
+  position: absolute;
+  top: 46px;
+  left: 0;
+  right: 0;
+  margin-top: 0;
+  animation: none;
+  opacity: 0;
+  pointer-events: none;
 }
 .reaction-all-head {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 4px;
-  font: 600 13px/18px var(--ui);
-  color: rgb(255 255 255 / 0.84);
+  height: 40px;
+  padding: 0 48px 0 14px;
+  font: 600 14px/20px var(--ui);
+  color: rgb(255 255 255 / 0.88);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reaction-picker.expanded .reaction-all-head {
+  opacity: 1;
+  transform: translateY(0);
 }
 .reaction-grid {
   display: grid;
@@ -602,19 +724,22 @@
   max-height: min(28svh, 210px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 2px;
+  padding: 2px 4px 4px;
 }
 .reaction-grid button {
   width: 100%;
-  content-visibility: auto;
-  contain-intrinsic-size: 42px;
+  border-radius: 12px;
 }
 @media (prefers-reduced-motion: reduce) {
   .call-dock,
-  .call-dock .dock-tray-collapse {
+  .call-dock .dock-tray-collapse,
+  .reaction-strip,
+  .reaction-all-head,
+  .reaction-all {
     transition: none;
   }
-  .dock-tray > * {
+  .dock-tray > *,
+  .reaction-all {
     animation: none;
   }
 }
@@ -632,22 +757,25 @@
   flex-direction: column;
   background: var(--surface);
   color: var(--ink);
-  border-radius: 20px;
+  border-radius: 26px;
   box-shadow: none;
   overflow: hidden;
+}
+.shell .meeting-panel.rail-left {
+  inset: 64px auto 88px 16px;
 }
 .shell dialog.meeting-panel:not([open]) {
   display: none;
 }
 .rail-head,
 .meeting-panel .sheet-head {
-  height: 58px;
+  height: 52px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px 0 18px;
+  padding: 0 8px 0 18px;
 }
 .meeting-panel.has-back .rail-head {
   padding-left: 8px;
@@ -666,12 +794,16 @@
 .rail-head button,
 .meeting-panel .sheet-head .round,
 .meeting-invite div button {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   min-height: 0;
   border-radius: 50%;
   background: none;
   flex: none;
+}
+.rail-head button .icon {
+  width: 16px;
+  height: 16px;
 }
 .rail-viewport {
   position: relative;
@@ -830,8 +962,11 @@
 .rail-quality > .pill.primary {
   display: none;
 }
-.rail-settings .preferences {
+.rail-settings.preferences,
+.meeting-panel .preferences {
   display: block;
+  height: auto;
+  width: 100%;
 }
 .rail-settings .preferences-body {
   display: flex;
@@ -1091,14 +1226,18 @@
 .timer-form {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 12px;
 }
 .timer-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--muted);
 }
 .timer-form button {
-  grid-column: 2;
+  grid-column: 1 / -1;
 }
 .shell .meeting-invite {
   bottom: 90px;
@@ -1131,17 +1270,22 @@
 .shell .meeting-panel .sheet {
   padding: 0 2px 12px;
 }
-.shell .chat-rail :is(.sheet-scroll, .sheet, .chat) {
+.shell .chat-rail :is(.sheet-scroll, .sheet, .chat),
+.shell dialog.chat-sheet :is(.sheet-scroll, .sheet, .chat) {
   height: 100%;
   min-height: 0;
 }
 .shell .chat-rail .sheet {
   padding: 0 6px;
 }
-.shell .chat-rail .conversation {
+.shell .chat-rail .conversation-wrap,
+.shell .chat-rail .conversation,
+.shell dialog.chat-sheet .conversation-wrap,
+.shell dialog.chat-sheet .conversation {
   flex: 1;
   max-height: none;
   height: auto;
+  min-height: 0;
 }
 .chat-rail .chat-empty {
   font: 400 14px/20px var(--ui);
@@ -1151,14 +1295,33 @@
 }
 .event-stack {
   position: fixed;
-  left: 16px;
-  top: 64px;
+  top: 14px;
+  left: 50%;
+  translate: -50% 0;
   display: flex;
-  align-items: start;
+  align-items: center;
   gap: 6px;
-  flex-direction: column;
+  flex-direction: row;
   pointer-events: none;
   z-index: 8;
+}
+.shell.conference .timer-pill {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.12);
+  font-variant-numeric: tabular-nums;
+}
+.shell.conference .timer-pill .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-light);
+}
+@media (hover: hover) {
+  .shell.conference .timer-pill:hover {
+    background: rgb(255 255 255 / 0.2);
+  }
 }
 .hand-note,
 .reaction {
@@ -1223,16 +1386,19 @@ button.tile-hand {
   position: absolute;
   left: 50%;
   bottom: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  background: none;
+  background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
+  border: 0;
   border-radius: 0;
   overflow: visible;
   max-width: none;
   transform: translate(calc(-50% + var(--rx, 0px)), 0);
-  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.36));
 }
 .tile-reaction .sticker {
   width: 56px;
@@ -1744,14 +1910,7 @@ button.tile-hand {
   }
 }
 .compact-call .reaction-strip {
-  height: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
-  gap: 4px;
-}
-.compact-call .reaction-strip button {
-  width: 100%;
-  min-height: 42px;
+  height: 44px;
 }
 @media (max-height: 500px) {
   .shell.prejoin .stage .board {
@@ -1834,7 +1993,7 @@ button.tile-hand {
   .shell.conference .tools .round,
   .shell.conference .rail-tools {
     bottom: auto;
-    top: 12px;
+    top: 14px;
   }
   .shell.conference .room-actions {
     right: 172px;
@@ -1878,6 +2037,9 @@ button.tile-hand {
   }
   .shell.conference.has-rail main {
     margin-right: 362px;
+  }
+  .shell.conference.has-left-rail main {
+    margin-left: 362px;
   }
 }
 .phone-screen .identity .event-stack,

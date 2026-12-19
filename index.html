@@ -19,6 +19,37 @@
     />
     <link rel="icon" href="./ripple.svg" type="image/svg+xml" />
     <title>Ripple | Video calls</title>
+    <script>
+      try {
+        var m = localStorage.getItem('ripple-theme')
+        var t =
+          m === 'light'
+            ? 'light'
+            : m === 'auto'
+              ? matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : 'dark'
+        document.documentElement.dataset.theme = t
+      } catch {}
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background:
+          radial-gradient(62% 58% at 26% 28%, rgb(16 140 96 / 0.44), transparent 68%),
+          radial-gradient(58% 54% at 76% 70%, rgb(10 112 94 / 0.36), transparent 68%),
+          radial-gradient(48% 46% at 62% 24%, rgb(46 184 134 / 0.24), transparent 64%), #0a1511;
+      }
+      html[data-theme='light'],
+      html[data-theme='light'] body {
+        background:
+          radial-gradient(62% 58% at 26% 28%, rgb(154 220 194 / 0.52), transparent 68%),
+          radial-gradient(58% 54% at 76% 70%, rgb(166 226 204 / 0.46), transparent 68%), #e8f4ee;
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>

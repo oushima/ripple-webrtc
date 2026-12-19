@@ -33,7 +33,7 @@
   color: var(--muted);
 }
 
-/* Keep standalone Profile Done button aligned with Remember me switch row */
+/* Keep standalone Profile Done button cleanly aligned */
 .shell:not(#_):not(#_) dialog .profile-actions .finish-name {
   margin: 0;
   align-self: center;
@@ -59,6 +59,9 @@
 .shell:not(#_):not(#_) dialog.settings-frame .sheet h3:first-child,
 .shell:not(#_):not(#_) dialog.settings-frame .preferences-body > h3:first-child {
   margin-top: 2px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .filter-head h3 {
+  margin: 0;
 }
 .shell:not(#_):not(#_) dialog.settings-frame .preferences-body > p,
 .shell:not(#_):not(#_) dialog.settings-frame .profile-settings-form > p {
@@ -302,8 +305,35 @@
 }
 .shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
   gap: 10px;
+}
+@media (max-width: 760px) {
+  .shell:not(#_):not(#_) dialog.settings-frame .profile-card {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 16px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .shell:not(#_):not(#_) dialog.settings-frame .profile-card {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 16px;
+    padding: 20px 16px 16px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .profile-card .photo-slot {
+    width: 92px;
+    height: 92px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields > :last-child {
   grid-column: 1 / -1;
@@ -750,9 +780,9 @@
   }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head.nested {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(44px, 1fr);
     align-items: center;
-    padding: 16px 68px 14px 24px;
+    padding: 12px 20px;
     text-align: center;
   }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
@@ -850,7 +880,7 @@
     inset: auto 0 0;
     width: 100vw;
     max-width: none;
-    height: calc(100dvh - max(env(safe-area-inset-top), 14px));
+    height: calc(100dvh - max(var(--safe-top), 14px));
     max-height: none;
     margin: 0;
     padding-top: 0;
@@ -866,19 +896,20 @@
     display: flex;
     flex-direction: column;
   }
-  .shell:not(#_):not(#_) dialog.settings-frame[open]::before {
-    content: none;
-  }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head {
     flex: none;
     min-height: 68px;
-    padding: 16px 16px 16px;
+    padding: 12px;
     background: transparent;
   }
   .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
-    grid-template-rows: minmax(36px, auto) auto;
-    padding: 16px 16px 12px;
-    row-gap: 12px;
+    grid-template-rows: minmax(44px, auto) auto;
+    padding: 12px;
+    row-gap: 10px;
+  }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head > .effects-sections {
+    width: auto;
+    margin-inline: 4px;
   }
   .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
     inset: 12px 12px auto auto;
@@ -1185,8 +1216,8 @@
       padding: 6px 12px 4px;
     }
     .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
-      grid-template-rows: minmax(36px, auto) auto;
-      padding: 10px 12px 8px;
+      grid-template-rows: minmax(44px, auto) auto;
+      padding: 6px 12px 8px;
       row-gap: 8px;
     }
     .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
@@ -1331,7 +1362,7 @@
   position: relative;
   min-height: 68px;
   height: auto;
-  padding: 16px 60px 16px;
+  padding: 12px;
 }
 dialog.entry-form:not(#_):not(#_) form {
   padding: 16px 20px 22px;

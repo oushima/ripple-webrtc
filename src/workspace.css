@@ -661,11 +661,16 @@
     border-radius 350ms var(--row-ease),
     background-color 120ms;
 }
-.menu-list > button:hover:enabled,
-.home .menu-list > button:hover:enabled,
 .menu-list > button[aria-checked='true'] {
   border-radius: 12px;
   background-color: var(--menu-hover);
+}
+@media (hover: hover) {
+  .menu-list > button:hover:enabled,
+  .home .menu-list > button:hover:enabled {
+    border-radius: 12px;
+    background-color: var(--menu-hover);
+  }
 }
 .menu-list .icon {
   width: 20px;
@@ -1226,6 +1231,10 @@ html[data-screen='call'] body {
   animation: fold 240ms var(--ui-ease) both;
   pointer-events: none;
 }
+.picker-leave-active,
+.picker-leave-active * {
+  transition: none !important;
+}
 @keyframes unfold {
   from {
     opacity: 0;
@@ -1466,7 +1475,8 @@ html[data-screen='call'] body {
 .home-tabs button[aria-pressed='true'] > span {
   animation: select-day 380ms var(--menu-ease);
 }
-.home .home-actions button,
+.home .home-actions > button,
+.home .home-actions > .menu-anchor > button,
 .shell.prejoin .wordmark,
 .home .new-action,
 .home .menu-anchor > button {
@@ -1475,7 +1485,8 @@ html[data-screen='call'] body {
     border-radius var(--button-ease),
     scale 380ms var(--menu-ease);
 }
-.home .home-actions button:active,
+.home .home-actions > button:active,
+.home .home-actions > .menu-anchor > button:active,
 .home .new-action:active,
 .home .menu-anchor > button:active,
 .shell.prejoin .wordmark:active {
@@ -1484,7 +1495,8 @@ html[data-screen='call'] body {
 }
 @media (max-width: 760px) {
   .shell.prejoin {
-    padding: max(10px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    padding: max(10px, var(--safe-top)) max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
   .shell.prejoin main {
     align-content: start;
