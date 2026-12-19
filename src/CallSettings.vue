@@ -21,6 +21,8 @@ const props = defineProps<{
   captions: ReturnType<typeof useCaptions>
   active: boolean
   canNotify: boolean
+  needsHomeScreen?: boolean
+  canInstall?: boolean
   alertsHelp?: string
 }>()
 const emit = defineEmits<{
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   test: []
   background: []
   notify: []
+  install: []
   change: [fields: Partial<Options>]
   quality: [value: Partial<Quality>]
   done: []
@@ -120,11 +123,32 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
           </div>
           <SwitchRow
             v-if="canNotify"
-            label="Desktop notifications"
-            :description="alertsHelp || 'Get incoming call alerts while this tab is in the background.'"
+            label="Call notifications"
+            :description="
+              alertsHelp ||
+              'Receive incoming call alerts even when Ripple is closed or in the background.'
+            "
             :checked="options.alerts === 'on'"
             @change="$event ? emit('notify') : update({ alerts: 'later' })"
           />
+          <div v-else-if="needsHomeScreen" class="setting-row setting-note-row">
+            <div class="setting-row-copy">
+              <span>Receive calls when closed</span>
+              <small
+                >Tap Share in Safari and choose Add to Home Screen, then turn on call
+                notifications.</small
+              >
+            </div>
+          </div>
+          <div v-if="canInstall" class="setting-row">
+            <div class="setting-row-copy">
+              <span>Install Ripple app</span>
+              <small>Add Ripple to your device for quick launch and lock-screen call alerts.</small>
+            </div>
+            <div class="setting-row-control">
+              <button type="button" class="pill secondary" @click="emit('install')">Install</button>
+            </div>
+          </div>
           <SwitchRow
             label="Leave empty meetings"
             description="Leave after five minutes alone in a shared meeting."

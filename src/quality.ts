@@ -326,7 +326,7 @@ export function monitor(
       /* Stats can disappear during a network change. */
     }
     if (!stopped && started === epoch) {
-      if (hasMedia()) timer = window.setTimeout(measure, pollInterval())
+      if (hasMedia()) timer = window.setTimeout(measure, stalledPolls > 0 ? 1200 : pollInterval())
       else idle()
     }
   }

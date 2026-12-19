@@ -5,3 +5,5 @@
 !main.go
 !lines.go
 !nearby.go
+!push.go
+!turn.go

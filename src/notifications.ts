@@ -1,31 +1,131 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { service, type PushEndpoint } from './dial'
 import { appleMobile } from './effects'
 import type { Options } from './library'
 
 export const isEdge = /\bEdg\//.test(navigator.userAgent)
 
-export function useNotifications(
-  line: Ref<string>,
-  hidden: Ref<boolean>,
-  prefs: Options,
-  homeMessage: Ref<string>,
-) {
-  const canNotify = window.isSecureContext && typeof Notification !== 'undefined' && !appleMobile
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+export interface NotificationBindings {
+  line: Ref<string>
+  callerName: Ref<string>
+  peer: Ref<string>
+  unread: Ref<number>
+  hidden: Ref<boolean>
+  prefs: Options
+  ready: Ref<boolean>
+  homeMessage: Ref<string>
+  signal: () => boolean
+  vapid: Ref<string>
+  ringEnabled: () => boolean
+  onPushSub: (sub: PushEndpoint | null) => void
+  onPersistLine: (enabled: boolean) => void
+  onCallAction: (action: 'answer' | 'decline' | 'open', promptId?: string, dialCode?: string) => void
+}
+
+function formatCode(code: string) {
+  return /^\d{6}$/.test(code) ? code.slice(0, 3) + ' ' + code.slice(3) : ''
+}
+
+function decodeBase64Url(input: string): Uint8Array<ArrayBuffer> {
+  const pad = '='.repeat((4 - (input.length % 4)) % 4)
+  const base64 = (input + pad).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(base64)
+  const buffer = new ArrayBuffer(raw.length)
+  const bytes = new Uint8Array(buffer)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  return bytes
+}
+
+function sameBytes(a: ArrayBuffer | null | undefined, b: Uint8Array) {
+  if (!a || a.byteLength !== b.byteLength) return false
+  const left = new Uint8Array(a)
+  for (let i = 0; i < b.length; i++) {
+    if (left[i] !== b[i]) return false
+  }
+  return true
+}
+
+export function useNotifications(o: NotificationBindings) {
+  const standaloneQuery =
+    typeof matchMedia === 'function' ? matchMedia('(display-mode: standalone)') : undefined
+  const standaloneAtBoot = Boolean(
+    standaloneQuery?.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true,
+  )
+  const isStandalone = ref(standaloneAtBoot)
+  const onStandaloneChange = () => {
+    isStandalone.value = Boolean(
+      standaloneQuery?.matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true,
+    )
+  }
+  standaloneQuery?.addEventListener?.('change', onStandaloneChange)
+
+  const canNotify =
+    window.isSecureContext && typeof Notification !== 'undefined' && (!appleMobile || standaloneAtBoot)
+  const needsHomeScreen = window.isSecureContext && appleMobile && !standaloneAtBoot
+  const pushSupported =
+    canNotify && 'serviceWorker' in navigator && 'PushManager' in window && window.self === window.top
+
   const permissionState = ref<NotificationPermission>(canNotify ? Notification.permission : 'denied')
+  if (permissionState.value === 'granted' && o.prefs.alerts === 'ask') {
+    o.prefs.alerts = 'on'
+  }
   const promptAlerts = ref(canNotify && permissionState.value === 'default')
   const pendingAlerts = ref(false)
+  const pushReady = ref(false)
+  const deferredInstall = ref<BeforeInstallPromptEvent>()
+  const canInstall = computed(() => !isStandalone.value && Boolean(deferredInstall.value))
+
+  const onBeforeInstall = (e: Event) => {
+    if ('prompt' in e && typeof (e as BeforeInstallPromptEvent).prompt === 'function') {
+      deferredInstall.value = e as BeforeInstallPromptEvent
+    }
+  }
+  const onAppInstalled = () => {
+    deferredInstall.value = undefined
+    isStandalone.value = true
+  }
+  window.addEventListener('beforeinstallprompt', onBeforeInstall)
+  window.addEventListener('appinstalled', onAppInstalled)
+
+  async function installApp() {
+    const prompt = deferredInstall.value
+    if (!prompt) return
+    try {
+      await prompt.prompt()
+      const choice = await prompt.userChoice
+      if (choice?.outcome === 'accepted') {
+        deferredInstall.value = undefined
+        o.homeMessage.value = 'Ripple was installed on your device.'
+      }
+    } catch {
+      /* Browser dismissed or already handled the install prompt. */
+    }
+  }
+
   const alertHelp = computed(() => {
     if (pendingAlerts.value) return 'Check your browser’s address bar to allow notifications.'
-    if (permissionState.value === 'denied')
-      return 'Blocked in your browser settings. Allow notifications from the address bar.'
-    return 'Get incoming call alerts while Ripple is open in another tab.'
+    if (permissionState.value === 'denied') {
+      return appleMobile
+        ? 'Blocked in iOS Settings. Allow notifications for Ripple under Settings > Notifications.'
+        : 'Blocked in your browser settings. Allow notifications from the address bar.'
+    }
+    return pushSupported
+      ? 'Receive incoming call alerts even when Ripple is closed or your screen is locked.'
+      : 'Get incoming call alerts while Ripple is open in another tab.'
   })
+
   let permissionStatus: PermissionStatus | undefined
   function syncPermission(state: PermissionState | NotificationPermission) {
     const normalized: NotificationPermission = state === 'prompt' ? 'default' : state
     permissionState.value = normalized
     if (normalized === 'granted') {
-      prefs.alerts = 'on'
+      o.prefs.alerts = 'on'
       promptAlerts.value = false
     } else if (normalized === 'denied') {
       promptAlerts.value = false
@@ -46,14 +146,107 @@ export function useNotifications(
         /* Fall back to Notification.permission. */
       })
   }
-  onBeforeUnmount(() => {
-    permissionStatus?.removeEventListener('change', onPermissionChange)
-  })
+
+  let swReg: ServiceWorkerRegistration | undefined
+  const swPromise: Promise<ServiceWorkerRegistration | undefined> =
+    window.isSecureContext && 'serviceWorker' in navigator && window.self === window.top
+      ? navigator.serviceWorker
+          .register(new URL('sw.js', document.baseURI).href, {
+            scope: new URL('./', document.baseURI).href,
+          })
+          .then((reg) => {
+            swReg = reg
+            return reg
+          })
+          .catch(() => undefined)
+      : Promise.resolve(undefined)
+
+  const onSwMessage = (event: MessageEvent) => {
+    const data = event.data as { type?: string; action?: string; id?: string; dial?: string } | undefined
+    if (data?.type !== 'ripple-call-action') return
+    const action = data.action === 'answer' || data.action === 'decline' ? data.action : 'open'
+    o.onCallAction(action, typeof data.id === 'string' ? data.id : '', data.dial)
+  }
+  if (window.isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', onSwMessage)
+  }
+
+  function clearSwCallNotifications() {
+    if (!swReg) return
+    swReg
+      .getNotifications({ tag: 'ripple-call' })
+      .then((list) => {
+        for (const n of list) n.close()
+      })
+      .catch(() => {})
+  }
+
+  let pushEpoch = 0
+  async function syncPush() {
+    const epoch = ++pushEpoch
+    const enabled =
+      canNotify && permissionState.value === 'granted' && o.prefs.alerts === 'on' && o.signal()
+    if (enabled || o.ready.value) {
+      o.onPersistLine(enabled)
+    }
+    const vapidKey = o.vapid.value
+    if (!enabled || !pushSupported || !vapidKey) {
+      pushReady.value = false
+      o.onPushSub(null)
+      return
+    }
+    try {
+      const reg = swReg ?? (await swPromise)
+      if (epoch !== pushEpoch || !reg?.pushManager) return
+      const appKey = decodeBase64Url(vapidKey)
+      let sub = await reg.pushManager.getSubscription()
+      if (sub && !sameBytes(sub.options?.applicationServerKey, appKey)) {
+        await sub.unsubscribe().catch(() => {})
+        sub = null
+      }
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appKey,
+        })
+      }
+      if (epoch !== pushEpoch) return
+      const json = sub.toJSON()
+      const p256dh = json.keys?.p256dh
+      const auth = json.keys?.auth
+      if (!json.endpoint || !p256dh || !auth) {
+        pushReady.value = false
+        o.onPushSub(null)
+        return
+      }
+      const declineUrl = new URL('/push/decline', service || location.href).href
+      pushReady.value = true
+      o.onPushSub({
+        endpoint: json.endpoint,
+        keys: { p256dh, auth },
+        declineUrl,
+      })
+    } catch {
+      if (epoch === pushEpoch) {
+        pushReady.value = false
+        o.onPushSub(null)
+      }
+    }
+  }
+
+  watch(
+    [permissionState, () => o.prefs.alerts, o.ready, o.vapid, o.signal],
+    () => {
+      void syncPush()
+    },
+    { immediate: true },
+  )
+
   async function notifyChoice() {
     if (!canNotify || pendingAlerts.value) return
     if (Notification.permission !== 'default') {
       syncPermission(Notification.permission)
-      if (Notification.permission === 'denied') homeMessage.value = alertHelp.value
+      if (Notification.permission === 'denied') o.homeMessage.value = alertHelp.value
       return
     }
     pendingAlerts.value = true
@@ -69,39 +262,159 @@ export function useNotifications(
       })
       syncPermission(permission)
       if (permission === 'granted') {
-        homeMessage.value = 'Desktop notifications are on.'
+        o.homeMessage.value = pushSupported
+          ? 'Call notifications are on.'
+          : 'Desktop notifications are on.'
       } else {
-        prefs.alerts = 'later'
-        homeMessage.value =
+        o.prefs.alerts = 'later'
+        o.homeMessage.value =
           permission === 'denied' ? alertHelp.value : 'Notification permission was dismissed.'
       }
     } catch {
-      prefs.alerts = 'later'
-      homeMessage.value = 'Notifications could not be enabled in this browser.'
+      o.prefs.alerts = 'later'
+      o.homeMessage.value = 'Notifications could not be enabled in this browser.'
     } finally {
       pendingAlerts.value = false
       promptAlerts.value = false
     }
   }
-  watch(line, (value, _, cleanup) => {
+
+  // App icon badging for missed calls and background unread messages.
+  const missedCalls = ref(0)
+  watch(o.line, (next, prev) => {
+    if (prev === 'incoming' && next === 'ready' && o.hidden.value) {
+      missedCalls.value++
+    }
+    if (next !== 'incoming') {
+      clearSwCallNotifications()
+    }
+  })
+  watch(o.hidden, (isHidden) => {
+    if (!isHidden) {
+      missedCalls.value = 0
+      if (o.line.value !== 'incoming') clearSwCallNotifications()
+    }
+  })
+  watch([missedCalls, o.unread, o.hidden, permissionState], ([missed, unread, isHidden, perm]) => {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (contents?: number) => Promise<void>
+      clearAppBadge?: () => Promise<void>
+    }
+    if (!window.isSecureContext) return
+    const total = missed + (isHidden ? unread : 0)
+    if (total > 0 && (!appleMobile || (canNotify && perm === 'granted'))) {
+      nav.setAppBadge?.(total).catch(() => {})
+    } else {
+      nav.clearAppBadge?.().catch(() => {})
+    }
+  })
+
+  // Tactile vibration pulse on mobile devices during an active incoming ring.
+  watch(
+    [o.line, o.ringEnabled],
+    ([value, audible], _, cleanup) => {
+      const activated =
+        (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation
+          ?.hasBeenActive === true
+      if (value !== 'incoming' || !audible || !activated || typeof navigator.vibrate !== 'function')
+        return
+      const pulse = () => {
+        try {
+          navigator.vibrate([280, 140, 280, 140, 420])
+        } catch {
+          /* Ignore unsupported hardware. */
+        }
+      }
+      pulse()
+      const interval = window.setInterval(pulse, 2400)
+      cleanup(() => {
+        clearInterval(interval)
+        try {
+          navigator.vibrate(0)
+        } catch {
+          /* Ignore cleanup failure. */
+        }
+      })
+    },
+    { immediate: true },
+  )
+
+  // Local incoming-call notification when Ripple is already open in a background tab.
+  watch(o.line, (value, _, cleanup) => {
     if (
       value !== 'incoming' ||
-      !hidden.value ||
-      prefs.alerts !== 'on' ||
+      !o.hidden.value ||
+      o.prefs.alerts !== 'on' ||
       !canNotify ||
       Notification.permission !== 'granted'
     )
       return
+    const caller = o.callerName.value.trim() || formatCode(o.peer.value)
+    const title = caller ? caller + ' is calling' : 'Incoming Ripple call'
+    const icon = new URL('icon-192.png', document.baseURI).href
+    if (swReg) {
+      void swReg
+        .showNotification(title, {
+          body: 'Tap to answer in Ripple',
+          icon,
+          badge: icon,
+          tag: 'ripple-call',
+          renotify: true,
+          requireInteraction: true,
+          actions: [
+            { action: 'answer', title: 'Answer' },
+            { action: 'decline', title: 'Decline' },
+          ],
+          data: {
+            type: 'incoming',
+            number: o.peer.value,
+            name: o.callerName.value.trim(),
+          },
+        } as NotificationOptions)
+        .catch(() => {})
+      cleanup(() => clearSwCallNotifications())
+      return
+    }
     try {
-      const n = new Notification('Incoming Ripple call', { tag: 'ripple-call', silent: true })
+      const n = new Notification(title, {
+        body: 'Tap to answer in Ripple',
+        icon,
+        tag: 'ripple-call',
+        silent: true,
+      })
       n.onclick = () => {
         window.focus()
         n.close()
       }
       cleanup(() => n.close())
     } catch {
-      /* The incoming screen remains available. */
+      /* ServiceWorker notifications remain the fallback on mobile browsers. */
     }
   })
-  return { canNotify, permissionState, promptAlerts, pendingAlerts, alertHelp, notifyChoice }
+
+  onBeforeUnmount(() => {
+    pushEpoch++
+    permissionStatus?.removeEventListener('change', onPermissionChange)
+    standaloneQuery?.removeEventListener?.('change', onStandaloneChange)
+    window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+    window.removeEventListener('appinstalled', onAppInstalled)
+    if (window.isSecureContext && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage)
+    }
+  })
+
+  return {
+    canNotify,
+    needsHomeScreen,
+    isStandalone,
+    canInstall,
+    pushSupported,
+    pushReady,
+    permissionState,
+    promptAlerts,
+    pendingAlerts,
+    alertHelp,
+    notifyChoice,
+    installApp,
+  }
 }

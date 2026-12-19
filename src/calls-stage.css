@@ -2628,13 +2628,15 @@ dialog.entry-form:not(#_):not(#_),
     position: fixed;
     inset: 0;
     padding: 0;
-    z-index: 1;
+    z-index: auto;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
     gap: 0;
+    isolation: auto;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board {
     border-radius: 0;
+    z-index: 1;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board > .tile.local {
     --preview-avatar: min(32vw, 132px);
@@ -2662,9 +2664,14 @@ dialog.entry-form:not(#_):not(#_),
   }
 }
 @media (max-width: 800px) and (min-height: 501px) {
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand,
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
+      #_
+    )
+    .home-brand,
   :root[data-theme='dark']
-    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(
+      #_
+    ):not(#_)
     .home-brand {
     position: fixed;
     left: 0;
@@ -2681,9 +2688,15 @@ dialog.entry-form:not(#_):not(#_),
     box-shadow: none;
     color: #ffffff;
   }
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand .brand-home,
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
+      #_
+    )
+    .home-brand
+    .brand-home,
   :root[data-theme='dark']
-    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(
+      #_
+    ):not(#_)
     .home-brand
     .brand-home {
     color: #ffffff;
@@ -2692,9 +2705,24 @@ dialog.entry-form:not(#_):not(#_),
     gap: 12px;
     text-shadow: 0 2px 16px rgb(0 0 0 / 0.28);
   }
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand img {
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
+      #_
+    )
+    .home-brand
+    img {
     width: clamp(38px, 6svh, 46px);
     height: clamp(38px, 6svh, 46px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .tile.local:not(.live)
+    > :is(.avatar, .avatar-popover, .tag) {
+    transition: opacity 160ms ease;
+  }
+  .shell.workspace.with-preview:has(.preview-dock.morphed):not(#_):not(#_)
+    .tile.local:not(.live)
+    > :is(.avatar, .avatar-popover, .tag) {
+    opacity: 0;
+    pointer-events: none;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .tile.local:not(.live) .tag {
     top: calc(var(--preview-center-y) + var(--preview-center-shift) + var(--preview-avatar) / 2 + 16px);
@@ -4525,7 +4553,7 @@ dialog.entry-form:not(#_):not(#_),
     height: auto;
     display: flex;
     justify-content: center;
-    z-index: 7;
+    z-index: 9;
     pointer-events: none;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
@@ -4902,13 +4930,15 @@ dialog.entry-form:not(#_):not(#_),
     position: fixed;
     inset: 0;
     padding: 0;
-    z-index: 1;
+    z-index: auto;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
     gap: 0;
+    isolation: auto;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board {
     border-radius: 0;
+    z-index: 1;
   }
   .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board > .tile.local {
     --preview-avatar: clamp(68px, 24dvh, 96px);
@@ -4934,7 +4964,7 @@ dialog.entry-form:not(#_):not(#_),
     height: auto;
     display: flex;
     justify-content: center;
-    z-index: 6;
+    z-index: 9;
     pointer-events: none;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {

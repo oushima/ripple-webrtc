@@ -27,6 +27,7 @@ type hub struct {
 	sync.Mutex
 	rooms map[string]map[string]*client
 	lines directory
+	turn  *turnProvider
 }
 
 type client struct {
@@ -45,7 +46,14 @@ type event struct {
 	ID     string          `json:"id,omitempty"`
 	IDs    []string        `json:"ids,omitempty"`
 	To     string          `json:"to,omitempty"`
-	Signal json.RawMessage `json:"signal,omitempty"`
+	Vapid      string          `json:"vapid,omitempty"`
+	Push       *pushSub        `json:"push,omitempty"`
+	Signal     json.RawMessage `json:"signal,omitempty"`
+	ICEServers json.RawMessage `json:"iceServers,omitempty"`
+	Available  *bool           `json:"available,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	Pong       bool            `json:"pong,omitempty"`
+	Turn       bool            `json:"turn,omitempty"`
 }
 
 var valid = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -82,7 +90,7 @@ func (h *hub) join(c *client) websocket.StatusCode {
 		other.enqueue(event{Type: "joined", ID: c.id})
 	}
 	room[c.id] = c
-	c.enqueue(event{Type: "peers", IDs: ids})
+	c.enqueue(event{Type: "peers", IDs: ids, Pong: true, Turn: h.turn != nil})
 	return 0
 }
 
@@ -176,6 +184,9 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// burst of new teammates does not disconnect a healthy sender.
 	start := time.Now()
 	counts := make(map[string]int)
+	pings := 0
+	var lastTurn time.Time
+	turnCount := 0
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil || kind != websocket.MessageText {
@@ -184,9 +195,45 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if time.Since(start) > time.Second {
 			start = time.Now()
 			clear(counts)
+			pings = 0
 		}
 		var msg event
-		if json.Unmarshal(data, &msg) != nil || msg.To == id || !valid.MatchString(msg.To) || len(msg.Signal) == 0 {
+		if json.Unmarshal(data, &msg) != nil {
+			return
+		}
+		if msg.Type == "ping" {
+			pings++
+			if pings > 6 {
+				return
+			}
+			c.enqueue(event{Type: "pong"})
+			continue
+		}
+		if msg.Type == "turn" {
+			now := time.Now()
+			if turnCount >= 4 || (!lastTurn.IsZero() && now.Sub(lastTurn) < 15*time.Second) {
+				avail := false
+				c.enqueue(event{Type: "turn", Available: &avail, Reason: "rate_limited"})
+				continue
+			}
+			turnCount++
+			lastTurn = now
+			provider := h.turn
+			go func() {
+				reqCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+				defer stop()
+				res := provider.generate(reqCtx, room)
+				avail := res.Available
+				c.enqueue(event{
+					Type:       "turn",
+					Available:  &avail,
+					Reason:     res.Reason,
+					ICEServers: res.ICEServers,
+				})
+			}()
+			continue
+		}
+		if msg.To == id || !valid.MatchString(msg.To) || len(msg.Signal) == 0 {
 			return
 		}
 		counts[msg.To]++
@@ -207,8 +254,54 @@ func validOrigin(origin string) bool {
 }
 
 func routes(dir, origin string) http.Handler {
+	return routesWithHub(dir, origin, &hub{
+		origin: origin,
+		rooms:  make(map[string]map[string]*client),
+		lines:  directory{pusher: newPushSender(origin)},
+		turn:   newTurnProviderFromEnv(),
+	})
+}
+
+func routesWithHub(dir, origin string, h *hub) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/signal", &hub{origin: origin, rooms: make(map[string]map[string]*client)})
+	mux.Handle("/signal", h)
+	declineCORS := func(w http.ResponseWriter, r *http.Request) bool {
+		if origin != "" {
+			w.Header().Set("Vary", "Origin")
+			reqOrigin := r.Header.Get("Origin")
+			if reqOrigin != origin {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return false
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return true
+	}
+	mux.HandleFunc("OPTIONS /push/decline", func(w http.ResponseWriter, r *http.Request) {
+		if !declineCORS(w, r) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /push/decline", func(w http.ResponseWriter, r *http.Request) {
+		if !declineCORS(w, r) {
+			return
+		}
+		var body struct {
+			Number string `json:"number"`
+			Token  string `json:"token"`
+		}
+		dec := json.NewDecoder(io.LimitReader(r.Body, 512))
+		if dec.Decode(&body) != nil || len(body.Number) != 6 || !valid.MatchString(body.Token) {
+			http.Error(w, "Bad Request", http.StatusBadRequest)
+			return
+		}
+		h.lines.declineByToken(body.Number, body.Token)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if origin != "" {
 			w.Header().Set("Vary", "Origin")
@@ -218,17 +311,27 @@ func routes(dir, origin string) http.Handler {
 					return
 				}
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Expose-Headers", "X-Ripple-Signaling")
+				if h.turn != nil {
+					w.Header().Set("Access-Control-Expose-Headers", "X-Ripple-Signaling, X-Ripple-Turn")
+				} else {
+					w.Header().Set("Access-Control-Expose-Headers", "X-Ripple-Signaling")
+				}
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Ripple-Signaling", "1")
+		if h.turn != nil {
+			w.Header().Set("X-Ripple-Turn", "1")
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 	if dir != "" {
 		files := http.FileServer(http.Dir(dir))
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Ripple-Signaling", "1")
+			if h.turn != nil {
+				w.Header().Set("X-Ripple-Turn", "1")
+			}
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			// The home tabs are addresses of their own (/calls, /meetings, /contacts), also under a

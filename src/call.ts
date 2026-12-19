@@ -72,6 +72,9 @@ interface Link {
   pendingCandidates: Map<string, RTCIceCandidateInit[]>
   candidateTimer?: number
   lastKeyframeNudge?: number
+  sawSrflx?: boolean
+  relayApplied?: boolean
+  firewallTimer?: number
   abort: AbortController
 }
 interface Description {
@@ -322,6 +325,47 @@ export function useCall(
     replyTo = '',
     generation = 0,
     servers: RTCIceServer[] = []
+  let relayServers: RTCIceServer[] = [],
+    relayExpiresAt = 0,
+    relayStatus: 'idle' | 'pending' | 'ready' | 'unavailable' | 'quota' = 'idle',
+    relayTimeout = 0,
+    serverSupportsTurn = false,
+    serverSupportsPong = false,
+    pongTimer = 0,
+    lastNetworkRestart = 0
+  const hasTurnServer = (list: RTCIceServer[]) =>
+    list.some((entry) => {
+      const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls]
+      return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u))
+    })
+  const activeServers = () =>
+    relayServers.length && Date.now() < relayExpiresAt ? [...servers, ...relayServers] : servers
+  function validRelayServers(raw: unknown): RTCIceServer[] {
+    if (!Array.isArray(raw)) return []
+    const result: RTCIceServer[] = []
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue
+      const item = entry as { urls?: unknown; username?: unknown; credential?: unknown }
+      if (
+        typeof item.username !== 'string' ||
+        !item.username ||
+        item.username.length > 256 ||
+        typeof item.credential !== 'string' ||
+        !item.credential ||
+        item.credential.length > 256
+      )
+        continue
+      const rawUrls = Array.isArray(item.urls) ? item.urls : [item.urls]
+      const urls = rawUrls.filter(
+        (u): u is string => typeof u === 'string' && u.length < 256 && /^turns?:/i.test(u),
+      )
+      if (urls.length) {
+        result.push({ urls: urls.slice(0, 16), username: item.username, credential: item.credential })
+        if (result.length >= 4) break
+      }
+    }
+    return result
+  }
   let socket: WebSocket | undefined,
     reconnect: number | undefined,
     attempt = 0
@@ -361,6 +405,7 @@ export function useCall(
     link.quality.stop()
     clearTimeout(link.retry)
     clearTimeout(link.candidateTimer)
+    clearTimeout(link.firewallTimer)
     if (!replace) clearExpiry(id)
     clearTimeout(link.waiting)
     if (!replace && answering.value && link.person.id === replyTo) {
@@ -373,7 +418,11 @@ export function useCall(
       pending = ''
       output.value = ''
     }
-    if (notice.value.startsWith('If the network') || notice.value.startsWith('No direct route'))
+    if (
+      notice.value.startsWith('If the network') ||
+      notice.value.startsWith('No direct route') ||
+      notice.value.startsWith('Monthly relay allowance')
+    )
       notice.value = ''
     if (!replace) publish()
     if (testing.value && !replace) hangup?.()
@@ -639,10 +688,102 @@ export function useCall(
     if (!healthy(link)) return
     clearTimeout(link.retry)
     clearTimeout(link.waiting)
+    clearTimeout(link.firewallTimer)
     link.retry = undefined
+    link.firewallTimer = undefined
     link.retries = 0
     link.person.connected = true
     link.person.status = ''
+  }
+  function applyRelayToLink(link: Link) {
+    if (!current(link) || healthy(link) || !relayServers.length) return
+    if (link.relayApplied && Date.now() < relayExpiresAt) return
+    link.relayApplied = true
+    clearTimeout(link.firewallTimer)
+    link.firewallTimer = undefined
+    const iceServers = activeServers()
+    let configured = false
+    if (typeof link.pc.setConfiguration === 'function') {
+      try {
+        link.pc.setConfiguration({
+          iceServers,
+          bundlePolicy: 'max-bundle',
+          iceCandidatePoolSize: assisted.value && iceServers.length ? 4 : 0,
+        })
+        configured = true
+      } catch {
+        configured = false
+      }
+    }
+    const id = link.person.id
+    if (self < id) {
+      if (!configured) {
+        const replacement = renew(link)
+        if (replacement) {
+          replacement.relayApplied = true
+          startOffer(replacement, false, true)
+          recover(replacement)
+        }
+        return
+      }
+      if (link.pc.signalingState === 'stable') {
+        link.outgoing = undefined
+        startOffer(link, true)
+      } else {
+        recover(link, true)
+      }
+    } else {
+      transmit(id, { type: 'restart', fresh: !configured })
+    }
+  }
+  function armFirewallCheck(link: Link, delay = 3000) {
+    if (
+      !current(link) ||
+      !assisted.value ||
+      !serverSupportsTurn ||
+      testing.value ||
+      healthy(link) ||
+      hasTurnServer(servers) ||
+      link.firewallTimer
+    )
+      return
+    if (link.relayApplied && Date.now() < relayExpiresAt) return
+    link.firewallTimer = window.setTimeout(() => {
+      link.firewallTimer = undefined
+      if (current(link) && !healthy(link)) escalateRelay(link)
+    }, delay)
+  }
+  function escalateRelay(link: Link) {
+    const relayValid = relayServers.length > 0 && Date.now() < relayExpiresAt
+    if (
+      !current(link) ||
+      !assisted.value ||
+      !serverSupportsTurn ||
+      testing.value ||
+      healthy(link) ||
+      (link.relayApplied && relayValid) ||
+      hasTurnServer(servers)
+    )
+      return
+    if (relayStatus === 'quota' || relayStatus === 'unavailable') return
+    if (relayValid) {
+      applyRelayToLink(link)
+      return
+    }
+    if (relayStatus === 'pending') return
+    if (!online.value || socket?.readyState !== WebSocket.OPEN) return
+    link.relayApplied = false
+    relayStatus = 'pending'
+    clearTimeout(relayTimeout)
+    relayTimeout = window.setTimeout(() => {
+      if (relayStatus === 'pending') relayStatus = 'unavailable'
+    }, 5000)
+    try {
+      socket.send(JSON.stringify({ type: 'turn' }))
+    } catch {
+      clearTimeout(relayTimeout)
+      relayStatus = 'unavailable'
+    }
   }
   function renew(link: Link) {
     const { id, name, role, photo: peerPhoto, identified, callback, shade } = link.person
@@ -698,7 +839,9 @@ export function useCall(
               'If the network changed, remove the disconnected participant and send a new invite.'
           else if (route && !link.person.signalMissing && !notice.value)
             notice.value =
-              'No direct route between your networks. Try another network or configure a TURN relay in Settings.'
+              relayStatus === 'quota'
+                ? 'Monthly relay allowance reached and no direct route between your networks. Try another network or configure a TURN relay in Settings.'
+                : 'No direct route between your networks. Try another network or configure a TURN relay in Settings.'
           return
         }
         // KEEP: regather from a new socket after two unsuccessful restarts.
@@ -722,7 +865,7 @@ export function useCall(
         } else transmit(id, { type: 'restart', fresh })
         recover(link)
       },
-      immediate ? 100 : link.retries === 0 ? 750 : Math.min(8000, 2000 * link.retries),
+      immediate ? 100 : link.retries === 0 ? 350 : Math.min(8000, 2000 * link.retries),
     )
   }
   function startOffer(link: Link, restart = false, fresh = false, retry = false, via?: string) {
@@ -896,6 +1039,7 @@ export function useCall(
   }
   function deadline(link: Link) {
     clearTimeout(link.waiting)
+    armFirewallCheck(link, 3500)
     link.waiting = window.setTimeout(() => {
       if (!current(link) || healthy(link)) return
       if (assisted.value) {
@@ -951,7 +1095,11 @@ export function useCall(
       if (!current(link)) return
       clearTimeout(link.waiting)
       restored(link)
-      if (notice.value.startsWith('No direct route') || notice.value.startsWith('If the network'))
+      if (
+        notice.value.startsWith('No direct route') ||
+        notice.value.startsWith('If the network') ||
+        notice.value.startsWith('Monthly relay allowance')
+      )
         notice.value = ''
       if (link.person.id === pending || (answering.value && link.person.id === replyTo)) {
         pending = ''
@@ -1109,10 +1257,11 @@ export function useCall(
   }
   function create(id: string): Link {
     if (links.has(id)) throw Error('Duplicate participant')
+    const currentServers = activeServers()
     const pc = new RTCPeerConnection({
-      iceServers: servers,
+      iceServers: currentServers,
       bundlePolicy: 'max-bundle',
-      iceCandidatePoolSize: assisted.value && servers.length ? 4 : 0,
+      iceCandidatePoolSize: assisted.value && currentServers.length ? 4 : 0,
     })
     const person = shallowReactive<Person>({
       id,
@@ -1141,8 +1290,10 @@ export function useCall(
           !testing.value &&
           !document.hidden &&
           (person.audio === 'on' || person.video === 'on')
-        )
+        ) {
+          probeSocket()
           recover(link, true)
+        }
       },
     )
     const link: Link = {
@@ -1162,11 +1313,14 @@ export function useCall(
       remoteWeak: false,
       queuedCandidates: [],
       pendingCandidates: new Map(),
+      relayApplied: relayServers.length > 0 && Date.now() < relayExpiresAt,
     }
     links.set(id, link)
     publish()
     pc.onicecandidate = ({ candidate }) => {
       if (!current(link) || !assisted.value) return
+      if (candidate?.candidate && / typ (srflx|prflx|relay)\b/.test(candidate.candidate))
+        link.sawSrflx = true
       if (pc.localDescription?.sdp) {
         const updatedSdp = enhanceAudioResilience(pc.localDescription.sdp)
         if (link.outgoing && link.outgoing.request === link.localRequest)
@@ -1180,6 +1334,12 @@ export function useCall(
       if (link.queuedCandidates.length < 64) link.queuedCandidates.push(json)
       if (link.sentRequest === link.localRequest && !link.candidateTimer)
         link.candidateTimer = window.setTimeout(() => flushCandidates(link), 60)
+    }
+    pc.onicegatheringstatechange = () => {
+      if (!current(link) || !assisted.value) return
+      // If STUN produced zero server-reflexive candidates, UDP is likely blocked by a firewall.
+      if (pc.iceGatheringState === 'complete' && !link.sawSrflx && !healthy(link) && servers.length > 0)
+        escalateRelay(link)
     }
     pc.ondatachannel = ({ channel }) => {
       if (channel.label === 'ripple-chat') messages.attach(person, channel, link.abort.signal)
@@ -1198,11 +1358,17 @@ export function useCall(
       if (!current(link)) return
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
         restored(link)
+      } else if (pc.iceConnectionState === 'checking') {
+        armFirewallCheck(link, 3000)
       } else if (pc.iceConnectionState === 'failed') {
         person.connected = false
+        probeSocket()
+        escalateRelay(link)
         recover(link, true)
       } else if (pc.iceConnectionState === 'disconnected') {
         person.connected = false
+        probeSocket()
+        armFirewallCheck(link, 3000)
         recover(link)
       }
     }
@@ -1263,6 +1429,7 @@ export function useCall(
           'This site has no signaling service. Leave and turn off self-hosted signaling to share a direct invite.'
         return
       }
+      serverSupportsTurn = probe.headers.get('X-Ripple-Turn') === '1'
     } catch {
       if (epoch === generation && pendingProbe === control) retrySignal()
       return
@@ -1302,12 +1469,38 @@ export function useCall(
         return
       }
       if (!msg || typeof msg !== 'object') return
-      if (msg.type !== 'peers' && !validId(msg.id)) return
+      if (msg.type !== 'peers' && msg.type !== 'turn' && msg.type !== 'pong' && !validId(msg.id)) return
+      if (msg.type === 'pong') {
+        clearTimeout(pongTimer)
+        pongTimer = 0
+        return
+      }
+      if (msg.type === 'turn') {
+        clearTimeout(relayTimeout)
+        if (msg.available) {
+          const parsed = validRelayServers(msg.iceServers)
+          if (parsed.length) {
+            relayServers = parsed
+            relayExpiresAt = Date.now() + 25 * 60 * 1000
+            relayStatus = 'ready'
+            for (const link of links.values()) {
+              if (link.person.id !== pending && !healthy(link)) applyRelayToLink(link)
+            }
+          } else {
+            relayStatus = 'unavailable'
+          }
+        } else {
+          relayStatus = msg.reason === 'quota' ? 'quota' : 'unavailable'
+        }
+        return
+      }
       if (msg.type === 'peers') {
         if (msg.ids !== undefined && (!Array.isArray(msg.ids) || !msg.ids.every(validId))) return
         clearTimeout(joinTimeout)
         online.value = true
         attempt = 0
+        serverSupportsPong = Boolean(msg.pong)
+        if (msg.turn) serverSupportsTurn = true
         if (reconnecting.value) {
           reconnecting.value = false
           update()
@@ -1335,6 +1528,8 @@ export function useCall(
     ws.onclose = (e) => {
       if (socket !== ws) return
       clearTimeout(joinTimeout)
+      clearTimeout(pongTimer)
+      pongTimer = 0
       socket = undefined
       online.value = false
       present.clear()
@@ -1358,12 +1553,62 @@ export function useCall(
     old?.close()
     retrySignal()
   }
+  function probeSocket(timeoutMs = 1200) {
+    if (
+      !assisted.value ||
+      terminal ||
+      !serverSupportsPong ||
+      pongTimer ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN
+    )
+      return
+    const ws = socket
+    pongTimer = window.setTimeout(() => {
+      pongTimer = 0
+      if (socket !== ws || !active.value || !assisted.value || terminal) return
+      // Half-open TCP socket after a Wi-Fi <-> cellular switch: force immediate reconnect.
+      socket = undefined
+      online.value = false
+      present.clear()
+      ws.close()
+      cancelProbe()
+      attempt = 0
+      void connect()
+    }, timeoutMs)
+    try {
+      ws.send(JSON.stringify({ type: 'ping' }))
+    } catch {
+      clearTimeout(pongTimer)
+      pongTimer = 0
+      if (socket === ws) {
+        socket = undefined
+        online.value = false
+        present.clear()
+        ws.close()
+        retrySignal()
+      }
+    }
+  }
   function foreground() {
     if (!document.hidden) wake()
   }
   function networkChanged() {
     retune()
     wake()
+    if (!active.value || !assisted.value || testing.value) return
+    const now = Date.now()
+    if (now - lastNetworkRestart < 2000) return
+    lastNetworkRestart = now
+    // Proactive make-before-break ICE restart: media stays on the old path
+    // while WebRTC gathers candidates on the new interface and switches over.
+    for (const link of links.values()) {
+      if (link.person.id === pending || !healthy(link)) continue
+      if (link.pc.signalingState !== 'stable') continue
+      if (self < link.person.id) startOffer(link, true)
+      else transmit(link.person.id, { type: 'restart', fresh: false })
+      armFirewallCheck(link, 3000)
+    }
   }
   function wake() {
     if (socket && (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED)) {
@@ -1373,6 +1618,7 @@ export function useCall(
       present.clear()
       old.close()
     }
+    probeSocket()
     const broken: Link[] = []
     if (!testing.value) {
       for (const link of links.values()) {
@@ -1407,7 +1653,11 @@ export function useCall(
     }
     for (const link of broken) {
       link.retries = 0
-      if (notice.value.startsWith('No direct route') || notice.value.startsWith('If the network'))
+      if (
+        notice.value.startsWith('No direct route') ||
+        notice.value.startsWith('If the network') ||
+        notice.value.startsWith('Monthly relay allowance')
+      )
         notice.value = ''
       recover(link, true)
     }
@@ -1459,6 +1709,16 @@ export function useCall(
     assigned = false
     pending = ''
     servers = []
+    relayServers = []
+    relayExpiresAt = 0
+    relayStatus = 'idle'
+    serverSupportsTurn = false
+    serverSupportsPong = false
+    clearTimeout(relayTimeout)
+    relayTimeout = 0
+    clearTimeout(pongTimer)
+    pongTimer = 0
+    lastNetworkRestart = 0
     attempt = 0
   }
   function begin(config: RTCIceServer[], useServer: boolean, invite?: Invitation) {

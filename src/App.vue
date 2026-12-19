@@ -104,7 +104,7 @@ import { supported, appleMobile, type Effect } from './effects'
 import { ANIMATED_BACKGROUNDS, SCENES, type AnimatedId, type SceneId } from './backgrounds'
 import { useCall, type MediaKind } from './call'
 import { useRecording } from './recording'
-import { useDial, clampCode, normalizeNumber } from './dial'
+import { useDial, clampCode, normalizeNumber, hasStoredPushLine } from './dial'
 import { noteCopied, watchClipboard } from './clipboardTarget'
 import { readTab, tabPath, appRoot, tabInPath } from './route'
 import PhoneScreen from './Phone.vue'
@@ -267,8 +267,13 @@ const hostedSignal = Boolean(import.meta.env.RIPPLE_SIGNAL_ORIGIN)
 const signalingHost = import.meta.env.RIPPLE_SIGNAL_ORIGIN
   ? new URL(import.meta.env.RIPPLE_SIGNAL_ORIGIN).host
   : location.host
+const storedPushResume =
+  window.isSecureContext &&
+  typeof Notification !== 'undefined' &&
+  Notification.permission === 'granted' &&
+  hasStoredPushLine()
 const settings = reactive({
-  signal: Boolean(hostedSignal || import.meta.env.RIPPLE_LOCAL_SIGNAL),
+  signal: Boolean(hostedSignal || import.meta.env.RIPPLE_LOCAL_SIGNAL || storedPushResume),
   ice: hostedSignal,
   urls: hostedSignal ? defaultStunUrls : '',
   user: '',
@@ -310,8 +315,9 @@ const dial = useDial(
     dial.clearInvite()
     void switchToInvite({ type: 'room', room })
   },
+  () => answerPhone(),
 )
-const { state: line, number: address, peer, message: dialMessage, callerName } = dial
+const { state: line, number: address, vapid, peer, message: dialMessage, callerName } = dial
 // KEEP: copy the validated number on arrival. The line clears peer before
 // join, decline or expiry, losing the callback number (dial.spec.ts).
 watch(
@@ -394,7 +400,7 @@ let running = false
 function refreshLine() {
   if (!running) return
   if (settings.signal && !rejoin.value && supportedCall) dial.listen(active.value || !!incoming.value)
-  else dial.stop()
+  else dial.stop(!settings.signal)
 }
 function enterDigits(e: Event) {
   const input = e.target as HTMLInputElement
@@ -619,6 +625,25 @@ const callsPage = ref(initialTab === 'calls')
 const contactsPage = ref(initialTab === 'contacts')
 // KEEP: the Calls tab always shows the camera preview (owner, 18 Dec 2026); there is no Hide button.
 const expanded = ref(initialTab === 'calls' && !compactView)
+const launchParams = new URLSearchParams(location.search)
+const launchRing = launchParams.get('ring')
+const launchPrompt = launchParams.get('prompt') ?? ''
+const launchDial = normalizeNumber(launchParams.get('dial') ?? '')
+if (launchParams.has('ring') || launchParams.has('prompt') || launchParams.has('dial')) {
+  launchParams.delete('ring')
+  launchParams.delete('prompt')
+  launchParams.delete('dial')
+  const nextQuery = launchParams.toString()
+  history.replaceState(
+    history.state,
+    '',
+    location.pathname + (nextQuery ? '?' + nextQuery : '') + location.hash,
+  )
+}
+if (launchDial) destination.value = launchDial
+if (launchRing === 'answer' || launchRing === 'decline') {
+  dial.queueRingAction(launchRing, launchPrompt)
+}
 // The address always names the tab: / and old ?view= addresses become /calls, /meetings or /contacts.
 if (!compactView && !location.hash && (initialView || !tabInPath))
   history.replaceState(history.state, '', tabPath(initialTab))
@@ -740,8 +765,44 @@ function explainConnection(reason: string) {
   connectionReason.value = reason
   show('Connection required')
 }
-const { canNotify, permissionState, promptAlerts, pendingAlerts, alertHelp, notifyChoice } =
-  useNotifications(line, hidden, prefs, homeMessage)
+const {
+  canNotify,
+  needsHomeScreen,
+  canInstall,
+  permissionState,
+  promptAlerts,
+  pendingAlerts,
+  alertHelp,
+  notifyChoice,
+  installApp,
+} = useNotifications({
+  line,
+  callerName,
+  peer,
+  unread,
+  hidden,
+  prefs,
+  ready: library.ready,
+  homeMessage,
+  signal: () => settings.signal,
+  vapid,
+  ringEnabled: () => sound.settings.ring && sound.settings.volume > 0,
+  onPushSub: (sub) => dial.setPush(sub),
+  onPersistLine: (on) => dial.persistLine(on),
+  onCallAction: (act, promptId, dialTo) => {
+    if (dialTo) {
+      const digits = normalizeNumber(dialTo)
+      if (digits) {
+        destination.value = digits
+        if (homeVisible.value && !callsPage.value) changePage('calls')
+      }
+      return
+    }
+    if (act === 'answer' || act === 'decline') {
+      dial.queueRingAction(act, promptId)
+    }
+  },
+})
 const permissionsAttention = computed(
   () =>
     devices.grants.video !== 'Allowed' ||
@@ -937,6 +998,9 @@ const desktopQuery = matchMedia('(min-width:768px) and (min-height:500px)')
 const desktop = ref(desktopQuery.matches)
 const settingsWideQuery = matchMedia('(min-width:761px)')
 const settingsWide = ref(settingsWideQuery.matches)
+// On iOS/iPadOS/Android, <input type="file" accept="image/*"> already opens the
+// native OS photo sheet (Camera + Photo Library + Files), so avoid a redundant menu.
+const nativePhotoPicker = appleMobile || /Android/i.test(navigator.userAgent)
 const conference = computed(() => active.value && desktop.value && !phoneMode.value)
 const panelProps = computed(() => ({
   people: people.value,
@@ -959,6 +1023,8 @@ const panelProps = computed(() => ({
   devices,
   captions,
   canNotify,
+  needsHomeScreen,
+  canInstall: canInstall.value,
   alertsHelp: alertHelp.value,
   dialState: dial.inviteState.value,
   dialPeer: dial.invitePeer.value,
@@ -985,6 +1051,7 @@ const panelProps = computed(() => ({
   onTest: sound.test,
   onBackground: () => toggleBackground(),
   onNotify: notifyChoice,
+  onInstall: () => void installApp(),
   onChangeOptions: (fields: Partial<typeof prefs>) => Object.assign(prefs, fields),
 }))
 const panel = ref<Panel>('')
@@ -1159,6 +1226,7 @@ watch(
 )
 const pip = useCallPip({
   active,
+  ringing,
   people,
   talking,
   featured,
@@ -3210,15 +3278,20 @@ function mobileRaise() {
                           class="photo-slot"
                           :class="{ filled: !!profileDraft }"
                           aria-label="Profile photo"
-                          aria-haspopup="menu"
-                          :aria-expanded="expanded"
-                          @click="toggle"
+                          :aria-haspopup="nativePhotoPicker && !profileDraft ? undefined : 'menu'"
+                          :aria-expanded="nativePhotoPicker && !profileDraft ? undefined : expanded"
+                          @click="nativePhotoPicker && !profileDraft ? file?.click() : toggle()"
                         >
                           <img v-if="profileDraft" :src="profileDraft" alt="" /><Icon
                             :icon="Camera"
                           /></button
                       ></template>
-                      <button type="button" role="menuitem" @click="openChild($event, 'Take photo')">
+                      <button
+                        v-if="!nativePhotoPicker"
+                        type="button"
+                        role="menuitem"
+                        @click="openChild($event, 'Take photo')"
+                      >
                         <Icon :icon="Camera" />Take photo
                       </button>
                       <button type="button" role="menuitem" @click="file?.click()">
@@ -3716,6 +3789,7 @@ function mobileRaise() {
                 :grants="devices.grants"
                 :secure="secure"
                 :can-notify="canNotify"
+                :needs-home-screen="needsHomeScreen"
                 :notifications="permissionState"
                 :notifications-pending="pendingAlerts"
                 :alerts-help="alertHelp"
@@ -3728,6 +3802,7 @@ function mobileRaise() {
                 :grants="devices.grants"
                 :secure="secure"
                 :can-notify="canNotify"
+                :needs-home-screen="needsHomeScreen"
                 :notifications="permissionState"
                 :notifications-pending="pendingAlerts"
                 :alerts-help="alertHelp"
@@ -3840,8 +3915,11 @@ function mobileRaise() {
               :captions="captions"
               :active="active"
               :can-notify="canNotify"
+              :needs-home-screen="needsHomeScreen"
+              :can-install="canInstall"
               :alerts-help="alertHelp"
               @notify="notifyChoice"
+              @install="installApp"
               @quality="setQuality"
               @speaker="chooseSpeaker"
               @test="sound.test"

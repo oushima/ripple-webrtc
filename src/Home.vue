@@ -503,13 +503,11 @@ function focusSearch(e: PointerEvent) {
       <aside v-if="alerts && options.alerts !== 'on' && !notNow && ready" class="alert-card">
         <h2>
           <Icon :icon="Bell" />{{
-            alertsPending
-              ? 'Allow notifications in your browser'
-              : 'Receive desktop notifications from Ripple'
+            alertsPending ? 'Allow notifications in your browser' : 'Receive incoming call notifications'
           }}
         </h2>
         <p>
-          {{ alertsHelp || 'Get an alert for incoming calls while Ripple is open in another tab.' }}
+          {{ alertsHelp || 'Get incoming call alerts even when Ripple is closed or in the background.' }}
         </p>
         <div>
           <button type="button" @click="notNow = true">Not now</button

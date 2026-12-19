@@ -17,6 +17,7 @@ export const pipSupported = !!api
 
 interface Options {
   active: Ref<boolean>
+  ringing?: Ref<boolean>
   people: Ref<Person[]>
   talking: Ref<string[]>
   featured: Ref<string[]>
@@ -248,7 +249,8 @@ export function useCallPip(o: Options) {
 
   async function syncScreenWakeLock() {
     const epoch = ++lockEpoch
-    if (!o.active.value || document.hidden) {
+    const keepAwake = o.active.value || Boolean(o.ringing?.value)
+    if (!keepAwake || document.hidden) {
       const current = screenLock
       screenLock = undefined
       if (current && !current.released) await current.release().catch(() => {})
@@ -261,7 +263,7 @@ export function useCallPip(o: Options) {
     if (!window.isSecureContext || !wakeApi?.request) return
     try {
       const sentinel = await wakeApi.request('screen')
-      if (epoch !== lockEpoch || !o.active.value || document.hidden) {
+      if (epoch !== lockEpoch || !(o.active.value || Boolean(o.ringing?.value)) || document.hidden) {
         await sentinel.release().catch(() => {})
         return
       }
@@ -377,6 +379,11 @@ export function useCallPip(o: Options) {
     },
     { immediate: true },
   )
+  if (o.ringing) {
+    watch(o.ringing, () => {
+      void syncScreenWakeLock()
+    })
+  }
   onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', visible)
     stopSessionSync()

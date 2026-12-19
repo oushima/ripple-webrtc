@@ -7,6 +7,7 @@ const props = defineProps<{
   grants: Record<MediaKind, string>
   secure: boolean
   canNotify?: boolean
+  needsHomeScreen?: boolean
   notifications?: 'default' | 'granted' | 'denied'
   notificationsPending?: boolean
   alertsHelp?: string
@@ -126,6 +127,10 @@ const guide = ios
       >
     </component>
   </div>
+  <p v-if="needsHomeScreen">
+    To receive incoming calls on iPhone or iPad when Ripple is closed, tap Share in Safari and choose
+    <strong>Add to Home Screen</strong>, then allow notifications inside the Home Screen app.
+  </p>
   <h3>{{ guide.name }}</h3>
   <p>{{ guide.step }}</p>
   <figure>

@@ -35,7 +35,11 @@ export function localSignaling(): Plugin {
         return {
           define: { 'import.meta.env.RIPPLE_LOCAL_SIGNAL': 'true' },
           server: {
-            proxy: { '^/signal$': { target, ws: true }, '^/healthz$': { target } },
+            proxy: {
+              '^/signal$': { target, ws: true },
+              '^/healthz$': { target },
+              '^/push/decline$': { target },
+            },
           },
         }
       } catch {

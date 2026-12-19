@@ -79,7 +79,7 @@ const reject = (message) => {
   throw Error(message)
 }
 const allowed =
-  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main|nearby)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
+  /^(?:(?:src|tests)\/[\w.-]+\.(?:css|vue|ts)|scripts\/[\w.-]+\.mjs|signal\/(?:go\.(?:mod|sum)|(?:lines|main|nearby|push|turn)(?:_test)?\.go|fly\.toml|Dockerfile|\.dockerignore)|public\/(?:NOTICE\.txt|model\.json|grain\.svg|ripple\.svg|manifest\.webmanifest|sw\.js)|\.github\/workflows\/pages\.yml|\.gitignore|\.prettier(?:rc|ignore)|README\.md|package(?:-lock)?\.json|index\.html|tsconfig\.json|(?:vite|playwright)\.config\.ts|eslint\.config\.js|public\.sha256)$/
 const sensitive =
   /(?:\/(?:Users|home|var\/folders)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/]|-----BEGIN [\w ]*PRIVATE KEY-----|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/[^/\s]*:[^/\s]*@)/i
 function inspect(name, bytes) {
@@ -388,6 +388,8 @@ function deploy(files, app, origin) {
         'main.go',
         'lines.go',
         'nearby.go',
+        'push.go',
+        'turn.go',
         'fly.toml',
       ].map((name) => [name, files.get('signal/' + name)]),
     )

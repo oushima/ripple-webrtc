@@ -60,6 +60,8 @@ const props = defineProps<{
   devices: ReturnType<typeof useDevices>
   captions: ReturnType<typeof useCaptions>
   canNotify: boolean
+  needsHomeScreen?: boolean
+  canInstall?: boolean
   alertsHelp?: string
   dialState?: InviteState
   dialPeer?: string
@@ -86,6 +88,7 @@ defineEmits<{
   test: []
   background: []
   notify: []
+  install: []
   changeOptions: [fields: Partial<Options>]
 }>()
 
@@ -315,11 +318,14 @@ function onTouchStart(e: TouchEvent) {
               :captions="captions"
               :active="active"
               :can-notify="canNotify"
+              :needs-home-screen="needsHomeScreen"
+              :can-install="canInstall"
               :alerts-help="alertsHelp"
               @speaker="$emit('speaker', $event)"
               @test="$emit('test')"
               @background="$emit('background')"
               @notify="$emit('notify')"
+              @install="$emit('install')"
               @change="$emit('changeOptions', $event)"
               @quality="$emit('quality', $event)"
               @done="goBack"
@@ -407,11 +413,14 @@ function onTouchStart(e: TouchEvent) {
               :captions="captions"
               :active="active"
               :can-notify="canNotify"
+              :needs-home-screen="needsHomeScreen"
+              :can-install="canInstall"
               :alerts-help="alertsHelp"
               @speaker="$emit('speaker', $event)"
               @test="$emit('test')"
               @background="$emit('background')"
               @notify="$emit('notify')"
+              @install="$emit('install')"
               @change="$emit('changeOptions', $event)"
               @quality="$emit('quality', $event)"
               @done="goBack"

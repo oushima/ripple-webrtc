@@ -33,17 +33,59 @@ export const service = import.meta.env.RIPPLE_SIGNAL_ORIGIN as string
 
 export type InviteState = 'idle' | 'calling' | 'ringing' | 'connecting'
 
+export interface PushEndpoint {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+  declineUrl?: string
+}
+
+const PUSH_LINE_STORAGE = 'ripple-line-push-v1'
+
+function readStoredLine(): { key: string; number: string } | undefined {
+  try {
+    const raw = localStorage.getItem(PUSH_LINE_STORAGE)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as { key?: unknown; number?: unknown }
+    if (
+      typeof parsed?.key === 'string' &&
+      validId(parsed.key) &&
+      typeof parsed?.number === 'string' &&
+      numberPattern.test(parsed.number)
+    ) {
+      return { key: parsed.key, number: parsed.number }
+    }
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+  return undefined
+}
+
+function writeStoredLine(entry: { key: string; number: string } | null) {
+  try {
+    if (entry) localStorage.setItem(PUSH_LINE_STORAGE, JSON.stringify(entry))
+    else localStorage.removeItem(PUSH_LINE_STORAGE)
+  } catch {
+    /* Ignore storage quota or privacy-mode errors. */
+  }
+}
+
+export function hasStoredPushLine(): boolean {
+  return Boolean(readStoredLine())
+}
+
 // A line socket has no media. Only the server can pair two reserved codes.
 export function useDial(
   join: (room: string, peer: string, label: string, alias: string) => void,
   feedback: (event: 'unavailable' | 'noAnswer') => void,
   inviteAnswered?: (room: string, peer: string) => void,
+  onAutoAnswer?: () => void,
 ) {
   const state = ref<'offline' | 'connecting' | 'ready' | 'busy' | 'ringing' | 'incoming' | 'answering'>(
     'offline',
   )
   const callerName = ref(''),
     number = ref(''),
+    vapid = ref(''),
     peer = ref(''),
     message = ref(''),
     inviteState = ref<InviteState>('idle'),
@@ -64,7 +106,61 @@ export function useDial(
     pendingDial: { target: string; name: string; retried: boolean } | undefined,
     inviteTimer = 0,
     inviteAckTimer = 0,
-    inviteConnectTimer = 0
+    inviteConnectTimer = 0,
+    pushSub: PushEndpoint | null = null,
+    persistEnabled = false,
+    ownsPushLine = false,
+    claimingPushLine = false,
+    releasePushLineLock: (() => void) | undefined,
+    pendingRingAction: { action: 'answer' | 'decline'; id?: string; until: number } | undefined
+
+  const claimWaiters: Array<(stored?: { key: string; number: string }) => void> = []
+
+  function releaseLineLock() {
+    releasePushLineLock?.()
+    releasePushLineLock = undefined
+    ownsPushLine = false
+  }
+
+  function claimPushLine(done?: (stored?: { key: string; number: string }) => void) {
+    if (ownsPushLine) {
+      done?.(readStoredLine())
+      return
+    }
+    if (!window.isSecureContext || !navigator.locks?.request) {
+      ownsPushLine = true
+      done?.(readStoredLine())
+      return
+    }
+    if (done) claimWaiters.push(done)
+    if (claimingPushLine) return
+    claimingPushLine = true
+    let settled = false
+    const finish = (stored?: { key: string; number: string }) => {
+      if (settled) return
+      settled = true
+      const pending = claimWaiters.splice(0)
+      for (const cb of pending) cb(stored)
+    }
+    void navigator.locks
+      .request('ripple-push-line', { ifAvailable: true }, async (lock) => {
+        claimingPushLine = false
+        if (!lock) {
+          finish(undefined)
+          return
+        }
+        ownsPushLine = true
+        finish(readStoredLine())
+        await new Promise<void>((resolve) => {
+          releasePushLineLock = resolve
+        })
+        ownsPushLine = false
+      })
+      .catch(() => {
+        claimingPushLine = false
+        finish(undefined)
+      })
+  }
   const nearby = useNearby(transmit)
   let selectedNearby = false
   function clearInvite(reason = '') {
@@ -98,10 +194,15 @@ export function useDial(
     if (prev?.readyState === WebSocket.CONNECTING) prev.onopen = () => prev.close()
     else prev?.close()
   }
-  function stop() {
+  function stop(forget = false) {
     wanted = occupied = false
     key = previous = ''
+    vapid.value = ''
+    pushSub = null
     pendingDial = undefined
+    pendingRingAction = undefined
+    if (forget && ownsPushLine) writeStoredLine(null)
+    releaseLineLock()
     disconnect()
     clear('offline')
   }
@@ -194,7 +295,14 @@ export function useDial(
         ) {
           retry = 0
           previous = number.value = m.number
+          vapid.value = typeof m.vapid === 'string' ? m.vapid : ''
+          if (persistEnabled && ownsPushLine && validId(key)) {
+            writeStoredLine({ key, number: m.number })
+          }
           clear('ready')
+          if (pushSub) {
+            transmit({ type: 'push', id: token(), push: pushSub })
+          }
           availability()
           if (!occupied && pendingDial) {
             const resume = pendingDial
@@ -213,12 +321,21 @@ export function useDial(
             ws.send(JSON.stringify({ type: 'decline', id: m.id }))
             return
           }
+          ws.send(JSON.stringify({ type: 'ring-ack', id: m.id }))
           request = m.id
           peer.value = m.number
           callerName.value = typeof m.name === 'string' ? m.name.slice(0, 65).trim() : ''
           message.value = ''
           state.value = 'incoming'
           timeout()
+          if (pendingRingAction) {
+            const queued = pendingRingAction
+            pendingRingAction = undefined
+            if (Date.now() <= queued.until && (!queued.id || queued.id === m.id)) {
+              if (queued.action === 'decline') cancel()
+              else if (queued.action === 'answer') onAutoAnswer?.()
+            }
+          }
           return
         }
         if (inviteRequest && m.id === inviteRequest) {
@@ -303,10 +420,58 @@ export function useDial(
   }
   function listen(busy = false) {
     wanted = true
-    key ||= token()
     occupied = busy
+    if (!key) {
+      const candidate = readStoredLine()
+      if (candidate) {
+        persistEnabled = true
+        claimPushLine((stored) => {
+          if (!wanted) return
+          if (stored) {
+            key = stored.key
+            previous = stored.number
+          } else {
+            key ||= token()
+          }
+          if (!socket) connect()
+          else availability()
+        })
+        return
+      }
+      key = token()
+    }
     if (!socket) connect()
     else availability()
+  }
+  function setPush(sub: PushEndpoint | null) {
+    const changed = JSON.stringify(pushSub) !== JSON.stringify(sub)
+    pushSub = sub
+    if (!changed) return
+    if (socket?.readyState === WebSocket.OPEN && number.value) {
+      transmit({ type: 'push', id: token(), push: sub ?? undefined })
+    }
+  }
+  function persistLine(enabled: boolean) {
+    persistEnabled = enabled
+    if (!enabled) {
+      if (ownsPushLine) writeStoredLine(null)
+      releaseLineLock()
+      return
+    }
+    claimPushLine(() => {
+      if (persistEnabled && ownsPushLine && validId(key) && numberPattern.test(number.value)) {
+        writeStoredLine({ key, number: number.value })
+      }
+    })
+  }
+  function queueRingAction(action: 'answer' | 'decline', promptId?: string) {
+    if (state.value === 'incoming' && (!promptId || promptId === request)) {
+      pendingRingAction = undefined
+      if (action === 'decline') cancel()
+      else if (action === 'answer') onAutoAnswer?.()
+      return
+    }
+    pendingRingAction = { action, id: promptId || undefined, until: Date.now() + 15000 }
   }
   function start(input: string, name: string, retried = false) {
     if (state.value !== 'ready') return
@@ -433,6 +598,7 @@ export function useDial(
   return {
     state,
     number,
+    vapid,
     callerName,
     peer,
     message,
@@ -449,6 +615,9 @@ export function useDial(
     accept,
     cancel,
     listen,
+    setPush,
+    persistLine,
+    queueRingAction,
     stop,
     wake,
   }

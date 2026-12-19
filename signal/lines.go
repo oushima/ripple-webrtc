@@ -36,15 +36,22 @@ func label(name string) string {
 	return string(runes[:min(65, len(runes))])
 }
 
+const parkedLifetime = 24 * time.Hour
+const maxParkedLines = 2048
+
 type directory struct {
 	sync.Mutex
 	entries map[string]*line
+	parked  map[string]*line
 	visible map[string]*listing
+	pusher  *pushSender
 	recent  [64]reservation
 	cursor  int
 }
 type reservation struct {
 	nextSearch  time.Time
+	parkedAt    time.Time
+	push        *pushSub
 	number, key string
 	last        [4]time.Time
 	attempts    int
@@ -59,10 +66,104 @@ type line struct {
 	busy string
 }
 type ring struct {
+	dir                      *directory
 	caller, callee           *line
 	callerAlias, calleeAlias string
+	callerDisplay            string
 	id, prompt, room         string
-	timer                    *time.Timer
+	declineToken             string
+	pushed, acked            bool
+	timer, ackTimer          *time.Timer
+}
+
+func (d *directory) vapidKey() string {
+	if d.pusher == nil {
+		return ""
+	}
+	return d.pusher.pubB64
+}
+
+func (d *directory) pruneParked(now time.Time) {
+	for id, p := range d.parked {
+		if now.Sub(p.parkedAt) > parkedLifetime {
+			delete(d.parked, id)
+			p.call.finish("unavailable")
+		}
+	}
+}
+
+func (d *directory) park(l *line) {
+	now := time.Now()
+	if d.parked == nil {
+		d.parked = make(map[string]*line)
+	}
+	d.pruneParked(now)
+	for len(d.parked) >= maxParkedLines {
+		var oldestID string
+		var oldestTime time.Time
+		for id, p := range d.parked {
+			if oldestID == "" || p.parkedAt.Before(oldestTime) {
+				oldestID = id
+				oldestTime = p.parkedAt
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		evicted := d.parked[oldestID]
+		delete(d.parked, oldestID)
+		evicted.call.finish("unavailable")
+	}
+	res := l.reservation
+	res.parkedAt = now
+	d.parked[l.id] = &line{
+		client:      &client{id: l.id, send: make(chan []byte, 8), cancel: func() {}},
+		reservation: res,
+	}
+}
+
+func (d *directory) dispatchPush(calleeID string, sub *pushSub, payload pushPayload, ttl string, r *ring) {
+	pusher := d.pusher
+	if pusher == nil || sub == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		gone, _ := pusher.send(ctx, sub, payload, ttl)
+		if !gone {
+			return
+		}
+		d.Lock()
+		defer d.Unlock()
+		if p := d.parked[calleeID]; p != nil && p.push == sub {
+			p.push = nil
+			delete(d.parked, calleeID)
+		}
+		if live := d.entries[calleeID]; live != nil && live.push == sub {
+			live.push = nil
+		}
+		if r != nil {
+			r.finish("unavailable")
+		}
+	}()
+}
+
+func (d *directory) declineByToken(number, tok string) bool {
+	if len(number) != 6 || !valid.MatchString(tok) {
+		return false
+	}
+	d.Lock()
+	defer d.Unlock()
+	l := d.entries[number]
+	if l == nil {
+		l = d.parked[number]
+	}
+	if l == nil || l.call == nil || l.call.callee != l || l.call.declineToken == "" || l.call.declineToken != tok {
+		return false
+	}
+	l.call.finish("declined")
+	return true
 }
 
 func (d *directory) register(c *client, key, previous string) *line {
@@ -71,11 +172,14 @@ func (d *directory) register(c *client, key, previous string) *line {
 	if d.entries == nil {
 		d.entries = make(map[string]*line)
 	}
+	d.pruneParked(time.Now())
+	vapid := d.vapidKey()
 	attach := func(r reservation) *line {
+		r.parkedAt = time.Time{}
 		c.id = r.number
 		l := &line{client: c, reservation: r}
 		d.entries[c.id] = l
-		l.enqueue(event{Type: "ready", Number: c.id})
+		l.enqueue(event{Type: "ready", Number: c.id, Vapid: vapid})
 		return l
 	}
 	// KEEP: the public code alone never authorizes recovery. Restore only to
@@ -86,6 +190,18 @@ func (d *directory) register(c *client, key, previous string) *line {
 			old.call.finish("cancelled")
 			old.cancel()
 			return attach(old.reservation)
+		}
+		if parked := d.parked[previous]; parked != nil && parked.key == key {
+			delete(d.parked, previous)
+			c.id = parked.number
+			parked.client = c
+			parked.parkedAt = time.Time{}
+			d.entries[c.id] = parked
+			parked.enqueue(event{Type: "ready", Number: c.id, Vapid: vapid})
+			if r := parked.call; r != nil && r.callee == parked && r.caller.call == r {
+				parked.enqueue(event{Type: "incoming", ID: r.prompt, Number: r.caller.id, Name: r.callerDisplay})
+			}
+			return parked
 		}
 		for i, r := range d.recent {
 			if r.number == previous && r.key == key {
@@ -99,7 +215,7 @@ func (d *directory) register(c *client, key, previous string) *line {
 		if number == "" {
 			return nil
 		}
-		if d.entries[number] != nil {
+		if d.entries[number] != nil || d.parked[number] != nil {
 			continue
 		}
 		reused := false
@@ -125,6 +241,9 @@ func (r *ring) finish(reason string) {
 		return
 	}
 	r.timer.Stop()
+	if r.ackTimer != nil {
+		r.ackTimer.Stop()
+	}
 	r.caller.call = nil
 	r.callee.call = nil
 	var room, callerCode, calleeCode, callerName, calleeName string
@@ -143,6 +262,16 @@ func (r *ring) finish(reason string) {
 	}
 	r.caller.enqueue(event{Type: reason, ID: r.id, Number: calleeCode, Name: callerName, Room: room})
 	r.callee.enqueue(event{Type: reason, ID: r.prompt, Number: callerCode, Name: calleeName, Room: room})
+	if r.pushed && !r.acked && r.dir != nil && r.callee.push != nil && (reason == "cancelled" || reason == "expired") {
+		r.dir.dispatchPush(r.callee.id, r.callee.push, pushPayload{
+			Type:   "ended",
+			ID:     r.prompt,
+			Number: r.caller.id,
+			Callee: r.callee.id,
+			Name:   r.callerDisplay,
+			Reason: reason,
+		}, "60", nil)
+	}
 }
 func (d *directory) unregister(l *line) {
 	d.Lock()
@@ -150,9 +279,13 @@ func (d *directory) unregister(l *line) {
 	if d.entries[l.id] == l {
 		d.conceal(l)
 		delete(d.entries, l.id)
-		d.recent[d.cursor%len(d.recent)] = l.reservation
-		d.cursor++
 		l.call.finish("cancelled")
+		if l.push != nil && valid.MatchString(l.key) {
+			d.park(l)
+		} else {
+			d.recent[d.cursor%len(d.recent)] = l.reservation
+			d.cursor++
+		}
 	}
 }
 func (d *directory) handle(l *line, m event) {
@@ -164,6 +297,16 @@ func (d *directory) handle(l *line, m event) {
 	if m.Type == "hide" {
 		if l.listing != nil && l.listing.request == m.ID {
 			d.conceal(l)
+		}
+		return
+	}
+	if m.Type == "push" {
+		if m.Push == nil {
+			l.push = nil
+			delete(d.parked, l.id)
+		} else if validPushSub(m.Push, d.pusher != nil && d.pusher.allowLocal) {
+			cp := *m.Push
+			l.push = &cp
 		}
 		return
 	}
@@ -204,6 +347,13 @@ func (d *directory) handle(l *line, m event) {
 			return
 		}
 		switch m.Type {
+		case "ring-ack":
+			if l == r.callee {
+				r.acked = true
+				if r.ackTimer != nil {
+					r.ackTimer.Stop()
+				}
+			}
 		case "accept":
 			if l == r.callee {
 				r.finish("answered")
@@ -233,17 +383,38 @@ func (d *directory) handle(l *line, m event) {
 	l.last[i] = now
 	l.attempts++
 	next := d.entries[m.Number]
+	fromParked := false
 	if m.Type == "dial-nearby" {
 		next = d.nearbyTarget(l, m.To)
 		if l.listing != nil {
 			m.Name = l.listing.user.Name
+		}
+	} else if next == nil {
+		if p := d.parked[m.Number]; p != nil {
+			if now.Sub(p.parkedAt) > parkedLifetime {
+				delete(d.parked, m.Number)
+				p.call.finish("unavailable")
+			} else {
+				next = p
+				fromParked = true
+			}
 		}
 	}
 	if next == nil || next == l || next.call != nil || next.busy != "" || now.Sub(next.incoming[next.received%len(next.incoming)]) < 15*time.Second {
 		l.enqueue(event{Type: "unavailable", ID: m.ID})
 		return
 	}
-	r := &ring{caller: l, callee: next, id: m.ID, prompt: randomID()}
+	display := label(m.Name)
+	r := &ring{
+		dir:           d,
+		caller:        l,
+		callee:        next,
+		callerDisplay: display,
+		id:            m.ID,
+		prompt:        randomID(),
+		declineToken:  randomID(),
+		pushed:        fromParked,
+	}
 	if l.busy != "" && m.Type == "dial" && valid.MatchString(m.Room) {
 		r.room = m.Room
 	}
@@ -259,7 +430,37 @@ func (d *directory) handle(l *line, m event) {
 	next.call = r
 	r.timer = time.AfterFunc(45*time.Second, func() { d.Lock(); defer d.Unlock(); r.finish("expired") })
 	l.enqueue(event{Type: "ringing", ID: m.ID})
-	next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: label(m.Name)})
+	incomingPush := pushPayload{
+		Type:       "incoming",
+		ID:         r.prompt,
+		Number:     l.id,
+		Callee:     next.id,
+		Name:       display,
+		Decline:    r.declineToken,
+		DeclineURL: "",
+	}
+	if next.push != nil {
+		incomingPush.DeclineURL = next.push.DeclineURL
+	}
+	if fromParked {
+		d.dispatchPush(next.id, next.push, incomingPush, "45", r)
+	} else {
+		next.enqueue(event{Type: "incoming", ID: r.prompt, Number: l.id, Name: display})
+		if next.push != nil && d.pusher != nil {
+			sub := next.push
+			calleeID := next.id
+			r.ackTimer = time.AfterFunc(1500*time.Millisecond, func() {
+				d.Lock()
+				if r.caller.call != r || r.acked || r.pushed {
+					d.Unlock()
+					return
+				}
+				r.pushed = true
+				d.Unlock()
+				d.dispatchPush(calleeID, sub, incomingPush, "44", r)
+			})
+		}
+	}
 }
 func (d *directory) listen(parent context.Context, conn *websocket.Conn, key, previous string) {
 	if key != "" && !valid.MatchString(key) {
@@ -273,6 +474,7 @@ func (d *directory) listen(parent context.Context, conn *websocket.Conn, key, pr
 		return
 	}
 	defer d.unregister(l)
+	conn.SetReadLimit(4096)
 	startWriter(ctx, l.client, conn)
 	for {
 		kind, data, err := conn.Read(ctx)

@@ -2,11 +2,12 @@ FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:5f45016684b61f62471a0fb
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
-COPY main.go lines.go nearby.go ./
+COPY main.go lines.go nearby.go push.go turn.go ./
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w" -o /ripple .
 
 FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /ripple /ripple
 USER 65532:65532
 EXPOSE 8080
