@@ -65,7 +65,7 @@ export const stickers = [
   'Lips',
   'Heart',
 ]
-export const quickStickers = [62, 56, 35, 54, 2, 4, 44, 52, 3, 42, 40, 46] as const
+export const quickStickers = [62, 35, 2, 4, 3, 54, 13, 25, 42, 40, 46, 56] as const
 const maxBytes = 2 * 1024 * 1024,
   maxDocBytes = 15 * 1024 * 1024,
   maxVideoBytes = 20 * 1024 * 1024,

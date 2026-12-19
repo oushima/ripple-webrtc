@@ -4677,7 +4677,7 @@ button.tag {
 .sticker-tray button:nth-child(3n + 1) .sticker {
   animation-delay: -1.6s;
 }
-.message .sticker {
+.message > .sticker {
   width: 88px;
   height: 88px;
   margin: 6px;

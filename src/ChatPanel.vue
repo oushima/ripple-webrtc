@@ -83,10 +83,16 @@ function onMessageTap(m: Message, e: MouseEvent) {
 function pickQuickFace(msgId: string, face: number) {
   props.messages.reactMessage(msgId, face)
   clearMessageTools()
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 }
 function toggleReactPicker(msgId: string) {
-  reactPickerMsgId.value = reactPickerMsgId.value === msgId ? '' : msgId
-  activeToolMsgId.value = reactPickerMsgId.value ? msgId : ''
+  if (reactPickerMsgId.value === msgId) {
+    reactPickerMsgId.value = ''
+    activeToolMsgId.value = ''
+    return
+  }
+  reactPickerMsgId.value = msgId
+  activeToolMsgId.value = msgId
 }
 function triggerReply(m: Message) {
   clearMessageTools()
@@ -1193,34 +1199,6 @@ function face(index: number) {
                 <Icon :icon="Trash2" />
               </button>
             </div>
-            <Transition name="pop">
-              <div
-                v-if="!m.deleted && reactPickerMsgId === m.id"
-                class="chat-react-picker"
-                role="group"
-                aria-label="Choose a reaction sticker"
-                @click.stop
-              >
-                <button
-                  v-for="(label, idx) in stickers"
-                  :key="label"
-                  type="button"
-                  class="chat-tool-emoji"
-                  :title="label"
-                  :aria-label="label"
-                  @click.stop="pickQuickFace(m.id, idx)"
-                >
-                  <svg
-                    viewBox="0 0 100 100"
-                    class="sticker chat-tool-sticker"
-                    :class="'pose-' + (idx % 4)"
-                    aria-hidden="true"
-                  >
-                    <use :href="'#face-' + idx" />
-                  </svg>
-                </button>
-              </div>
-            </Transition>
 
             <div class="chat-msg-head" :class="{ mine: m.mine }">
               <span v-if="!m.mine || m.dmTo" class="chat-msg-author">
@@ -1721,6 +1699,48 @@ function face(index: number) {
             Send poll
           </button>
         </form>
+      </Transition>
+
+      <Transition name="pop">
+        <div
+          v-if="reactPickerMsgId"
+          class="chat-react-picker"
+          role="group"
+          aria-label="Choose a reaction sticker"
+          @click.stop
+        >
+          <div class="chat-react-picker-head">
+            <span>React with a sticker</span>
+            <button
+              type="button"
+              class="round chat-react-picker-close"
+              aria-label="Close reaction picker"
+              @click="clearMessageTools"
+            >
+              <Icon :icon="X" />
+            </button>
+          </div>
+          <div class="chat-react-picker-grid">
+            <button
+              v-for="(label, idx) in stickers"
+              :key="label"
+              type="button"
+              class="chat-tool-emoji"
+              :title="label"
+              :aria-label="label"
+              @click="pickQuickFace(reactPickerMsgId, idx)"
+            >
+              <svg
+                viewBox="0 0 100 100"
+                class="sticker chat-picker-sticker"
+                :class="'pose-' + (idx % 4)"
+                aria-hidden="true"
+              >
+                <use :href="'#face-' + idx" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </Transition>
 
       <Transition name="pop"
