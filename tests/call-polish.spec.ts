@@ -692,6 +692,18 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   await button(p, 'Calls').click()
   const codeEl = p.locator('.call-shortcuts b').first()
   await expect(codeEl).toHaveText(/^\d{6}$/)
+
+  // Mobile Calls preview centers the larger Ripple logo above the PFP and the name pill below it
+  const brandBox = (await p.locator('.home-brand').boundingBox())!
+  const pfpBox = (await p.locator('.tile.local .avatar').boundingBox())!
+  const nameTagBox = (await p.locator('.tile.local .tag').boundingBox())!
+  expect(brandBox.y + brandBox.height).toBeLessThan(pfpBox.y)
+  expect(nameTagBox.y).toBeGreaterThan(pfpBox.y + pfpBox.height)
+  expect(brandBox.height).toBeGreaterThanOrEqual(32)
+  const midX = (b: { x: number; width: number }) => b.x + b.width / 2
+  expect(Math.abs(midX(brandBox) - midX(pfpBox))).toBeLessThanOrEqual(2)
+  expect(Math.abs(midX(nameTagBox) - midX(pfpBox))).toBeLessThanOrEqual(2)
+
   const ownCode = await codeEl.innerText()
   const dialInput = p.getByLabel('Six-digit code or invite link')
   await dialInput.fill('invalid-link-value')
