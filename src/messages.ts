@@ -430,6 +430,18 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     log.value = nextLog
   }
 
+  function clearTyping(name: string) {
+    const clean = name.trim() || 'Guest'
+    const timer = typingTimers.get(clean)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      typingTimers.delete(clean)
+    }
+    if (typingPeers.value.includes(clean)) {
+      typingPeers.value = typingPeers.value.filter((n) => n !== clean)
+    }
+  }
+
   function noteTyping(name: string) {
     const clean = name.trim() || 'Guest'
     if (!typingPeers.value.includes(clean)) typingPeers.value = [...typingPeers.value, clean]
@@ -581,6 +593,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
             return
           }
           if (typeof msg?.text === 'string' && msg.text.length <= 2000 && msg.text.trim()) {
+            clearTyping(person.name)
             add(
               {
                 id: typeof msg.id === 'string' ? msg.id : undefined,

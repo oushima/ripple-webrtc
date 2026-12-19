@@ -64,6 +64,14 @@ let voiceRecorder: MediaRecorder | undefined
 let voiceStream: MediaStream | undefined
 let voiceChunks: Blob[] = []
 
+const typingLabel = computed(() => {
+  const list = typingPeers.value
+  if (!list.length) return ''
+  if (list.length === 1) return `${list[0]} is typing`
+  if (list.length === 2) return `${list[0]} and ${list[1]} are typing`
+  return `${list.length} people are typing`
+})
+
 const mentionMatch = computed(() => {
   const m = /(?:^|\s)@([a-zA-Z0-9_-]{0,24})$/.exec(draft.value)
   if (!m) return null
@@ -1585,19 +1593,34 @@ function face(index: number) {
           </button>
         </div>
       </Transition>
-      <div v-if="typingPeers.length" class="chat-typing-row" role="status">
-        {{ typingPeers.join(', ') }} {{ typingPeers.length === 1 ? 'is' : 'are' }} typing...
-      </div>
-      <div v-if="replyingTo || editingMsg" class="chat-context-bar">
-        <span>
-          {{
-            editingMsg ? 'Editing message' : `Replying to ${replyingTo?.name}: ${replyingTo?.excerpt}`
-          }}
-        </span>
-        <button type="button" class="icon-ghost" aria-label="Cancel" @click="cancelContext">
-          <Icon :icon="X" />
-        </button>
-      </div>
+      <Transition name="typing-slide">
+        <div v-if="typingPeers.length" class="chat-typing-wrap" role="status" aria-live="polite">
+          <div class="chat-typing-row">
+            <span class="chat-typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span class="chat-typing-text">{{ typingLabel }}</span>
+          </div>
+        </div>
+      </Transition>
+      <Transition name="typing-slide">
+        <div v-if="replyingTo || editingMsg" class="chat-typing-wrap">
+          <div class="chat-context-bar">
+            <span>
+              {{
+                editingMsg
+                  ? 'Editing message'
+                  : `Replying to ${replyingTo?.name}: ${replyingTo?.excerpt}`
+              }}
+            </span>
+            <button type="button" class="icon-ghost" aria-label="Cancel" @click="cancelContext">
+              <Icon :icon="X" />
+            </button>
+          </div>
+        </div>
+      </Transition>
       <form class="compose" @submit.prevent="submit">
         <input
           ref="file"
