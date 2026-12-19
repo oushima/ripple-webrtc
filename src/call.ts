@@ -1,6 +1,6 @@
 import { computed, ref, shallowReactive, shallowRef } from 'vue'
 import type { RecordingEvent } from './recording'
-import { useMessages } from './messages'
+import { stickers, useMessages } from './messages'
 import { frameRates, monitor, defaultQuality, resolutions } from './quality'
 import { token, encode, validId, type Invitation } from './invites'
 import { appRoot } from './route'
@@ -17,6 +17,16 @@ export interface Presence {
   audio: DeviceState
   video: DeviceState
   hidden: boolean
+}
+export interface Reaction {
+  id: number
+  sender: string
+  name: string
+  face: number
+  label: string
+  mine: boolean
+  driftX: number
+  tilt: number
 }
 export interface Person extends Presence {
   photo?: string
@@ -53,8 +63,14 @@ interface Link {
   presenceDirty?: boolean
   sentPhoto?: string
   rosterDirty?: boolean
-  deliveries?: Map<string, Signal>
+  deliveries?: Map<string, { signal?: Signal; candidates: CandidateBatch[] }>
   requestedVia?: string
+  localRequest?: string
+  sentRequest?: string
+  remoteRequest?: string
+  queuedCandidates: RTCIceCandidateInit[]
+  pendingCandidates: Map<string, RTCIceCandidateInit[]>
+  candidateTimer?: number
   abort: AbortController
 }
 interface Description {
@@ -63,17 +79,80 @@ interface Description {
   request: string
   fresh?: boolean
 }
-type Signal = Description | { type: 'restart'; fresh?: boolean }
+interface CandidateBatch {
+  type: 'candidates'
+  request: string
+  items: RTCIceCandidateInit[]
+}
+type Signal = Description | { type: 'restart'; fresh?: boolean } | CandidateBatch
 const states = ['on', 'off', 'blocked', 'paused', 'unavailable', 'starting']
 function isSignal(value: Signal) {
   return (
     value &&
     (value.type === 'restart' ||
-      (['offer', 'answer'].includes(value.type) &&
+      ((value.type === 'offer' || value.type === 'answer') &&
         validId(value.request) &&
         typeof value.sdp === 'string' &&
-        value.sdp.length < 60000))
+        value.sdp.length < 60000) ||
+      (value.type === 'candidates' &&
+        validId(value.request) &&
+        Array.isArray(value.items) &&
+        value.items.length > 0 &&
+        value.items.length <= 32 &&
+        value.items.every(
+          (item) =>
+            item &&
+            typeof item.candidate === 'string' &&
+            item.candidate.length > 0 &&
+            item.candidate.length < 1024 &&
+            (item.sdpMid == null || (typeof item.sdpMid === 'string' && item.sdpMid.length < 64)) &&
+            (item.sdpMLineIndex == null ||
+              (typeof item.sdpMLineIndex === 'number' &&
+                Number.isInteger(item.sdpMLineIndex) &&
+                item.sdpMLineIndex >= 0 &&
+                item.sdpMLineIndex < 16)) &&
+            (item.usernameFragment == null ||
+              (typeof item.usernameFragment === 'string' && item.usernameFragment.length < 128)),
+        )))
   )
+}
+
+// Assisted calls trickle late STUN/TURN candidates over signaling. Briefly capture
+// immediately available local or pre-pooled candidates first so loopback and fast paths
+// carry usable candidates inside the initial SDP.
+async function quickDescribe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescriptionInit) {
+  const {
+    pc,
+    abort: { signal },
+  } = link
+  signal.throwIfAborted()
+  await pc.setLocalDescription(desc)
+  signal.throwIfAborted()
+  if (pc.iceGatheringState !== 'complete' && !pc.localDescription?.sdp.includes('a=candidate:')) {
+    await new Promise<void>((resolve, reject) => {
+      function finish() {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        pc.removeEventListener('icegatheringstatechange', check)
+        pc.removeEventListener('icecandidate', onCandidate)
+        if (signal.aborted) reject(signal.reason)
+        else resolve()
+      }
+      function check() {
+        if (pc.iceGatheringState === 'complete' || pc.localDescription?.sdp.includes('a=candidate:'))
+          finish()
+      }
+      function onCandidate(e: RTCPeerConnectionIceEvent) {
+        if (!e.candidate || e.candidate.candidate) finish()
+      }
+      const timer = setTimeout(finish, 80)
+      signal.addEventListener('abort', finish, { once: true })
+      pc.addEventListener('icegatheringstatechange', check)
+      pc.addEventListener('icecandidate', onCandidate)
+    })
+  }
+  if (!pc.localDescription) throw Error('No local description')
+  return pc.localDescription.sdp
 }
 
 // KEEP: collect the final local description. The direct invitation is a single
@@ -88,28 +167,42 @@ async function describe(link: Pick<Link, 'pc' | 'abort'>, desc: RTCSessionDescri
   const renegotiating = !!pc.currentLocalDescription
   await pc.setLocalDescription(desc)
   signal.throwIfAborted()
+  const hasCandidates = () => Boolean(pc.localDescription?.sdp.includes('a=candidate:'))
   // KEEP: on restart Chromium can still report the last round as complete
   // with no candidates in the new offer. Wait for the new gathering event.
   // Covered by the simultaneous outage test.
   if (
     pc.iceGatheringState !== 'complete' ||
-    ((desc.type === 'offer' || renegotiating) && !pc.localDescription?.sdp.includes('a=candidate:'))
+    ((desc.type === 'offer' || renegotiating) && !hasCandidates())
   ) {
     await new Promise<void>((resolve, reject) => {
+      let settleTimer = 0
       function finish() {
         clearTimeout(timer)
+        clearTimeout(settleTimer)
         signal.removeEventListener('abort', finish)
         pc.removeEventListener('icegatheringstatechange', changed)
+        pc.removeEventListener('icecandidate', onCandidate)
         if (signal.aborted) reject(signal.reason)
-        else if (pc.iceGatheringState === 'complete') resolve()
+        else if (pc.iceGatheringState === 'complete' || hasCandidates() || desc.type === 'answer')
+          resolve()
         else reject(Error('Gathering timed out'))
       }
       function changed() {
         if (pc.iceGatheringState === 'complete') finish()
       }
-      const timer = setTimeout(finish, 15000)
+      function onCandidate(e: RTCPeerConnectionIceEvent) {
+        if (!e.candidate) {
+          finish()
+          return
+        }
+        if (/\btyp (?:srflx|relay)\b/.test(e.candidate.candidate) && !settleTimer)
+          settleTimer = window.setTimeout(finish, 1200)
+      }
+      const timer = setTimeout(finish, 8000)
       signal.addEventListener('abort', finish, { once: true })
       pc.addEventListener('icegatheringstatechange', changed)
+      pc.addEventListener('icecandidate', onCandidate)
     })
   }
   // KEEP: WebKit can already have an ICE pair when its answer includes
@@ -246,6 +339,7 @@ export function useCall(
     link.abort.abort()
     link.quality.stop()
     clearTimeout(link.retry)
+    clearTimeout(link.candidateTimer)
     if (!replace) clearExpiry(id)
     clearTimeout(link.waiting)
     if (!replace && answering.value && link.person.id === replyTo) {
@@ -304,59 +398,32 @@ export function useCall(
       video: link.failed.has('video') ? 'unavailable' : link.requested === -1 ? 'off' : state.video,
     }
   }
-  const reactions = shallowRef<{ id: number; name: string; value: string; mine: boolean }[]>([])
+  const reactions = shallowRef<Reaction[]>([])
   let sequence = 0
   const expiry = new Set<number>()
-  const emojis = [
-    '💖',
-    '👍',
-    '🎉',
-    '👏',
-    '😂',
-    '😮',
-    '😢',
-    '🤔',
-    '👎',
-    '❤️',
-    '🔥',
-    '😍',
-    '🥳',
-    '🙌',
-    '🙏',
-    '💯',
-    '✅',
-    '👀',
-    '🤩',
-    '😅',
-    '🤣',
-    '😊',
-    '😎',
-    '🥲',
-    '😭',
-    '😡',
-    '🤯',
-    '😴',
-    '✌️',
-    '🤝',
-    '👋',
-    '💪',
-    '🫶',
-    '🚀',
-    '⭐',
-    '🎶',
-  ]
-  function react(value: string, person?: Person) {
-    if (!active.value || !emojis.includes(value)) return
-    if (!person) for (const link of links.values()) send(link, { kind: 'reaction', value })
+  const driftOffsets = [-26, 20, -10, 28, -2, -20, 14, 6]
+  const tiltOffsets = [-8, 7, -5, 9, -4, 6]
+  function react(face: number, person?: Person) {
+    if (!active.value || !Number.isInteger(face) || face < 0 || face >= stickers.length) return
+    if (!person) for (const link of links.values()) send(link, { kind: 'reaction', face })
     const id = ++sequence
     reactions.value = [
-      ...reactions.value.slice(-7),
-      { id, name: person?.name || 'You', value, mine: !person },
+      ...reactions.value.slice(-11),
+      {
+        id,
+        sender: person ? person.id : 'self',
+        name: person?.name || 'You',
+        face,
+        label: stickers[face],
+        mine: !person,
+        driftX: driftOffsets[id % driftOffsets.length],
+        tilt: tiltOffsets[id % tiltOffsets.length],
+      },
     ]
     const timer = window.setTimeout(() => {
       expiry.delete(timer)
       reactions.value = reactions.value.filter((r) => r.id !== id)
-    }, 3100)
+    }, 2900)
     expiry.add(timer)
   }
   let receiveRecording: ((from: Person, id: string, event: RecordingEvent) => void) | undefined
@@ -437,6 +504,40 @@ export function useCall(
       Array.from(links.values()).some((l) => l.person.id !== id && l.channel?.readyState === 'open')
     )
   }
+  function flushCandidates(link: Link, via?: string) {
+    clearTimeout(link.candidateTimer)
+    link.candidateTimer = undefined
+    if (
+      !current(link) ||
+      !assisted.value ||
+      !link.localRequest ||
+      link.sentRequest !== link.localRequest ||
+      !link.queuedCandidates.length
+    )
+      return
+    const batch = link.queuedCandidates.splice(0, 16)
+    if (
+      !transmit(
+        link.person.id,
+        { type: 'candidates', request: link.localRequest, items: batch },
+        via ?? link.via,
+      )
+    ) {
+      link.queuedCandidates.unshift(...batch)
+      return
+    }
+    if (link.queuedCandidates.length)
+      link.candidateTimer = window.setTimeout(() => flushCandidates(link), 60)
+  }
+  async function applyPendingCandidates(link: Link, request: string) {
+    const items = link.pendingCandidates.get(request)
+    link.pendingCandidates.clear()
+    if (!items?.length) return
+    for (const item of items) {
+      if (!current(link) || link.remoteRequest !== request) return
+      await link.pc.addIceCandidate(item).catch(() => {})
+    }
+  }
   async function offer(link: Link, restart = false) {
     const pc = link.pc
     if (!restart) {
@@ -447,18 +548,33 @@ export function useCall(
       bindChannel(link, pc.createDataChannel('ripple'))
       messages.attach(link.person, pc.createDataChannel('ripple-chat'), link.abort.signal)
     }
-    return describe(link, await pc.createOffer({ iceRestart: restart }))
+    const desc = await pc.createOffer({ iceRestart: restart })
+    return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
   }
-  async function answer(link: Link, sdp: string) {
+  async function answer(link: Link, sdp: string, request?: string) {
     const pc = link.pc
+    if (pc.signalingState === 'have-remote-offer')
+      await pc.setLocalDescription({ type: 'rollback' }).catch(() => {})
     await pc.setRemoteDescription({ type: 'offer', sdp })
+    if (request) {
+      link.remoteRequest = request
+      await applyPendingCandidates(link, request)
+    }
     // KEEP: reuse the incoming slots, even for an initially silent participant.
     // Adding new transceivers here breaks turning the camera on after joining.
     for (const t of pc.getTransceivers()) {
       t.direction = 'sendrecv'
       await t.sender.replaceTrack(source(link, t.receiver.track.kind as MediaKind))
     }
-    return describe(link, await pc.createAnswer())
+    const desc = await pc.createAnswer()
+    if (request) {
+      link.localRequest = request
+      link.sentRequest = undefined
+      link.queuedCandidates.length = 0
+      clearTimeout(link.candidateTimer)
+      link.candidateTimer = undefined
+    }
+    return assisted.value ? quickDescribe(link, desc) : describe(link, desc)
   }
   function healthy(link: Link) {
     return link.pc.connectionState === 'connected' && link.channel?.readyState === 'open'
@@ -505,13 +621,20 @@ export function useCall(
           restored(link)
           return
         }
+        if (link.offering) {
+          recover(link)
+          return
+        }
         const id = link.person.id
         const route = hasRoute(id)
-        if (link.retries++ >= 4 || !route) {
+        if (link.retries++ >= 6 || !route) {
           link.person.status = 'Connection lost'
           if (!assisted.value)
             notice.value =
               'If the network changed, remove the disconnected participant and send a new invite.'
+          else if (route && !link.person.signalMissing && !notice.value)
+            notice.value =
+              'No direct route between your networks. Try another network or configure a TURN relay in Settings.'
           return
         }
         // KEEP: regather from a new socket after two unsuccessful restarts.
@@ -520,7 +643,8 @@ export function useCall(
           link.retries >= 3 ||
           link.pc.signalingState === 'closed' ||
           link.channel?.readyState === 'closed' ||
-          (link.pc.connectionState === 'connected' && link.channel?.readyState !== 'open')
+          (link.pc.connectionState === 'connected' && link.channel?.readyState !== 'open') ||
+          (self < id && link.pc.signalingState !== 'stable' && !link.outgoing)
         if (self < id) {
           if (fresh) {
             const replacement = renew(link)
@@ -541,18 +665,36 @@ export function useCall(
     // Coalesce a simultaneous restart request. Retries reuse the same SDP.
     if (link.offering) return
     if (link.outgoing) {
-      if (retry) transmit(link.person.id, link.outgoing, via)
+      if (retry && transmit(link.person.id, link.outgoing, via)) {
+        link.sentRequest = link.outgoing.request
+        flushCandidates(link, via)
+      }
       return
     }
     link.offering = true
     serial(link, async () => {
       try {
         if (link.pc.signalingState !== 'stable') return
+        const request = token()
+        link.localRequest = request
+        link.sentRequest = undefined
+        link.remoteRequest = undefined
+        link.queuedCandidates.length = 0
+        clearTimeout(link.candidateTimer)
+        link.candidateTimer = undefined
         const sdp = await offer(link, restart)
         if (!current(link)) return
-        link.outgoing = { type: 'offer', sdp, request: token(), fresh }
-        if (!transmit(link.person.id, link.outgoing, link.requestedVia ?? via)) recover(link)
+        link.queuedCandidates = link.queuedCandidates.filter(
+          (c) => !c.candidate || !sdp.includes(c.candidate),
+        )
+        link.outgoing = { type: 'offer', sdp, request, fresh }
+        const targetVia = link.requestedVia ?? via
         link.requestedVia = undefined
+        if (transmit(link.person.id, link.outgoing, targetVia)) {
+          link.sentRequest = request
+          if (link.queuedCandidates.length && !link.candidateTimer)
+            link.candidateTimer = window.setTimeout(() => flushCandidates(link, targetVia), 60)
+        } else recover(link)
       } finally {
         link.offering = false
       }
@@ -566,9 +708,29 @@ export function useCall(
       if (link) deadline(link)
     }
     if (!link) return
+    if (signal.type === 'candidates') {
+      if (link.remoteRequest === signal.request && link.pc.remoteDescription) {
+        for (const item of signal.items) void link.pc.addIceCandidate(item).catch(() => {})
+      } else {
+        let bucket = link.pendingCandidates.get(signal.request)
+        if (!bucket) {
+          if (link.pendingCandidates.size >= 4) {
+            const oldest = link.pendingCandidates.keys().next().value
+            if (oldest) link.pendingCandidates.delete(oldest)
+          }
+          bucket = []
+          link.pendingCandidates.set(signal.request, bucket)
+        }
+        for (const item of signal.items) if (bucket.length < 64) bucket.push(item)
+      }
+      return
+    }
     if (signal.type === 'restart' && self < id) {
       if (link.outgoing) {
-        if (via) transmit(id, link.outgoing, via)
+        if (via && transmit(id, link.outgoing, via)) {
+          link.sentRequest = link.outgoing.request
+          flushCandidates(link, via)
+        }
         return
       }
       if (link.offering) {
@@ -586,16 +748,33 @@ export function useCall(
     }
     if (signal.type === 'offer' && id < self) {
       if (link.response?.request === signal.request) {
-        transmit(id, link.response, via)
+        if (transmit(id, link.response, via)) {
+          link.sentRequest = signal.request
+          flushCandidates(link, via)
+        }
         return
       }
       const pair = signal.fresh ? renew(link) : link
       if (!pair) return
       serial(pair, async () => {
-        const sdp = await answer(pair, signal.sdp)
+        if (pair.response?.request === signal.request) {
+          if (transmit(id, pair.response, via)) {
+            pair.sentRequest = signal.request
+            flushCandidates(pair, via)
+          }
+          return
+        }
+        const sdp = await answer(pair, signal.sdp, signal.request)
         if (!current(pair)) return
+        pair.queuedCandidates = pair.queuedCandidates.filter(
+          (c) => !c.candidate || !sdp.includes(c.candidate),
+        )
         pair.response = { type: 'answer', sdp, request: signal.request }
-        if (!transmit(id, pair.response, via)) recover(pair)
+        if (transmit(id, pair.response, via)) {
+          pair.sentRequest = signal.request
+          if (pair.queuedCandidates.length && !pair.candidateTimer)
+            pair.candidateTimer = window.setTimeout(() => flushCandidates(pair, via), 60)
+        } else recover(pair)
       })
     }
     const pair = link
@@ -605,6 +784,8 @@ export function useCall(
           return
         await pair.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
         pair.outgoing = undefined
+        pair.remoteRequest = signal.request
+        await applyPendingCandidates(pair, signal.request)
       })
   }
   function meet(id: string, via?: string) {
@@ -613,13 +794,24 @@ export function useCall(
     if (link) {
       clearExpiry(id)
       link.person.signalMissing = false
-      if (
-        online.value &&
-        !healthy(link) &&
-        (link.person.status === 'Connection lost' || link.person.status === 'Reconnecting')
-      ) {
-        link.retries = 0
-        recover(link, true)
+      if (online.value && !healthy(link)) {
+        if (link.person.status === 'Connection lost' || link.person.status === 'Reconnecting') {
+          link.retries = 0
+          recover(link, true)
+        } else if (self < id && link.person.status === 'Connecting') {
+          if (link.outgoing) {
+            if (transmit(id, link.outgoing, via)) {
+              link.sentRequest = link.outgoing.request
+              flushCandidates(link, via)
+            }
+          } else if (
+            !link.offering &&
+            link.pc.signalingState === 'stable' &&
+            !link.pc.currentRemoteDescription
+          ) {
+            startOffer(link)
+          }
+        }
       }
     } else {
       const pair = admit(id, via)
@@ -674,9 +866,20 @@ export function useCall(
         if (ids.length) send(link, { kind: 'meet', ids })
       }
       if (link.deliveries)
-        for (const [from, signal] of link.deliveries) {
-          if (!links.has(from) || send(link, { kind: 'delivery', from, signal }))
+        for (const [from, entry] of link.deliveries) {
+          if (!links.has(from)) {
             link.deliveries.delete(from)
+            continue
+          }
+          if (entry.signal) {
+            if (!send(link, { kind: 'delivery', from, signal: entry.signal })) break
+            entry.signal = undefined
+          }
+          while (entry.candidates.length) {
+            if (!send(link, { kind: 'delivery', from, signal: entry.candidates[0] })) break
+            entry.candidates.shift()
+          }
+          if (!entry.signal && !entry.candidates.length) link.deliveries.delete(from)
           else break
         }
     }
@@ -718,9 +921,14 @@ export function useCall(
       try {
         const msg = JSON.parse(data)
         if (msg?.kind === 'reaction') {
-          if (typeof msg.value === 'string' && performance.now() - lastReaction >= 250) {
+          if (
+            Number.isInteger(msg.face) &&
+            msg.face >= 0 &&
+            msg.face < stickers.length &&
+            performance.now() - lastReaction >= 250
+          ) {
             lastReaction = performance.now()
-            react(msg.value, link.person)
+            react(msg.face, link.person)
           }
           return
         }
@@ -764,7 +972,7 @@ export function useCall(
           link.remoteWeak = msg.weak === true
           Object.assign(link.person, {
             weak: link.weak || link.remoteWeak,
-            name: msg.name.slice(0, 32).trim() || 'Guest',
+            name: msg.name.slice(0, 65).trim() || 'Guest',
             role: typeof msg.role === 'string' ? msg.role.slice(0, 40).trim() : '',
             identified: true,
             audio: msg.audio,
@@ -793,11 +1001,21 @@ export function useCall(
           ) {
             // At most the latest negotiation per sender is needed after drain.
             target.deliveries ??= new Map()
-            target.deliveries.set(link.person.id, msg.signal)
+            const existing = target.deliveries.get(link.person.id) ?? { candidates: [] }
+            if (msg.signal.type === 'candidates') {
+              if (existing.candidates.length < 8) existing.candidates.push(msg.signal)
+            } else {
+              existing.signal = msg.signal
+              existing.candidates = []
+            }
+            target.deliveries.set(link.person.id, existing)
           }
         } else if (msg?.kind === 'delivery' && msg.from !== link.person.id) {
           const known = links.get(msg.from)
-          if (!assisted.value || (known && (!online.value || !healthy(known))))
+          if (
+            !assisted.value ||
+            (known && (!online.value || !healthy(known) || msg.signal?.type === 'candidates'))
+          )
             receive(msg.from, msg.signal, link.person.id)
         }
       } catch {
@@ -807,7 +1025,11 @@ export function useCall(
   }
   function create(id: string): Link {
     if (links.has(id)) throw Error('Duplicate participant')
-    const pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' })
+    const pc = new RTCPeerConnection({
+      iceServers: servers,
+      bundlePolicy: 'max-bundle',
+      iceCandidatePoolSize: assisted.value && servers.length ? 2 : 0,
+    })
     const person = shallowReactive<Person>({
       id,
       stream: new MediaStream(),
@@ -845,9 +1067,26 @@ export function useCall(
       quality,
       weak: false,
       remoteWeak: false,
+      queuedCandidates: [],
+      pendingCandidates: new Map(),
     }
     links.set(id, link)
     publish()
+    pc.onicecandidate = ({ candidate }) => {
+      if (!current(link) || !assisted.value) return
+      if (pc.localDescription?.sdp) {
+        if (link.outgoing && link.outgoing.request === link.localRequest)
+          link.outgoing = { ...link.outgoing, sdp: pc.localDescription.sdp }
+        if (link.response && link.response.request === link.localRequest)
+          link.response = { ...link.response, sdp: pc.localDescription.sdp }
+      }
+      if (!candidate || !candidate.candidate || !link.localRequest) return
+      const json = candidate.toJSON()
+      if (!json.candidate) return
+      if (link.queuedCandidates.length < 64) link.queuedCandidates.push(json)
+      if (link.sentRequest === link.localRequest && !link.candidateTimer)
+        link.candidateTimer = window.setTimeout(() => flushCandidates(link), 60)
+    }
     pc.ondatachannel = ({ channel }) => {
       if (channel.label === 'ripple-chat') messages.attach(person, channel, link.abort.signal)
       else if (channel.label === 'ripple') bindChannel(link, channel)
@@ -860,6 +1099,13 @@ export function useCall(
         if (current(link)) quality.refresh(recipients())
       }
       if (track.kind === 'audio') person.receiver = receiver
+    }
+    pc.oniceconnectionstatechange = () => {
+      if (!current(link)) return
+      if (pc.iceConnectionState === 'failed') {
+        person.connected = false
+        recover(link, true)
+      }
     }
     pc.onconnectionstatechange = () => {
       if (!current(link)) return
@@ -1107,14 +1353,16 @@ export function useCall(
   }
   // KEEP: own-code calls never transmit a dial, SDP, or a microphone return
   // feed. The local receiver decodes the real sender in dial.spec.ts.
-  async function testCall() {
-    begin([], false)
-    testing.value = true
-    const epoch = generation
-    try {
+  async function testCall(fallbackServers: RTCIceServer[] = []) {
+    async function attempt(iceServers: RTCIceServer[]) {
+      begin(iceServers, false)
+      testing.value = true
+      const epoch = generation
       const link = create(token())
-      link.person.name = 'Test call'
-      const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
+      const me = local()
+      link.person.name = me.name.slice(0, 65).trim() || 'Guest'
+      link.person.role = me.role?.slice(0, 40).trim() || ''
+      const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
       link.abort.signal.addEventListener('abort', () => pc.close(), { once: true })
       link.requested = settings.receive
       link.receiverFps = settings.receiveFps
@@ -1133,22 +1381,89 @@ export function useCall(
               JSON.stringify({
                 ...message,
                 shade: 1,
-                name: 'Test call',
                 audio: 'off',
                 video: message.receive === -1 ? 'off' : local().video,
               }),
             )
         }
       }
-      const sdp = await offer(link)
-      await pc.setRemoteDescription({ type: 'offer', sdp })
-      const reply = await describe({ pc, abort: link.abort }, await pc.createAnswer())
-      await link.pc.setRemoteDescription({ type: 'answer', sdp: reply })
-      if (current(link)) deadline(link)
+      let candidates = 0
+      const wire = (from: RTCPeerConnection, to: RTCPeerConnection) => {
+        from.onicecandidate = ({ candidate }) => {
+          if (!current(link)) return
+          if (candidate) candidates++
+          void to.addIceCandidate(candidate).catch(() => {})
+        }
+      }
+      wire(link.pc, pc)
+      wire(pc, link.pc)
+      for (const kind of ['audio', 'video'] as const) {
+        const t = link.pc.addTransceiver(kind, { direction: 'sendrecv' })
+        await t.sender.replaceTrack(source(link, kind))
+      }
+      bindChannel(link, link.pc.createDataChannel('ripple'))
+      messages.attach(link.person, link.pc.createDataChannel('ripple-chat'), link.abort.signal)
+      const offerDesc = await link.pc.createOffer()
+      await link.pc.setLocalDescription(offerDesc)
+      if (!current(link)) return true
+      await pc.setRemoteDescription(link.pc.localDescription!)
+      const answerDesc = await pc.createAnswer()
+      await pc.setLocalDescription(answerDesc)
+      if (!current(link)) return true
+      await link.pc.setRemoteDescription(pc.localDescription!)
+      if (!current(link)) return true
+      deadline(link)
+      const ok = await new Promise<boolean>((resolve) => {
+        let done = false
+        const finish = (value: boolean) => {
+          if (done) return
+          done = true
+          clearTimeout(timer)
+          link.abort.signal.removeEventListener('abort', onAbort)
+          link.pc.removeEventListener('icegatheringstatechange', check)
+          pc.removeEventListener('icegatheringstatechange', check)
+          link.pc.removeEventListener('connectionstatechange', check)
+          pc.removeEventListener('connectionstatechange', check)
+          resolve(value)
+        }
+        const onAbort = () => finish(true)
+        const check = () => {
+          if (link.pc.connectionState === 'connected' || pc.connectionState === 'connected') {
+            finish(true)
+          } else if (
+            link.pc.connectionState === 'failed' ||
+            pc.connectionState === 'failed' ||
+            (link.pc.iceGatheringState === 'complete' &&
+              pc.iceGatheringState === 'complete' &&
+              candidates === 0 &&
+              !link.pc.localDescription?.sdp.includes('a=candidate:') &&
+              !pc.localDescription?.sdp.includes('a=candidate:'))
+          ) {
+            finish(false)
+          }
+        }
+        const timer = setTimeout(() => finish(candidates > 0), 6000)
+        link.abort.signal.addEventListener('abort', onAbort, { once: true })
+        link.pc.addEventListener('icegatheringstatechange', check)
+        pc.addEventListener('icegatheringstatechange', check)
+        link.pc.addEventListener('connectionstatechange', check)
+        pc.addEventListener('connectionstatechange', check)
+        check()
+      })
+      if (generation !== epoch) return true
+      return ok
+    }
+    try {
+      if (await attempt([])) return
+      if (fallbackServers.length && (await attempt(fallbackServers))) return
+      throw Error('No local test route')
     } catch {
-      if (generation !== epoch) return
+      if (!testing.value) return
+      const mediaOff = !track('audio') && !track('video')
       hangup?.()
-      notice.value = 'Test call unavailable on this device.'
+      notice.value = mediaOff
+        ? 'Test call needs camera, microphone, or STUN access on this browser.'
+        : 'Test call couldn’t connect on this device.'
     }
   }
   async function invite() {
@@ -1228,7 +1543,6 @@ export function useCall(
     messages,
     react,
     reactions,
-    emojis,
     recordEvent,
     onHangup: (handler: () => void) => {
       hangup = handler
@@ -1242,6 +1556,9 @@ export function useCall(
     online,
     busy,
     notice: connectionNotice,
+    clearNotice: () => {
+      notice.value = ''
+    },
     problem,
     output,
     answering,

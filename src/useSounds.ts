@@ -63,6 +63,8 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
   const selected = computed(() => tones.find((t) => t.name === settings.tone) ?? defaultTone)
   const supported = typeof AudioContext !== 'undefined' && typeof OfflineAudioContext !== 'undefined'
   const previewing = ref(''),
+    ringingAudio = ref(false),
+    previewBands = reactive({ bass: 0, mid: 0, high: 0, beat: 0 }),
     blocked = ref(false),
     quiet = ref(false),
     failure = ref('')
@@ -353,7 +355,74 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       })
       .catch(() => {})
   }
+  let energyFrame = 0
+  let analyser: AnalyserNode | undefined
+  let energyData: Uint8Array<ArrayBuffer> | undefined
+  function stopEnergy() {
+    if (energyFrame) {
+      cancelAnimationFrame(energyFrame)
+      energyFrame = 0
+    }
+    try {
+      analyser?.disconnect()
+    } catch {
+      /* Already disconnected. */
+    }
+    analyser = undefined
+    ringingAudio.value = false
+    previewBands.bass = 0
+    previewBands.mid = 0
+    previewBands.high = 0
+    previewBands.beat = 0
+  }
+  function startEnergy(audio: AudioContext, gain: GainNode, item: Playback) {
+    stopEnergy()
+    if (typeof audio.createAnalyser !== 'function') return
+    try {
+      const node = audio.createAnalyser()
+      node.fftSize = 256
+      node.smoothingTimeConstant = 0.42
+      gain.connect(node)
+      analyser = node
+      energyData = new Uint8Array(new ArrayBuffer(node.frequencyBinCount))
+      let baseline = 0
+      const bandAvg = (from: number, to: number) => {
+        if (!energyData) return 0
+        const end = Math.min(to, energyData.length)
+        if (end <= from) return 0
+        let sum = 0
+        for (let i = from; i < end; i++) sum += energyData[i]
+        return Math.min(1, Math.pow(sum / ((end - from) * 165), 1.15))
+      }
+      const sample = () => {
+        if (current !== item || analyser !== node || !energyData) {
+          stopEnergy()
+          return
+        }
+        node.getByteFrequencyData(energyData)
+        const bass = bandAvg(1, 6)
+        const mid = bandAvg(6, 22)
+        const high = bandAvg(22, 52)
+        const energy = bass * 0.45 + mid * 0.4 + high * 0.15
+        const jump = Math.max(0, energy - baseline)
+        baseline = baseline * 0.88 + energy * 0.12
+        const punch = Math.min(1, jump * 4.2 + Math.max(0, energy - 0.35) * 0.65)
+        previewBands.bass =
+          bass > previewBands.bass ? previewBands.bass * 0.3 + bass * 0.7 : previewBands.bass * 0.84
+        previewBands.mid =
+          mid > previewBands.mid ? previewBands.mid * 0.3 + mid * 0.7 : previewBands.mid * 0.84
+        previewBands.high =
+          high > previewBands.high ? previewBands.high * 0.3 + high * 0.7 : previewBands.high * 0.82
+        previewBands.beat = Math.max(punch, previewBands.beat * 0.83)
+        energyFrame = requestAnimationFrame(sample)
+      }
+      energyFrame = requestAnimationFrame(sample)
+    } catch {
+      stopEnergy()
+    }
+  }
   function stop() {
+    stopEnergy()
     restoreSession()
     const old = current
     old?.releaseOutput?.()
@@ -419,11 +488,16 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       source.loop = purpose === 'incoming' || purpose === 'ringback'
       gain.gain.value = level(item)
       source.connect(gain).connect(outputReady)
+      if (purpose === 'preview' || purpose === 'incoming' || purpose === 'ringback') {
+        if (purpose === 'incoming' || purpose === 'ringback') ringingAudio.value = true
+        startEnergy(audio, gain, item)
+      }
       source.onended = () => {
         source.disconnect()
         gain.disconnect()
         item.releaseOutput?.()
         if (current !== item) return
+        stopEnergy()
         restoreSession()
         current = undefined
         previewing.value = ''
@@ -613,6 +687,8 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
     supported,
     settings,
     previewing,
+    ringingAudio,
+    previewBands,
     preview,
     choose,
     stopPreview,

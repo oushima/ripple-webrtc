@@ -50,8 +50,13 @@ dialog.entry-form:not(#_)::backdrop {
   background: var(--sheet-bg, var(--surface));
   text-align: center;
 }
+.shell dialog .sheet-head > .sheet-title-group,
 .shell dialog .sheet-head > h2 {
   grid-column: 2;
+  min-width: 0;
+}
+.shell dialog .sheet-head > .sheet-title-group > h2,
+.shell dialog .sheet-head > h2 {
   font: 600 17px/22px var(--font);
   letter-spacing: -0.01em;
   margin: 0;
@@ -427,39 +432,6 @@ dialog.entry-form:not(#_)::backdrop {
   font: 700 22px/28px var(--font);
   letter-spacing: -0.02em;
 }
-/* Join field: iOS search field. */
-.home:not(#_) .home-join form {
-  background: rgb(118 118 128 / 0.12);
-  border-radius: 22px;
-  height: 44px;
-  gap: 8px;
-  padding: 0 5px 0 16px;
-}
-.home:not(#_) .home-join form .icon {
-  color: rgb(60 60 67 / 0.6);
-  width: 20px;
-  height: 20px;
-}
-.home:not(#_) .home-join input {
-  font: 400 17px/22px var(--font);
-}
-.home:not(#_) .home-join input::placeholder {
-  color: rgb(60 60 67 / 0.6);
-}
-.home:not(#_) .home-join form button {
-  height: 34px;
-  min-height: 34px;
-  width: auto;
-  padding: 0 14px;
-  border-radius: 17px;
-  background: var(--green);
-  color: var(--on-green);
-  font: 600 15px/20px var(--font);
-}
-.home:not(#_) .home-join form button:disabled {
-  background: transparent;
-  color: rgb(60 60 67 / 0.3);
-}
 .home:not(#_) .new-action {
   height: 44px;
   border-radius: 22px;
@@ -755,8 +727,8 @@ dialog.entry-form:not(#_)::backdrop {
 }
 .shell:not(#_) .call-dock .split-control.stopped button:last-child {
   border-radius: 22px;
-  background: #fff;
-  color: #1c1c1e;
+  background: rgb(255 255 255 / 0.12);
+  color: #ff453a;
 }
 .shell:not(#_) .call-dock .dock-row .dock-more {
   width: 32px;
@@ -844,19 +816,17 @@ dialog.entry-form:not(#_)::backdrop {
   border-radius: 20px;
 }
 
-/* Reactions: one row of equal cells, no orphan on a second line. */
+/* Reactions: crisp SVG sticker strip inside dialogs and morphed dock. */
 .shell:not(#_) dialog .reaction-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
-  grid-auto-flow: column;
-  gap: 2px;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 4px;
 }
 .shell:not(#_) dialog .reaction-strip button {
   min-width: 0;
   width: auto;
-  height: 44px;
+  height: 42px;
   border-radius: 12px;
-  font-size: 24px;
 }
 
 /* ---------- Menus and popovers ---------- */
@@ -943,21 +913,6 @@ dialog.entry-form:not(#_)::backdrop {
   min-height: 84px;
   font: 400 17px/22px var(--font);
   padding: 12px 14px;
-}
-
-/* The desktop Call options popover keeps compact Mac menu rows. */
-.shell:not(#_) dialog.call-menu .sheet .row {
-  min-height: 36px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: none;
-  font: 400 14px/20px var(--font);
-  gap: 10px;
-}
-.shell:not(#_) dialog.call-menu .sheet .row > .icon {
-  width: 18px;
-  height: 18px;
 }
 
 /* Preview tile corners: the name tag and the device status share the
@@ -1141,10 +1096,6 @@ dialog.entry-form:not(#_)::backdrop {
     transition: none;
   }
 }
-.shell:not(#_) dialog.call-menu .sheet .row > .icon:has(path[d='m9 18 6-6-6-6']) {
-  margin-inline-start: auto;
-}
-
 /* Volume, appearance and zoom sliders: iOS slider, a 4px track filled in the tint and a white
    28px knob. Other sliders keep the native control, which Safari draws in
    the system style with the green accent. */
@@ -1514,52 +1465,14 @@ dialog.entry-form:not(#_)::backdrop {
   line-height: 22px;
 }
 
-/* Dock trays float as their own glass capsule above the dock, so the dock
-   keeps its height when a tray opens (it grew 72 to 120 px in one frame,
-   audit conf-14). */
-.shell:not(#_) .call-dock .dock-tray {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
-  height: auto;
-  padding: 8px;
-  border-radius: 26px;
-  background: rgb(40 40 44 / 0.62);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow:
-    0 0 0 0.5px rgb(255 255 255 / 0.14),
-    inset 0 0.5px 0 rgb(255 255 255 / 0.18),
-    0 12px 32px rgb(0 0 0 / 0.35);
-  transform-origin: 50% 100%;
-}
+/* Active call dock buttons inside morphed trays keep compact dark capsules. */
 .shell:not(#_) .call-dock .dock-tray :is(.choice-trigger, .device-bar > button, .caption-tray button) {
   height: 36px;
-  border-radius: 18px;
-  background: rgb(255 255 255 / 0.12);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.08);
   color: #fff;
   font: 500 13px/18px var(--font);
 }
-/* The desktop Call options popover is a Mac menu: glass, 14px corners. */
-.shell.conference:not(#_) dialog.call-menu {
-  border-radius: 14px;
-  background: rgb(44 44 46 / 0.86);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
-  box-shadow:
-    0 0 0 0.5px rgb(255 255 255 / 0.12),
-    0 16px 40px -8px rgb(0 0 0 / 0.55);
-}
-.shell.conference:not(#_) dialog.call-menu .sheet-head {
-  background: transparent;
-  min-height: 44px;
-}
-.shell.conference:not(#_) dialog.call-menu .sheet-head > h2 {
-  font: 600 13px/18px var(--font);
-  color: var(--muted);
-}
-
 /* KEEP: in the side-by-side pair the icon and label are centred together in the capsule
    (the three-column grid centred only the label and pushed the icon left). */
 .shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill:has(> .icon) {
@@ -1681,22 +1594,6 @@ dialog.entry-form:not(#_)::backdrop {
   }
 }
 
-/* Many reactions: the call dock tray scrolls sideways in one row; dialogs wrap. */
-.shell:not(#_) .call-dock .reaction-strip {
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
-}
-.shell:not(#_) .call-dock .reaction-strip button {
-  flex: none;
-  scroll-snap-align: start;
-}
-.shell:not(#_) dialog .reaction-strip {
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-  grid-auto-flow: row;
-}
-
 /* "Use invite" sits first, "Create invite" second. */
 .shell.prejoin:not(#_) .setup:not(.invited) > form:not(.dial-form) .pill.secondary {
   order: -1;
@@ -1798,14 +1695,35 @@ dialog.entry-form:not(#_)::backdrop {
 .name-fields input {
   min-width: 0;
 }
-.tag small {
-  font: 400 12px/16px var(--font);
-  opacity: 0.8;
-  margin-inline-start: 6px;
+.tag .tag-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  text-align: left;
+}
+.tag .tag-name {
+  display: block;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 14ch;
+  line-height: 1.25;
+}
+.tag.has-role {
+  border-radius: 18px;
+  padding-block: 6px;
+  gap: 10px;
+}
+.tag small {
+  display: block;
+  font: 400 11.5px/15px var(--font);
+  opacity: 0.72;
+  margin-inline-start: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 24ch;
 }
 
 /* Photo editor actions: the same 24px from the left, right and bottom edges. */
@@ -2024,12 +1942,9 @@ dialog.entry-form:not(#_)::backdrop {
   min-width: 0;
 }
 .shell:not(#_) .preview-tone {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   min-height: 0;
-}
-.shell:not(#_) .tone-meter {
-  right: 54px;
 }
 
 /* KEEP: the section tabs are opaque. Their grey track is a see-through tint, so tiles scrolling under
@@ -2047,8 +1962,7 @@ dialog.entry-form:not(#_)::backdrop {
 /* KEEP: the camera-off background fades in and out with the same time and curve. Going back to Animated
    replayed a short "fade" keyframe on top of the opacity transition, which read as a flash while the
    Black change eased out. One transition now drives both directions. */
-.tile .aura,
-.tile .grain {
+.tile .aura {
   animation: none;
   transition: opacity 450ms cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -2149,15 +2063,6 @@ dialog.opening .sheet-head h2 {
 .shell.prejoin:not(#_) .setup.pop-enter-active {
   animation: none;
 }
-/* Dock trays size to their content, so device names show whole (CALL-12). */
-.shell:not(#_) .call-dock .dock-tray {
-  left: 50%;
-  right: auto;
-  width: max-content;
-  min-width: 100%;
-  max-width: calc(100vw - 32px);
-  translate: -50% 0;
-}
 .shell:not(#_) .dock-tray .device-bar > button:not(.gear) {
   flex: none;
 }
@@ -2174,7 +2079,7 @@ dialog.opening .sheet-head h2 {
   color: #ff453a;
 }
 /* Preview inside Home on phones: no empty band above the tile, and the last
-   row clears the floating tab bar so Call size can be tapped (PRE-3). */
+   row clears the floating tab bar so Capacity can be tapped (PRE-3). */
 @media (max-width: 800px) {
   .shell.with-preview:not(#_) .home {
     padding-bottom: 0;
@@ -2569,8 +2474,8 @@ dialog.entry-form:not(#_) input:focus {
   flex: 1;
   justify-content: center;
   align-items: center;
-  padding-top: 24px;
-  padding-bottom: 0;
+  padding-top: 8px;
+  padding-bottom: 24px;
 }
 
 /* Calls with the camera preview on a wide screen: the search field and the preview share one column,
@@ -2763,17 +2668,17 @@ dialog.entry-form:not(#_) input:focus {
   color: var(--muted);
 }
 
-/* A microphone or camera that is off is red with a white glyph (owner, 18 Dec 2026), in the
-   preview, on the phone call screen and in the call dock. */
+/* A microphone or camera that is off keeps a neutral glass surface while its icon animates
+   to red with a diagonal slash. */
 .shell:not(#_) :is(.stage, .compact-call) .controls .round.off,
 .shell:not(#_) .call-dock .split-control.stopped button:last-child {
-  background: #ff3b30;
-  color: #fff;
+  background: rgb(255 255 255 / 0.12);
+  color: #ff453a;
 }
 @media (hover: hover) {
   .shell:not(#_) :is(.stage, .compact-call) .controls .round.off:hover,
   .shell:not(#_) .call-dock .split-control.stopped button:last-child:hover {
-    background: #ff5147;
+    background: rgb(255 255 255 / 0.2);
   }
 }
 /* On a phone the preview tile is short, so the centred avatar collided with the device status and
@@ -2973,15 +2878,17 @@ dialog.entry-form:not(#_) input:focus {
     display: none;
   }
 }
+.home:not(#_) .permission-attention > span:not(.icon),
+.home:not(#_) .permission-attention .icon,
+.menu-list .permission-attention .icon {
+  color: var(--error);
+}
 
 /* The header's join field and New button sit over the middle of the content column, not the
    middle of the window (they were half a sidebar off: 52px at 900px wide). */
 @media (min-width: 801px) {
   .home:not(#_) {
     --side: 104px;
-  }
-  .home:not(#_) .home-join {
-    translate: calc(var(--side) / 2) 0;
   }
 }
 @media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
@@ -3000,6 +2907,7 @@ dialog.entry-form:not(#_) input:focus {
 .shell:not(#_) .access-row .access-state .icon {
   width: 16px;
   height: 16px;
+  color: inherit;
 }
 .shell:not(#_) .access-row.allowed .access-state {
   background: color-mix(in srgb, var(--brand) 14%, transparent);
@@ -3073,9 +2981,11 @@ dialog.entry-form:not(#_) input:focus {
 }
 
 /* Cancel and Save side by side (SaveActions.vue), equal widths, used by every saving sheet. */
-.save-actions {
+.save-actions,
+dialog.entry-form:not(#_) .save-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-items: stretch;
   gap: 10px;
   width: 100%;
 }
@@ -3106,19 +3016,22 @@ dialog.entry-form .save-actions .pill:disabled {
   color: rgb(60 60 67 / 0.45);
 }
 
-/* Name and role, one under the other. */
+/* First name and surname side by side, with role full width underneath. */
 .shell:not(#_) .name-fields {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.shell:not(#_) .name-fields > :last-child {
+  grid-column: 1 / -1;
 }
 /* Your name keeps the normal form width, also when opened from the wide Settings page. */
 @media (min-width: 768px) and (min-height: 500px) {
   /* Two :not(#_) outrank the rule that keeps panes opened from Settings at its 800px width. */
   .shell:not(#_):not(#_) dialog.form-sheet:not(.settings-frame) {
-    width: min(480px, calc(100% - 48px));
+    width: min(520px, calc(100% - 48px));
   }
 }
 /* Contact form: Delete on its own line above Save and Cancel. */
-dialog.entry-form:not(#_) form > div:last-child {
+dialog.entry-form:not(#_) form > div:last-child:not(.save-actions) {
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
@@ -3420,8 +3333,13 @@ dialog.entry-form:not(#_) form > div:last-child > span:empty {
   background: color-mix(in srgb, var(--brand) 16%, transparent);
 }
 .shell:not(#_) .tone.playing .preview-tone {
-  background: var(--green);
-  color: var(--on-green);
+  background: rgb(16 185 129 / 0.24);
+  color: var(--ink);
+}
+:root[data-theme='dark'] .shell:not(#_) .tone.playing .preview-tone,
+.shell:is(.conference, .compact-call):not(#_) .tone.playing .preview-tone {
+  background: rgb(16 185 129 / 0.26);
+  color: #ffffff;
 }
 
 /* Links in menus (Add to calendar) look and behave like the menu's buttons. */
@@ -3584,7 +3502,7 @@ dialog.entry-form:not(#_) form > div:last-child > span:empty {
   }
 }
 @media (min-width: 761px) {
-  /* Call size and Privacy live at the bottom of the Settings rail on iPad and Mac. */
+  /* Capacity and Privacy live at the bottom of the Settings rail on iPad and Mac. */
   .shell:not(#_) dialog.settings-frame > .settings-rail > .rail-bottom {
     margin-top: auto;
   }
@@ -3640,7 +3558,7 @@ dialog.entry-form:not(#_):not(#_) button[aria-label='Close'] {
     background: rgb(118 118 128 / 0.2);
   }
 }
-/* Phones have no side menu: Call size and Privacy are in the Quick access menu instead. */
+/* Phones have no side menu: Capacity and Privacy are in the Quick access menu instead. */
 @media (min-width: 801px) {
   .menu-list .phone-menu-item {
     display: none !important;
@@ -3728,8 +3646,8 @@ dialog.entry-form .date-time {
   justify-items: stretch;
 }
 
-/* Your name: the photo circle sits beside Name and Role, exactly as tall as the two fields with
-   the gap between them (50 + 10 + 50 = 110px). */
+/* Your name: the photo circle sits beside Name + Surname and Role, matching their two-row height
+   (50 + 10 + 50 = 110px). */
 .shell:not(#_) .profile-head {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
@@ -3749,6 +3667,8 @@ dialog.entry-form .date-time {
 .shell:not(#_) .profile-head .name-fields input {
   height: 50px;
   min-height: 50px;
+  padding-inline: 14px;
+  font-size: 15px;
 }
 .shell:not(#_) .profile-head .profile-picker .text {
   font-size: 13px;

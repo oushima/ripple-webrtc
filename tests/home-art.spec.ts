@@ -1,43 +1,38 @@
 import { test, setup, expect, button } from './fixtures'
 
-test('Meetings and Calls each load a single local illustration with a bounded motion accent', async ({
+test('Meetings and Contacts each render an inline vector emblem with bounded motion and clean sidebar spacing', async ({
   page,
 }) => {
   await setup(page)
-  const images: string[] = []
+  const rasterImages: string[] = []
   page.on('response', (r) => {
     const url = new URL(r.url())
-    // Vite also serves a JavaScript URL module for each asset in development.
-    if (r.request().resourceType() === 'image' && url.pathname.endsWith('.webp') && r.ok())
-      images.push(url.href)
+    if (
+      r.request().resourceType() === 'image' &&
+      /\/(?:meetings|calls)-[a-f0-9]{8}[.]webp$/.test(url.pathname) &&
+      r.ok()
+    )
+      rasterImages.push(url.href)
   })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   const art = page.locator('.home-empty .home-art')
-  for (const [index, name] of ['meetings', 'calls'].entries()) {
+  for (const [index, [name, cls]] of (
+    [
+      ['meetings', 'meetings-art'],
+      ['contacts', 'contacts-art'],
+    ] as const
+  ).entries()) {
     if (index) {
-      // The directory can share Calls or have its own Contacts tab.
       const contacts = button(page, 'Contacts')
       await ((await contacts.isVisible()) ? contacts : button(page, 'Calls')).click()
+    } else {
+      await button(page, 'Meetings').click()
     }
-    const picture = art.locator('image')
-    await expect(picture).toHaveAttribute('href', new RegExp(name + '-[a-f0-9]{8}[.]webp$'))
-    await expect.poll(() => images.length).toBe(index + 1)
-    const source = await picture.evaluate(
-      (el) => new URL(el.getAttribute('href')!, document.baseURI).href,
-    )
-    expect(source).toBe(images[index])
-    expect(new URL(source).origin).toBe(new URL(page.url()).origin)
-    expect(
-      await art.evaluate(async (root) => {
-        const img = new Image()
-        img.src = root.querySelector('image')!.getAttribute('href')!
-        await img.decode()
-        return img.naturalWidth / root.clientWidth
-      }),
-    ).toBeGreaterThanOrEqual(3)
-    const accent = art.locator('path')
+    await expect(art).toHaveClass(new RegExp('\\b' + cls + '\\b'))
+    await expect(art.locator('image')).toHaveCount(0)
+    const accent = art.locator('.ripple-pulse')
     await expect(accent).toHaveCSS('animation-iteration-count', '2')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await expect(accent).toHaveCSS('animation-name', 'none')
@@ -76,7 +71,14 @@ test('Meetings and Calls each load a single local illustration with a bounded mo
         )
         .toBe(true)
     }
+    // Desktop inset stage container must have clean breathing room beside the sidebar menu.
+    const gutter = await page.evaluate(() => {
+      const navButton = document.querySelector('.home-tabs > button')!.getBoundingClientRect()
+      const stage = document.querySelector('.home-content')!.getBoundingClientRect()
+      return stage.left - navButton.right
+    })
+    expect(gutter).toBeGreaterThanOrEqual(20)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
   }
-  expect(images).toHaveLength(2)
+  expect(rasterImages).toHaveLength(0)
 })

@@ -1448,7 +1448,7 @@ html[data-screen='call'] body {
 .shell.prejoin .setup {
   animation-delay: 40ms;
 }
-.week-strip button[aria-pressed] {
+.week-strip.shifting button[aria-pressed] {
   animation: week-slide 420ms var(--ui-ease) both;
 }
 /* KEEP: start opaque. Starting at 0.3 blinked the whole row for a frame

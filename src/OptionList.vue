@@ -1,13 +1,21 @@
 <script setup lang="ts" vapor>
 import { Check } from 'lucide'
 import Icon from './Icon.vue'
-// A short list of choices shown flat, one row each, with a check on the chosen one (as iOS
-// Settings shows a few options), instead of a dropdown.
-defineProps<{ label: string; items: { id: string; label: string; selected?: boolean }[] }>()
+// Renders either an Antigravity-style inline segmented control (compact, 2-4 choices)
+// or a clean grouped radio list for longer lists (like languages).
+defineProps<{
+  label: string
+  items: { id: string; label: string; selected?: boolean }[]
+  segmented?: boolean
+}>()
 const emit = defineEmits<{ choose: [id: string] }>()
 </script>
 <template>
-  <div class="rows option-list" role="radiogroup" :aria-label="label">
+  <div
+    :class="segmented ? 'segmented-control' : 'rows option-list'"
+    role="radiogroup"
+    :aria-label="label"
+  >
     <button
       v-for="item in items"
       :key="item.id"
@@ -16,7 +24,11 @@ const emit = defineEmits<{ choose: [id: string] }>()
       :aria-checked="!!item.selected"
       @click="emit('choose', item.id)"
     >
-      <span>{{ item.label }}</span><Icon v-if="item.selected" :icon="Check" class="option-check" />
+      <span>{{ item.label }}</span><Icon
+        v-if="!segmented && item.selected"
+        :icon="Check"
+        class="option-check"
+      />
     </button>
   </div>
 </template>

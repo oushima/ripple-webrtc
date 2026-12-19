@@ -4,7 +4,7 @@ import { decode } from '../src/invites'
 async function assisted(host: Page) {
   await button(host, 'Settings').click()
   await host.getByRole('switch', { name: 'Self-hosted signaling' }).click()
-  await button(host, 'Done').click()
+  await button(host, 'Close').click()
   await button(host, 'Share link').click()
   const link = await code(host)
   await button(host, 'Enter').click()

@@ -7,18 +7,53 @@ let counter = 0
 const nextView = () => ++counter
 const views = new Map<number, (frame: ImageBitmap) => void>()
 
+// Shared static render cache + in-flight deduplication so identical thumbnails
+// (Original, Blur, Natural..Portrait) are never recalculated across tabs or reopens.
+const staticCache = new Map<string, HTMLCanvasElement>()
+const pendingKeys = new Map<string, Set<number>>()
+const MAX_CACHE = 40
+
+function cacheKey(job: Sample) {
+  const s = job.settings
+  return `${job.large ? 1 : 0}|${job.effect}|${job.blur}|${job.shade}|${job.studioColor ?? ''}|${job.animatedId ?? ''}|${s.Polish}|${s.Lighting}|${s.Warmth}`
+}
+
+function storeCache(key: string, frame: ImageBitmap) {
+  if (staticCache.size >= MAX_CACHE) {
+    const oldest = staticCache.keys().next().value
+    if (oldest) staticCache.delete(oldest)
+  }
+  const copy = document.createElement('canvas')
+  copy.width = frame.width
+  copy.height = frame.height
+  copy.getContext('2d')?.drawImage(frame, 0, 0)
+  staticCache.set(key, copy)
+}
+
 function stop(failed: boolean) {
   worker?.terminate()
   worker = undefined
+  pendingKeys.clear()
   sampleFailed.value = failed
 }
 
 function renderer() {
   const service = new Worker(new URL('./sample.worker.ts', import.meta.url), { type: 'module' })
-  service.onmessage = ({ data: { id, frame } }) => {
+  service.onmessage = ({ data: { id, frame, key } }) => {
     if (worker === service) {
       if (!frame) return stop(true)
-      views.get(id)?.(frame)
+      if (key) {
+        storeCache(key, frame)
+        const waiting = pendingKeys.get(key)
+        pendingKeys.delete(key)
+        if (waiting) {
+          for (const viewId of waiting) views.get(viewId)?.(frame)
+        } else {
+          views.get(id)?.(frame)
+        }
+      } else {
+        views.get(id)?.(frame)
+      }
     }
     frame?.close()
   }
@@ -30,24 +65,39 @@ function renderer() {
 </script>
 <script setup lang="ts" vapor>
 import { onMounted, onBeforeUnmount, watchEffect } from 'vue'
+import { blitThumbnail, subscribeCameraFrames } from './cameraThumb'
 
-const props = defineProps<Partial<Omit<Sample, 'base' | 'id'>>>()
+const props = defineProps<
+  Partial<Omit<Sample, 'base' | 'id'>> & {
+    liveStream?: MediaStream
+    liveMirror?: boolean
+    liveBlur?: boolean
+  }
+>()
 const surface = ref<HTMLCanvasElement>()
+const liveSurface = ref<HTMLCanvasElement>()
 const state = ref<'loading' | 'ready' | 'failed'>('loading')
+const liveReady = ref(false)
 const id = nextView()
-let pending: Sample | undefined
+let pending: (Sample & { key?: string }) | undefined
 let busy = false
 let job: Sample | undefined
 let timer = 0
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-// The large Aura sample animates at about 24 frames a second, one frame in flight at a time,
-// and stops when hidden, with reduced motion or with another effect.
+
 function animate() {
   clearTimeout(timer)
-  if (!job || !props.large || props.effect !== 'Aura' || reduced.matches || document.hidden) return
+  if (
+    !job ||
+    !props.large ||
+    (props.effect !== 'Aura' && props.effect !== 'Animated') ||
+    reduced.matches ||
+    document.hidden
+  )
+    return
   pending = { ...job, time: performance.timeOrigin + performance.now() }
   send()
-  timer = window.setTimeout(animate, 42)
+  timer = window.setTimeout(animate, 48)
 }
 
 function send() {
@@ -65,24 +115,15 @@ onMounted(() => {
   }
   views.set(id, (frame) => {
     busy = false
-    // Slider drags retain just the latest request while a frame is rendering.
     if (pending) return send()
     ctx.globalCompositeOperation = 'copy'
     ctx.drawImage(frame, 0, 0)
     state.value = 'ready'
   })
   watchEffect(() => {
-    // A single retry replaces the failed worker and redraws every mounted view.
     if (sampleFailed.value) {
       pending = undefined
       busy = false
-      state.value = 'failed'
-      return
-    }
-    try {
-      worker ??= renderer()
-    } catch {
-      stop(true)
       state.value = 'failed'
       return
     }
@@ -93,12 +134,65 @@ onMounted(() => {
       effect: props.effect ?? 'Original',
       shade: props.shade ?? 0,
       blur: props.blur ?? 12,
+      studioColor: props.studioColor,
+      animatedId: props.animatedId,
       settings: props.settings ? { ...props.settings } : { Polish: 0, Lighting: 0, Warmth: 0 },
     }
-    pending = job
+    const cacheable = !(props.large && (props.effect === 'Aura' || props.effect === 'Animated'))
+    const key = cacheable ? cacheKey(job) : undefined
+    if (key) {
+      const cached = staticCache.get(key)
+      if (cached) {
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(cached, 0, 0)
+        state.value = 'ready'
+        return
+      }
+      const inFlight = pendingKeys.get(key)
+      if (inFlight) {
+        inFlight.add(id)
+        return
+      }
+      pendingKeys.set(key, new Set([id]))
+    }
+    try {
+      worker ??= renderer()
+    } catch {
+      if (key) pendingKeys.delete(key)
+      stop(true)
+      state.value = 'failed'
+      return
+    }
+    pending = key ? { ...job, key } : job
     send()
     animate()
   })
+
+  // Optimal shared live-camera blitting when camera is active (no per-block video decode/blur).
+  watchEffect((cleanup) => {
+    const stream = props.liveStream
+    const el = liveSurface.value
+    if (!stream || !el) {
+      liveReady.value = false
+      return
+    }
+    const lctx = el.getContext('2d', { alpha: false })
+    if (!lctx) return
+    const opts = {
+      blur: props.liveBlur ?? props.effect === 'Blur',
+      settings: props.settings ? { ...props.settings } : undefined,
+      mirror: !!props.liveMirror,
+    }
+    const unsub = subscribeCameraFrames(stream, (frame) => {
+      blitThumbnail(lctx, frame, opts)
+      if (!liveReady.value) liveReady.value = true
+    })
+    cleanup(() => {
+      unsub()
+      if (!props.liveStream) liveReady.value = false
+    })
+  })
+
   document.addEventListener('visibilitychange', animate)
   reduced.addEventListener('change', animate)
 })
@@ -107,6 +201,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', animate)
   reduced.removeEventListener('change', animate)
   views.delete(id)
+  for (const waiting of pendingKeys.values()) waiting.delete(id)
   if (!views.size) stop(false)
 })
 </script>
@@ -114,10 +209,19 @@ onBeforeUnmount(() => {
   <canvas
     ref="surface"
     class="portrait-sample"
-    :class="{ ready: state === 'ready' }"
+    :class="{ ready: state === 'ready', mirror: !!liveMirror }"
     aria-hidden="true"
     :width="large ? 640 : 256"
     :height="large ? 360 : 144"
+  ></canvas>
+  <canvas
+    v-if="!large && liveStream"
+    ref="liveSurface"
+    class="portrait-live"
+    :class="{ ready: liveReady }"
+    aria-hidden="true"
+    width="256"
+    height="144"
   ></canvas>
   <span v-if="large && state === 'failed'" class="sample-error">Preview unavailable</span>
 </template>

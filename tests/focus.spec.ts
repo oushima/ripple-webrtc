@@ -67,7 +67,7 @@ test('PiP uses the receiving player, survives a pause and exits only its own win
   await installPip(page)
   await localCall(page)
   await button(page, 'Camera').click()
-  const open = button(page, 'Picture in Picture for Test call')
+  const open = button(page, 'Picture in Picture for Guest')
   await open.click()
   const owns = () =>
     page.evaluate(
@@ -93,7 +93,7 @@ test('PiP uses the receiving player, survives a pause and exits only its own win
     Reflect.deleteProperty(track, 'muted')
     track.dispatchEvent(new Event('unmute'))
   })
-  await button(page, 'Close Picture in Picture for Test call').click()
+  await button(page, 'Close Picture in Picture for Guest').click()
   expect(await owns()).toBe(false)
   await open.click()
   await button(page, 'End call').click()
@@ -105,7 +105,7 @@ test('a late PiP permission cannot resurrect a stopped camera and unsupported st
   await installPip(page)
   await localCall(page)
   await button(page, 'Camera').click()
-  const open = button(page, 'Picture in Picture for Test call')
+  const open = button(page, 'Picture in Picture for Guest')
   await page.evaluate(() => dispatchEvent(new Event('delay-window')))
   await open.click()
   await button(page, 'Camera').click()

@@ -163,7 +163,8 @@ test('Remember me persists without a name and revoking it erases the entire stor
 }) => {
   await openMeetings(p)
   const open = async (q: Page) => {
-    await button(q, 'Edit display name').first().click()
+    await button(q, 'Profile and settings').first().click()
+    await q.locator('.settings-profile-footer').click()
     await expect(q.getByRole('textbox', { name: 'Display name' })).toBeVisible()
   }
   const remember = (q: Page) => q.getByRole('switch', { name: 'Remember me on this device' })
@@ -194,12 +195,8 @@ test('Remember me persists without a name and revoking it erases the entire stor
   await expect(remember(p)).toBeChecked()
   const name = p.getByRole('textbox', { name: 'Display name' })
   await name.fill('River')
-  const done = button(p, 'Done')
-  const row = await remember(p).boundingBox(),
-    action = await done.boundingBox()
-  expect(row!.x + row!.width).toBeLessThan(action!.x)
-  expect(Math.abs(row!.y + row!.height / 2 - action!.y - action!.height / 2)).toBeLessThan(2)
-  await done.click()
+  await expect(button(p, 'Done')).toHaveCount(0)
+  await button(p, 'Close').click()
   await expect.poll(saved).toMatchObject({ displayName: 'River', keepName: true })
   const other = await context.newPage()
   await openMeetings(other)
@@ -314,7 +311,7 @@ test('bypassing effects on a running camera restores unfiltered pixels without r
 
 test('Call quality before joining offers video and audio only', async ({ page: p }) => {
   await openMeetings(p)
-  await button(p, 'Settings').first().click()
+  await button(p, 'Profile and settings').first().click()
   await button(p, 'Call quality').first().click()
   const quality = p.getByRole('dialog', { name: 'Call quality' })
   await expect(quality).toBeVisible()
@@ -362,7 +359,7 @@ test('bypass stays consistent in Video and the effects page is part of the same 
   page: p,
 }) => {
   await openMeetings(p)
-  await button(p, 'Settings').first().click()
+  await button(p, 'Profile and settings').first().click()
   const rail = p.locator('.settings-rail')
   await rail.getByText('Effects', { exact: true }).click()
   await button(p, 'Golden').click()
@@ -404,14 +401,15 @@ test('close circle is concentric on the root, nested and standalone sheets', asy
     expect(Math.abs(result.top - result.radius)).toBeLessThan(1.1)
     expect(Math.abs(result.right - result.radius)).toBeLessThan(1.1)
   }
-  await button(p, 'Settings').first().click()
+  await button(p, 'Profile and settings').first().click()
   await check()
   await button(p, 'Call quality').first().click()
   await p.locator('.sheet:not([inert])').getByRole('button', { name: 'Audio', exact: true }).click()
   await check()
   await button(p, 'Close').click()
   await expect(p.getByRole('dialog')).not.toBeVisible()
-  await button(p, 'Edit display name').first().click()
+  await button(p, 'Profile and settings').first().click()
+  await p.locator('.settings-profile-footer').click()
   await check()
 })
 
@@ -453,7 +451,7 @@ test('settings roots fade in place, nested quality pages slide in opposite direc
 }) => {
   await openMeetings(p)
   await p.emulateMedia({ reducedMotion: 'no-preference' })
-  await button(p, 'Settings').first().click()
+  await button(p, 'Profile and settings').first().click()
   const rail = p.locator('.settings-rail')
   await expect(rail).toBeVisible()
   await p.waitForFunction(() => !document.querySelector('dialog.opening'))
@@ -510,4 +508,129 @@ test('settings roots fade in place, nested quality pages slide in opposite direc
   expect(forward.some((a) => a.name === 'settings-page-in' && a.x > 0)).toBe(true)
   const back = await collect(() => button(p, 'Back').click())
   expect(back.some((a) => a.name === 'settings-page-back-in' && a.x < 0)).toBe(true)
+})
+
+test('merged profile and settings trigger adapts between desktop modal and mobile hub with search and button aura', async ({
+  page: p,
+}) => {
+  await openMeetings(p)
+  // Settings and profile icons are merged into one header button on Home.
+  await expect(
+    p.locator('.home-actions').getByRole('button', { name: 'Settings', exact: true }),
+  ).toHaveCount(0)
+  await expect(p.locator('.grain')).toHaveCount(0)
+  const trigger = button(p, 'Profile and settings')
+  await expect(trigger).toBeVisible()
+
+  // Wide desktop modal dimensions and Antigravity-style sidebar + bottom profile footer.
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await trigger.click()
+  const dialog = p.locator('dialog.settings-frame[open]')
+  await expect(dialog).toBeVisible()
+  const wideBox = (await dialog.boundingBox())!
+  expect(wideBox.width).toBeGreaterThanOrEqual(900)
+  await expect(p.locator('.settings-profile-footer')).toBeVisible()
+
+  // Sidebar search filters sections by keyword.
+  const desktopSearch = p.locator('.settings-search input')
+  await desktopSearch.fill('blur')
+  await expect(p.locator('.settings-rail-list > button')).toHaveCount(1)
+  await expect(p.locator('.settings-rail-list > button')).toContainText('Effects')
+  await p.locator('.settings-rail-list > button', { hasText: 'Effects' }).click()
+  await expect(p.locator('.choices button', { hasText: 'Aura' })).toHaveCount(0)
+  await p.locator('.settings-search-clear').click()
+
+  // Ringtone preview renders dancing aura across the card (no mini waveform).
+  await p.locator('.settings-rail-list > button', { hasText: 'Sounds' }).click()
+  await expect(p.locator('.tone-meter')).toHaveCount(0)
+  const firstTone = p.locator('.tone').first()
+  const secondTone = p.locator('.tone').nth(1)
+  await expect(firstTone.locator('.tone-aura')).toHaveCount(1)
+  await firstTone.locator('.preview-tone').click()
+  await expect(firstTone).toHaveClass(/playing/)
+  await secondTone.locator('.preview-tone').click()
+  await expect(firstTone).not.toHaveClass(/playing/)
+  await expect(secondTone).toHaveClass(/playing/)
+  await secondTone.locator('.preview-tone').click()
+  await expect(secondTone).not.toHaveClass(/playing/)
+
+  // Compact tablet adapts dimensions responsively.
+  await p.setViewportSize({ width: 820, height: 760 })
+  const tabletBox = (await dialog.boundingBox())!
+  expect(tabletBox.width).toBeLessThan(wideBox.width)
+  expect(tabletBox.width).toBeLessThanOrEqual(820)
+  await button(p, 'Close').click()
+  await expect(dialog).not.toBeVisible()
+
+  // Mobile opens unified profile + settings overview sheet with bottom search and drill-down.
+  await p.setViewportSize({ width: 390, height: 844 })
+  await trigger.click()
+  await expect(p.locator('.mobile-settings-hub')).toBeVisible()
+  await expect(p.locator('.mobile-profile-card')).toBeVisible()
+  const mobileBox = (await dialog.boundingBox())!
+  expect(mobileBox.height).toBeGreaterThan(760)
+  const mobileSearch = p.locator('.mobile-settings-search input')
+  await mobileSearch.fill('ring')
+  await expect(p.locator('.mobile-settings-row')).toHaveCount(1)
+  await expect(p.locator('.mobile-settings-row')).toContainText('Sounds')
+  await p.locator('.mobile-settings-search .settings-search-clear').click()
+  await p.locator('.mobile-settings-row', { hasText: 'General' }).click()
+  await expect(p.getByRole('switch', { name: 'Self-hosted signaling' })).toBeVisible()
+  await button(p, 'Back').click()
+  await expect(p.locator('.mobile-settings-hub')).toBeVisible()
+})
+
+test('Schedule a meeting places Cancel and Save side by side', async ({ page: p }) => {
+  await openMeetings(p)
+  await button(p, 'New meeting').first().click()
+  const dialog = p.locator('dialog.entry-form[open]')
+  await expect(dialog).toBeVisible()
+  const cancel = (await dialog.getByRole('button', { name: 'Cancel' }).boundingBox())!
+  const save = (await dialog.getByRole('button', { name: 'Save' }).boundingBox())!
+  expect(Math.abs(cancel.y - save.y)).toBeLessThan(2)
+  expect(Math.abs(cancel.width - save.width)).toBeLessThan(2)
+  expect(cancel.x + cancel.width).toBeLessThan(save.x)
+})
+
+test('Your name includes an optional surname that persists and clears with Remember me', async ({
+  page: p,
+}) => {
+  await openMeetings(p)
+  await button(p, 'Profile and settings').first().click()
+  await p.locator('.settings-profile-footer').click()
+  const name = p.getByRole('textbox', { name: 'Display name' })
+  const surname = p.getByRole('textbox', { name: 'Surname' })
+  const role = p.getByRole('textbox', { name: 'Role' })
+  await expect(surname).toBeVisible()
+  expect(await surname.getAttribute('required')).toBeNull()
+  const nameBox = (await name.boundingBox())!
+  const surnameBox = (await surname.boundingBox())!
+  const roleBox = (await role.boundingBox())!
+  expect(Math.abs(nameBox.y - surnameBox.y)).toBeLessThan(2)
+  expect(nameBox.x + nameBox.width).toBeLessThan(surnameBox.x)
+  expect(roleBox.y).toBeGreaterThan(nameBox.y + nameBox.height)
+  expect(Math.abs(roleBox.x - nameBox.x)).toBeLessThan(2)
+  expect(Math.abs(roleBox.x + roleBox.width - (surnameBox.x + surnameBox.width))).toBeLessThan(2)
+  await name.fill('Dennis')
+  await surname.fill('Stone')
+  await p.getByRole('switch', { name: 'Remember me on this device' }).click()
+  await expect(p.locator('.settings-profile-footer strong')).toHaveText('Dennis Stone')
+  await button(p, 'Close').click()
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  await p.reload()
+  await expect(p.locator('.home-empty')).toBeVisible()
+  await button(p, 'Profile and settings').first().click()
+  await expect(p.locator('.settings-profile-footer strong')).toHaveText('Dennis Stone')
+  await p.locator('.settings-profile-footer').click()
+  await expect(name).toHaveValue('Dennis')
+  await expect(surname).toHaveValue('Stone')
+  await p.getByRole('switch', { name: 'Remember me on this device' }).click()
+  await button(p, 'Close').click()
+  await expect(p.getByRole('dialog')).not.toBeVisible()
+  await p.reload()
+  await expect(p.locator('.home-empty')).toBeVisible()
+  await button(p, 'Profile and settings').first().click()
+  await p.locator('.settings-profile-footer').click()
+  await expect(name).toHaveValue('')
+  await expect(surname).toHaveValue('')
 })

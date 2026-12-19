@@ -10,7 +10,7 @@ import {
   connected,
   type Page,
 } from './fixtures'
-import { decode, encode, token, iceConfig } from '../src/invites'
+import { decode, encode, token, iceConfig, defaultStunUrls } from '../src/invites'
 
 async function open(page: Page) {
   await setup(page)
@@ -172,6 +172,10 @@ test('ICE syntax, credential requirements and disabled defaults', async () => {
   expect(
     iceConfig(true, 'stun:example.invalid\nturns:example.invalid:5349?transport=tcp', 'test', 'example'),
   ).toHaveLength(2)
+  expect(iceConfig(true, defaultStunUrls, '', '')).toEqual([
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+  ])
   await expect(decode('A'.repeat(65000))).rejects.toThrow()
 })
 test('TURN form validates, locks mid-call and erases credentials on hangup', async ({ page: p }) => {

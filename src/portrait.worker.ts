@@ -1,4 +1,10 @@
 import { fillGrain, painter } from './aura'
+import {
+  paintAnimatedBackground,
+  paintStudioBackground,
+  STUDIO_DEFAULT_COLOR,
+  type AnimatedId,
+} from './backgrounds'
 import { enhance, soften } from './portraitPaint'
 import { foregroundNode, putRGB, putAlpha } from './foreground'
 import { setBackend, tensor4d, type Tensor } from '@tensorflow/tfjs-core'
@@ -19,6 +25,9 @@ const rgb = new Float32Array(256 * 144 * 3)
 let background: ImageBitmap | undefined
 const auraCanvas = new OffscreenCanvas(100, 72)
 let aura = false,
+  studio = false,
+  studioColor = STUDIO_DEFAULT_COLOR,
+  animatedId: AnimatedId | undefined,
   still = false,
   paintAura: ReturnType<typeof painter> | undefined
 let tone = -1,
@@ -79,7 +88,7 @@ async function render(image: ImageBitmap | VideoFrame, revision: number, blur: n
   }
   // KEEP: blur and mask must use the same crop. The 4:3 sensor test
   // exposed red pixels outside the blue 16:9 region in the old output.
-  const soft = !background && !aura ? soften(canvas, blur) : undefined
+  const soft = !background && !aura && !studio && !animatedId ? soften(canvas, blur) : undefined
   const sampleWidth = Math.min(256, Math.round((144 * w) / h))
   if (mask.width !== sampleWidth) {
     mask.width = sampleWidth
@@ -110,6 +119,16 @@ async function render(image: ImageBitmap | VideoFrame, revision: number, blur: n
     // from previous frames survive. See the transparent replacement test.
     ctx.fillStyle = 'black'
     ctx.fillRect(0, 0, w, h)
+  } else if (studio) {
+    paintStudioBackground(ctx, w, h, studioColor)
+  } else if (animatedId) {
+    paintAnimatedBackground(
+      ctx,
+      animatedId,
+      w,
+      h,
+      still ? 0 : performance.timeOrigin + performance.now(),
+    )
   } else if (aura && paintAura) {
     grain ??= grainPattern()
     if (grain) {
@@ -140,6 +159,8 @@ self.onmessage = async ({ data }) => {
       options = data.settings
     } else if (data.reduced !== undefined) {
       still = data.reduced
+    } else if (data.studioColor !== undefined && data.original === undefined) {
+      studioColor = data.studioColor
     } else if (data.shade !== undefined) {
       if (tone !== data.shade) {
         tone = data.shade
@@ -157,6 +178,9 @@ self.onmessage = async ({ data }) => {
       background = data.background
       original = data.original
       aura = data.aura
+      studio = !!data.studio
+      if (data.studioColor) studioColor = data.studioColor
+      animatedId = data.animatedId
       still = data.still
     }
   } catch (error) {

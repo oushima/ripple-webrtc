@@ -1,0 +1,4237 @@
+/* ---------- Home Side Menu, Unified Dark/Light Theme & Calls Stage ----------
+   Desktop Home (Calls, Meetings, Contacts) uses a macOS / Antigravity-style
+   side menu with a 32px inward-rounded content stage. Active calls
+   (.conference / .compact-call) keep no side menu.
+   Theme mode (dark | light | auto) is persisted in localStorage via theme.ts
+   and exposed on :root[data-theme='dark' | 'light']. */
+
+/* Native PWA touch feel: suppress rubber-band overscroll and tap flash. */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ==========================================================================
+   1. Shared Desktop Side Menu & Inward-Rounded Shell (Home: all 3 tabs)
+   ========================================================================== */
+.sidebar-toggle {
+  display: none;
+}
+.home-tabs .nav-label {
+  display: contents;
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  :root {
+    --side-w: 244px;
+  }
+  :root[data-sidebar='collapsed'] {
+    --side-w: 68px;
+  }
+  .shell.workspace:not(#_):not(#_) {
+    padding-left: var(--side-w);
+    transition: padding-left 200ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) {
+    --page: #f3f3f6;
+    background: var(--page);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) > .home {
+    background: var(--page);
+    padding: 56px 16px 16px 12px;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .shell.workspace:not(#_) .home-head {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 56px;
+    padding: 0 16px;
+    z-index: 8;
+    background: transparent;
+  }
+  .shell.workspace:not(#_) .home-brand {
+    width: auto;
+    gap: 8px;
+  }
+  .shell.workspace:not(#_) .sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: rgb(29 29 31 / 0.72);
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
+  }
+  .shell.workspace:not(#_) .sidebar-toggle:hover {
+    background: rgb(0 0 0 / 0.06);
+    color: #1d1d1f;
+  }
+  .shell.workspace:not(#_) .sidebar-toggle .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .shell.workspace:not(#_) .home-brand .brand-home {
+    font: 600 18px/22px var(--font);
+    letter-spacing: -0.02em;
+    gap: 10px;
+  }
+  .shell.workspace:not(#_) .home-brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .shell.workspace:not(#_) .home-tabs {
+    position: fixed;
+    top: 60px;
+    bottom: 16px;
+    left: 12px;
+    width: calc(var(--side-w) - 24px);
+    padding: 4px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 7;
+    transition: width 200ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  .shell.workspace:not(#_) .home-tabs > button {
+    flex-direction: row;
+    justify-content: flex-start;
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 12px;
+    gap: 12px;
+    border-radius: 10px;
+    font: 500 15px/20px var(--font);
+    letter-spacing: -0.01em;
+    color: rgb(29 29 31 / 0.82);
+    white-space: nowrap;
+    overflow: hidden;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      padding 200ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  .shell.workspace:not(#_) .home-tabs .nav-label {
+    display: inline;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell.workspace:not(#_) .home-tabs > button:active:enabled {
+    scale: none;
+    transform: none;
+  }
+  .shell.workspace:not(#_)
+    .home-tabs
+    > button:not([aria-pressed='true']):not(.permission-attention):hover:enabled {
+    background: rgb(0 0 0 / 0.055);
+    color: #1d1d1f;
+  }
+  .shell.workspace:not(#_)
+    .home-tabs
+    > button:not([aria-pressed='true']):not(.permission-attention):hover:enabled
+    .icon {
+    color: rgb(29 29 31 / 0.82);
+  }
+  .shell.workspace:not(#_) .home-tabs .icon {
+    width: 20px;
+    height: 20px;
+    color: rgb(29 29 31 / 0.56);
+    transition: color 140ms ease;
+  }
+  .shell.workspace:not(#_) .home-tabs button[aria-pressed='true'] {
+    background: rgb(0 0 0 / 0.085);
+    color: #1d1d1f;
+    font-weight: 600;
+  }
+  .shell.workspace:not(#_) .home-tabs button[aria-pressed='true']:hover:enabled {
+    background: rgb(0 0 0 / 0.1);
+  }
+  .shell.workspace:not(#_) .home-tabs button[aria-pressed='true'] .nav-label {
+    color: inherit;
+  }
+  .shell.workspace:not(#_) .home-tabs button[aria-pressed='true'] .icon {
+    color: var(--pine);
+  }
+  .shell.workspace:not(#_) .home-tabs .permission-attention,
+  .shell.workspace:not(#_) .home-tabs .permission-attention .icon {
+    color: #d93025;
+  }
+  .shell.workspace:not(#_) .home-tabs .permission-attention:hover:enabled {
+    background: rgb(217 48 37 / 0.09);
+    color: #c5221f;
+  }
+  .shell.workspace:not(#_) .home-tabs .permission-attention:hover:enabled .icon {
+    color: #c5221f;
+  }
+  .shell.workspace:not(#_) .home-tabs > .nav-bottom {
+    margin-top: auto;
+  }
+  /* Collapsed desktop sidebar: clean centered icon rail with persistent state */
+  :root[data-sidebar='collapsed'] .shell.workspace:not(#_) .home-tabs {
+    align-items: center;
+  }
+  :root[data-sidebar='collapsed'] .shell.workspace:not(#_) .home-tabs > button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border-radius: 12px;
+  }
+  :root[data-sidebar='collapsed'] .shell.workspace:not(#_) .home-tabs .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* Inset inward-rounded content surface for Meetings and Contacts, matching Calls. */
+  .shell.workspace:not(.with-preview):not(#_) .home-content {
+    flex: 1;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 28px 36px 40px;
+    background: #ffffff;
+    border-radius: 32px;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.08),
+      0 2px 10px rgb(0 0 0 / 0.03);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    animation: none;
+  }
+  .shell.workspace:not(.with-preview):not(#_) .home-content > * {
+    width: 100%;
+    max-width: 960px;
+  }
+  .shell.workspace:not(.with-preview):not(#_) .home-content > .home-empty {
+    margin: auto;
+    padding-block: 0;
+  }
+  .shell.workspace:not(#_) .home-actions {
+    gap: 2px;
+  }
+  .shell.workspace:not(#_) .home-actions > button,
+  .shell.workspace:not(#_) .home-actions > .menu-anchor > button {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    border-radius: 8px;
+  }
+  .shell.workspace:not(#_) .home-actions .home-profile {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    margin-left: 6px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .shell.workspace:not(#_) .home-actions .home-profile > img,
+  .shell.workspace:not(#_) .home-actions .home-profile > span:not(.icon) {
+    border: none;
+  }
+}
+
+/* ==========================================================================
+   2. Theme Switcher (3-way Dark / Light / Auto segmented control)
+   ========================================================================== */
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.06);
+}
+.theme-switch > button {
+  flex: none;
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: transparent;
+  color: rgb(29 29 31 / 0.72);
+  font: 500 13px/16px var(--font);
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+.theme-switch > button .icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+.theme-switch > button:hover:not([aria-checked='true']) {
+  color: #1d1d1f;
+  background: rgb(0 0 0 / 0.04);
+}
+.theme-switch > button[aria-checked='true'] {
+  background: #ffffff;
+  color: #1d1d1f;
+  font-weight: 600;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.12),
+    0 0 0 0.5px rgb(0 0 0 / 0.05);
+}
+.menu-list .theme-check {
+  margin-inline-start: auto;
+  width: 16px;
+  height: 16px;
+}
+/* Settings -> General Appearance row */
+.shell:not(#_) .theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.shell:not(#_) .theme-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.shell:not(#_) .theme-row > div:first-child > span {
+  font: 500 15px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_) .theme-row > div:first-child > small {
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+.shell:not(#_) .theme-row .theme-switch {
+  flex: none;
+  width: auto;
+}
+
+/* ==========================================================================
+   3. Unified Pitch-Black Dark Theme (ALL Home Pages + Dialogs)
+   ========================================================================== */
+:root[data-theme='dark'] body,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) {
+  --page: #000000;
+  --paper: #000000;
+  --ink: #f5f5f7;
+  --charcoal: #f5f5f7;
+  --white: #ffffff;
+  --muted: #aeaeb2;
+  --sub: #aeaeb2;
+  --surface: #1c1c1e;
+  --field: #2c2c2e;
+  --soft: #1c1c1e;
+  --hover: #3a3a3c;
+  --control: #2c2c2e;
+  --action: var(--brand-light);
+  --pine: var(--brand-light);
+  --menu-bg: #2c2c2e;
+  --menu-hover: #3a3a3c;
+  --switch-off: rgb(120 120 128 / 0.36);
+  color-scheme: dark;
+  background: #000000;
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) > .home {
+  background: #000000;
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-head {
+  background: #000000;
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand .brand-home {
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > button,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > .menu-anchor > button,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-menu > button,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .sidebar-toggle {
+  color: rgb(255 255 255 / 0.82);
+  background: transparent;
+}
+@media (hover: hover) {
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > button:hover,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > .menu-anchor > button:hover,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-menu > button:hover,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .sidebar-toggle:hover {
+    background: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+  }
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions .home-profile {
+  background: rgb(255 255 255 / 0.14);
+  color: #ffffff;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions .home-profile > img,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions .home-profile > span:not(.icon) {
+  border-color: #000000;
+}
+
+/* Dark Theme Switcher */
+:root[data-theme='dark'] .theme-switch,
+.shell:is(.conference, .compact-call) .theme-switch {
+  background: rgb(255 255 255 / 0.09);
+}
+:root[data-theme='dark'] .theme-switch > button,
+.shell:is(.conference, .compact-call) .theme-switch > button {
+  color: rgb(255 255 255 / 0.62);
+}
+:root[data-theme='dark'] .theme-switch > button:hover:not([aria-checked='true']),
+.shell:is(.conference, .compact-call) .theme-switch > button:hover:not([aria-checked='true']) {
+  color: #ffffff;
+  background: rgb(255 255 255 / 0.06);
+}
+:root[data-theme='dark'] .theme-switch > button[aria-checked='true'],
+.shell:is(.conference, .compact-call) .theme-switch > button[aria-checked='true'] {
+  background: rgb(255 255 255 / 0.18);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+/* Dark Side Menu (Desktop >= 1080px, ALL Home pages) */
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs {
+    background: #000000;
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    color: rgb(255 255 255 / 0.72);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs .icon {
+    color: rgb(255 255 255 / 0.56);
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    > button:not([aria-pressed='true']):not(.permission-attention):hover:enabled {
+    background: rgb(255 255 255 / 0.08);
+    color: #ffffff;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    > button:not([aria-pressed='true']):not(.permission-attention):hover:enabled
+    .icon {
+    color: rgb(255 255 255 / 0.88);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
+    background: rgb(255 255 255 / 0.13);
+    color: #ffffff;
+    font-weight: 600;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    button[aria-pressed='true']:hover:enabled {
+    background: rgb(255 255 255 / 0.16);
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    button[aria-pressed='true']
+    .icon {
+    color: var(--brand-light);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs .permission-attention,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs .permission-attention .icon {
+    color: #ff453a;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    .permission-attention:hover:enabled {
+    background: rgb(255 69 58 / 0.14);
+    color: #ff6961;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    .permission-attention:hover:enabled
+    .icon {
+    color: #ff6961;
+  }
+  /* Inset 32px rounded dark surface for Meetings & Contacts */
+  :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .home-content {
+    background: #0e0e10;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+}
+
+/* Dark Icon Rail (Tablet 801px..1079px or coarse pointer >= 801px) */
+@media (min-width: 801px) {
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    color: rgb(255 255 255 / 0.72);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button:hover span:not(.icon) {
+    background: rgb(255 255 255 / 0.1);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
+    color: #ffffff;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    button[aria-pressed='true']
+    span:not(.icon) {
+    background: rgb(255 255 255 / 0.14);
+    color: var(--brand-light);
+  }
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-tabs
+    button[aria-pressed='true']
+    span:not(.icon),
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button:hover span:not(.icon) {
+    background: none;
+  }
+}
+
+.calendar-bar-slot {
+  display: contents;
+}
+
+/* Liquid-Glass Floating Tab Bar on Phones (<= 800px) — Meetings & Contacts.
+   On Calls (.with-preview), the tab bar is merged directly into .preview-dock. */
+@media (max-width: 800px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .home-tabs {
+    display: none;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    translate: none;
+    width: auto;
+    max-width: 416px;
+    margin-inline: auto;
+    height: 48px;
+    padding: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    border-radius: 26px;
+    z-index: 7;
+    background: rgb(255 255 255 / 0.8);
+    -webkit-backdrop-filter: blur(28px) saturate(185%);
+    backdrop-filter: blur(28px) saturate(185%);
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 0.8),
+      0 10px 30px rgb(0 0 0 / 0.14);
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0 6px;
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 22px;
+    font: 600 12.5px/16px var(--font);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    color: rgb(17 24 39 / 0.66);
+    background: transparent;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs > button > span:not(.icon),
+  .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] > span:not(.icon),
+  .shell.workspace:not(#_):not(#_) .home-tabs button:hover span:not(.icon) {
+    background: none;
+    width: auto;
+    height: auto;
+    color: inherit;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs .icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: inherit;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
+    background: rgb(17 24 39 / 0.08);
+    color: var(--pine);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs {
+    background: rgb(20 20 24 / 0.78);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.13),
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      0 12px 34px rgb(0 0 0 / 0.52);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    color: rgb(255 255 255 / 0.66);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
+    background: rgb(255 255 255 / 0.14);
+    color: var(--brand-light);
+  }
+  /* Consistent mobile Meetings & Contacts PWA safe-area chrome */
+  .shell.workspace:not(.with-preview):not(#_):not(#_) > .home {
+    padding-top: calc(64px + env(safe-area-inset-top));
+    padding-bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+  /* Mobile Meetings Calendar Bar: fixed-height slot so morphing overlays content without layout shift */
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar-slot {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 100%;
+    height: 114px;
+    margin-top: 6px;
+    z-index: 5;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 10px 10px;
+    margin-top: 0;
+    border-radius: 22px;
+    background: #ffffff;
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.07),
+      0 4px 16px rgb(0 0 0 / 0.04);
+    transition:
+      box-shadow 240ms ease,
+      background-color 240ms ease;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar.morphed {
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.1),
+      0 20px 48px rgb(0 0 0 / 0.16);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar {
+    background: #141416;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar.morphed {
+    background: rgb(20 20 24 / 0.96);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(160%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.14),
+      0 24px 60px rgb(0 0 0 / 0.72);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .current-day {
+    width: 100%;
+    padding: 0 4px;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .current-day h2 {
+    font: 600 18px/24px var(--font);
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-toggle,
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .current-day
+    > .menu-anchor
+    > button {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 10px;
+    background: rgb(17 24 39 / 0.06);
+    color: var(--charcoal);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-toggle .icon,
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .current-day
+    > .menu-anchor
+    > button
+    .icon {
+    width: 18px;
+    height: 18px;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .calendar-toggle,
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .current-day
+    > .menu-anchor
+    > button {
+    background: rgb(255 255 255 / 0.08);
+    color: #f5f5f7;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .calendar-toggle[aria-expanded='true'],
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .current-day
+    > .menu-anchor
+    > button[aria-expanded='true'] {
+    background: var(--mint);
+    color: var(--pine);
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .calendar-toggle[aria-expanded='true'],
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .current-day
+    > .menu-anchor
+    > button[aria-expanded='true'] {
+    background: rgb(52 211 153 / 0.18);
+    color: var(--brand-light);
+    box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.36);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-morph {
+    width: 100%;
+    overflow: hidden;
+    transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-morph-inner {
+    width: 100%;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-month-panel {
+    width: 100%;
+    padding: 8px 2px 2px;
+    border-top: 1px solid rgb(17 24 39 / 0.07);
+    animation: calendar-morph-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .calendar-month-panel {
+    border-top-color: rgb(255 255 255 / 0.08);
+  }
+  @keyframes calendar-morph-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-morph {
+      transition: none;
+    }
+    .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .calendar-month-panel {
+      animation: none;
+    }
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip {
+    display: grid;
+    grid-template-columns: 28px repeat(7, minmax(0, 1fr)) 28px;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    margin-top: 0;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button {
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    min-height: 48px;
+    padding: 0;
+    border-radius: 14px;
+    gap: 2px;
+    font: 600 15px/18px var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button:first-child,
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button:last-child {
+    width: 28px;
+    min-width: 28px;
+    height: 36px;
+    min-height: 36px;
+    border-radius: 10px;
+    color: var(--muted);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .week-strip
+    > button:is(:first-child, :last-child)
+    .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .week-strip
+    > button
+    > span:not(.icon) {
+    font: 600 10px/12px var(--font);
+    letter-spacing: 0.04em;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .week-strip
+    > button[aria-pressed='true'] {
+    box-shadow: 0 4px 12px rgb(15 128 69 / 0.28);
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .menu-list:not(#_):has(> .month-grid) {
+    left: 16px !important;
+    right: 16px;
+    width: auto;
+    max-width: calc(100vw - 32px);
+  }
+}
+@media (max-width: 350px) {
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar {
+    padding: 10px 6px 8px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip {
+    grid-template-columns: 24px repeat(7, minmax(0, 1fr)) 24px;
+    gap: 1px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button {
+    height: 44px;
+    min-height: 44px;
+    font-size: 13.5px;
+    border-radius: 12px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button:first-child,
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .calendar-bar .week-strip > button:last-child {
+    width: 24px;
+    min-width: 24px;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .calendar-bar
+    .week-strip
+    > button
+    > span:not(.icon) {
+    font-size: 9px;
+  }
+}
+
+/* Dark Meetings & Contacts Content Elements */
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .calendar-bar .current-day h2,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .agenda-title,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-empty h1 {
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-empty p,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-hint,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .agenda-details span {
+  color: #aeaeb2;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .current-day button,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .week-strip > button {
+  color: #f5f5f7;
+}
+:root[data-theme='dark']
+  .shell.workspace:not(#_):not(#_)
+  .home
+  button[aria-expanded='true']:not(.new-action) {
+  background: rgb(52 211 153 / 0.18);
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .week-strip > button > span {
+  color: #aeaeb2;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .week-strip > button:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .week-strip button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+:root[data-theme='dark']
+  .shell.workspace:not(#_):not(#_)
+  .week-strip
+  button[aria-pressed='true']
+  > span {
+  color: var(--on-green);
+}
+:root[data-theme='dark']
+  .shell.workspace:not(#_):not(#_)
+  .week-strip
+  button[aria-current='date']:not([aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1.5px var(--brand-light);
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .agenda-item {
+  background: #1c1c1e;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .agenda-details strong {
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .agenda-item > .icon {
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .find-box form {
+  background: #1c1c1e;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .find-box input {
+  color: #ffffff;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .find-box input::placeholder {
+  color: #8e8e93;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .find-box button {
+  background: #2c2c2e;
+  color: #f5f5f7;
+}
+/* ==========================================================================
+   3b. Unified Dock Glass Surface System (Dropdown Menus, Modals & Panels)
+   Matches .preview-dock obsidian glass in dark/call/floating contexts and
+   .home-tabs frosted light glass in light workspace contexts.
+   ========================================================================== */
+:root {
+  --dock-glass-menu-bg: rgb(255 255 255 / 0.8);
+  --dock-glass-modal-bg: rgb(255 255 255 / 0.84);
+  --dock-glass-blur: blur(34px) saturate(185%);
+  --dock-glass-modal-blur: blur(38px) saturate(180%);
+  --dock-glass-card-bg: rgb(255 255 255 / 0.68);
+  --dock-glass-field-bg: rgb(17 24 39 / 0.055);
+  --dock-glass-item-hover: rgb(17 24 39 / 0.075);
+  --dock-glass-item-active: rgb(17 24 39 / 0.1);
+  --dock-glass-item-border: rgb(17 24 39 / 0.08);
+  --dock-glass-menu-shadow:
+    0 0 0 1px rgb(17 24 39 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.85),
+    0 18px 44px -8px rgb(0 0 0 / 0.18);
+  --dock-glass-modal-shadow:
+    0 0 0 1px rgb(17 24 39 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.85),
+    0 24px 64px -12px rgb(0 0 0 / 0.24);
+
+  --dock-obsidian-menu-bg: rgb(16 16 20 / 0.78);
+  --dock-obsidian-modal-bg: rgb(16 16 20 / 0.82);
+  --dock-obsidian-blur: blur(34px) saturate(185%);
+  --dock-obsidian-modal-blur: blur(38px) saturate(180%);
+  --dock-obsidian-item-bg: rgb(255 255 255 / 0.075);
+  --dock-obsidian-item-hover: rgb(255 255 255 / 0.13);
+  --dock-obsidian-item-active: rgb(255 255 255 / 0.14);
+  --dock-obsidian-item-border: rgb(255 255 255 / 0.1);
+  --dock-obsidian-menu-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 18px 44px rgb(0 0 0 / 0.52);
+  --dock-obsidian-modal-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 28px 72px -12px rgb(0 0 0 / 0.68);
+}
+
+/* Active call dock shares the exact obsidian glass rim as .preview-dock */
+.shell:not(#_):not(#_) .call-dock,
+.shell.conference:not(#_):not(#_)::after {
+  background: var(--dock-obsidian-menu-bg);
+  -webkit-backdrop-filter: var(--dock-obsidian-blur);
+  backdrop-filter: var(--dock-obsidian-blur);
+  box-shadow: var(--dock-obsidian-menu-shadow);
+}
+
+/* ---------- Dropdown Menus & Popovers (Dock Glass) ---------- */
+.shell:not(#_):not(#_) .menu-list:not(#_),
+.home:not(#_):not(#_) .calendar-action .menu-list:not(#_),
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) {
+  padding: 6px;
+  border-radius: 22px;
+  background: var(--dock-glass-menu-bg);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-menu-shadow);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) > :is(button, a),
+.home:not(#_):not(#_) .calendar-action .menu-list:not(#_) > :is(button, a),
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) > :is(button, a) {
+  border-radius: 16px;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) > :is(button:hover:enabled, a:hover, a:focus-visible),
+.home:not(#_):not(#_) .calendar-action .menu-list:not(#_) > :is(button, a):is(:hover, :focus-visible),
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) > button:hover:enabled {
+  border-radius: 16px;
+  background: var(--dock-glass-item-hover);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) > :is(button, a):is(:hover, :focus-visible) .icon,
+.home:not(#_):not(#_)
+  .calendar-action
+  .menu-list:not(#_)
+  > :is(button, a):is(:hover, :focus-visible)
+  .icon {
+  color: var(--action);
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) > button[aria-checked='true'],
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) > button[aria-checked='true'] {
+  border-radius: 16px;
+  background: var(--dock-glass-item-active);
+  box-shadow: inset 0 0 0 0.5px var(--dock-glass-item-border);
+}
+@media (hover: hover) and (pointer: fine) {
+  .shell:not(#_):not(#_) .menu-list:not(#_),
+  .home:not(#_):not(#_) .calendar-action .menu-list:not(#_),
+  dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) {
+    padding: 5px;
+    border-radius: 16px;
+  }
+  .shell:not(#_):not(#_) .menu-list:not(#_) > :is(button, a),
+  .home:not(#_):not(#_) .calendar-action .menu-list:not(#_) > :is(button, a),
+  dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) > :is(button, a),
+  .shell:not(#_):not(#_) .menu-list:not(#_) > :is(button:hover:enabled, a:hover, a:focus-visible),
+  .home:not(#_):not(#_) .calendar-action .menu-list:not(#_) > :is(button, a):is(:hover, :focus-visible),
+  .shell:not(#_):not(#_) .menu-list:not(#_) > button[aria-checked='true'],
+  dialog.entry-form:not(#_):not(#_)
+    .menu-list:not(#_)
+    > button:is(:hover:enabled, [aria-checked='true']) {
+    border-radius: 11px;
+  }
+}
+/* Compact dropdowns inside Settings keep compact sizing while sharing dock glass */
+.shell:not(#_):not(#_):not(#_) dialog.settings-frame .menu-list:not(#_) {
+  padding: 5px;
+  border-radius: 14px;
+}
+.shell:not(#_):not(#_):not(#_) dialog.settings-frame .menu-list:not(#_) > button,
+.shell:not(#_):not(#_):not(#_) dialog.settings-frame .menu-list:not(#_) > button:hover:enabled,
+.shell:not(#_):not(#_):not(#_) dialog.settings-frame .menu-list:not(#_) > button[aria-checked='true'] {
+  border-radius: 9px;
+}
+
+/* Obsidian Glass Dropdowns: Dark theme, in-call stage, dock menus, preview options */
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_),
+:root[data-theme='dark'] .home:not(#_):not(#_) .calendar-action .menu-list:not(#_),
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .menu-list:not(#_),
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .month-picker,
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_),
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_),
+.shell:not(#_):not(#_) .preview-options .menu-list:not(#_),
+:root[data-theme='dark'] .shell:not(#_):not(#_) dialog.audio-popover,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_) dialog.audio-popover {
+  --ink: #f5f5f7;
+  --muted: #aeaeb2;
+  --action: var(--brand-light);
+  --pine: var(--brand-light);
+  --row: var(--dock-obsidian-item-bg);
+  --field: var(--dock-obsidian-item-bg);
+  background: var(--dock-obsidian-menu-bg);
+  -webkit-backdrop-filter: var(--dock-obsidian-blur);
+  backdrop-filter: var(--dock-obsidian-blur);
+  box-shadow: var(--dock-obsidian-menu-shadow);
+  color: #f5f5f7;
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  > :is(button, a):is(:hover:enabled, :focus-visible),
+:root[data-theme='dark']
+  .home:not(#_):not(#_)
+  .calendar-action
+  .menu-list:not(#_)
+  > :is(button, a):is(:hover, :focus-visible),
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) > button:hover:enabled,
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_) > button:hover:enabled,
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_) > button:hover:enabled,
+.shell:not(#_):not(#_) .preview-options .menu-list:not(#_) > button:hover:enabled {
+  background: var(--dock-obsidian-item-hover);
+  color: #ffffff;
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  > :is(button, a):is(:hover:enabled, :focus-visible)
+  .icon,
+:root[data-theme='dark']
+  .home:not(#_):not(#_)
+  .calendar-action
+  .menu-list:not(#_)
+  > :is(button, a):is(:hover, :focus-visible)
+  .icon,
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_) > button:hover:enabled .icon,
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_) > button:hover:enabled .icon,
+.shell:not(#_):not(#_) .preview-options .menu-list:not(#_) > button:hover:enabled .icon {
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) > button[aria-checked='true'],
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_)
+  > button[aria-checked='true'],
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_) > button[aria-checked='true'],
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_) > button[aria-checked='true'],
+.shell:not(#_):not(#_) .preview-options .menu-list:not(#_) > button[aria-checked='true'] {
+  background: var(--dock-obsidian-item-active);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) .mic-meter,
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_) .mic-meter,
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_) .mic-meter {
+  border-top-color: rgb(255 255 255 / 0.1);
+  color: rgb(255 255 255 / 0.65);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) .mic-meter-track,
+.shell:is(.conference, .compact-call):not(#_):not(#_) .menu-list:not(#_) .mic-meter-track,
+.shell:not(#_):not(#_) .call-dock .menu-list:not(#_) .mic-meter-track {
+  background: rgb(255 255 255 / 0.14);
+}
+/* MonthPicker (shared across desktop Popover, DateTimeField, and mobile morphed CalendarBar) */
+.shell:not(#_):not(#_) .menu-list:not(#_):has(> .month-grid),
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_):has(> .month-grid) {
+  width: min(328px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border-radius: 22px;
+  overflow-x: hidden;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-nav,
+.shell:not(#_):not(#_) .calendar-month-panel .month-nav,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 10px;
+  font: 600 15px/20px var(--font);
+  letter-spacing: -0.01em;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-nav button,
+.shell:not(#_):not(#_) .calendar-month-panel .month-nav button,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-nav button {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-nav button .icon,
+.shell:not(#_):not(#_) .calendar-month-panel .month-nav button .icon,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-nav button .icon {
+  width: 18px;
+  height: 18px;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-grid,
+.shell:not(#_):not(#_) .calendar-month-panel .month-grid,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
+  row-gap: 4px;
+  column-gap: 2px;
+  place-items: center;
+  text-align: center;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-grid small,
+.shell:not(#_):not(#_) .calendar-month-panel .month-grid small,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid small {
+  font: 600 11px/16px var(--font);
+  color: var(--muted);
+  padding-bottom: 4px;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-grid button,
+.shell:not(#_):not(#_) .calendar-month-panel .month-grid button,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid button {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 500 14px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-grid button.dim,
+.shell:not(#_):not(#_) .calendar-month-panel .month-grid button.dim,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid button.dim {
+  opacity: 0.36;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_) .month-grid button[aria-pressed='true'],
+.shell:not(#_):not(#_) .calendar-month-panel .month-grid button[aria-pressed='true'],
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 650;
+  border-radius: 50%;
+}
+.shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']),
+.shell:not(#_):not(#_)
+  .calendar-month-panel
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']),
+dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1.5px var(--pine);
+  color: var(--pine);
+  font-weight: 650;
+}
+.shell:not(#_):not(#_) .menu-list:not(#_):has(> .month-grid) > button:last-child,
+.shell:not(#_):not(#_) .calendar-month-panel > button:last-child,
+dialog.entry-form:not(#_):not(#_) .menu-list:not(#_):has(> .month-grid) > button:last-child {
+  width: 100%;
+  min-height: 36px;
+  height: 36px;
+  margin-top: 10px;
+  padding: 0 12px;
+  justify-content: center;
+  border-radius: 12px;
+  font: 600 13.5px/18px var(--font);
+  color: var(--pine);
+  background: rgb(17 24 39 / 0.055);
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_):has(> .month-grid)
+  > button:last-child,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .calendar-month-panel > button:last-child,
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_):has(> .month-grid)
+  > button:last-child {
+  color: var(--brand-light);
+  background: rgb(255 255 255 / 0.08);
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_):has(> .month-grid)
+  > button:last-child:hover,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .calendar-month-panel > button:last-child:hover,
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_):has(> .month-grid)
+  > button:last-child:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']),
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .calendar-month-panel
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']),
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-current='date']:not([aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1.5px var(--brand-light);
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) .month-nav button,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) .month-grid button,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .calendar-month-panel .month-nav button,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .calendar-month-panel .month-grid button,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-nav button,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-grid button,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .month-picker button {
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) .month-nav button:hover,
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button:hover:not([aria-pressed='true']),
+:root[data-theme='dark'] .shell:not(#_):not(#_) .calendar-month-panel .month-nav button:hover,
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .calendar-month-panel
+  .month-grid
+  button:hover:not([aria-pressed='true']),
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) .month-nav button:hover,
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button:hover:not([aria-pressed='true']) {
+  background: var(--dock-obsidian-item-hover);
+  color: #ffffff;
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-pressed='true'],
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .calendar-month-panel
+  .month-grid
+  button[aria-pressed='true'],
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .menu-list:not(#_)
+  .month-grid
+  button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--on-green);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .menu-list:not(#_) .permission-attention,
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .menu-list:not(#_) .permission-attention .icon,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) > .destructive,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) > .destructive .icon {
+  color: #ff453a;
+}
+:root[data-theme='dark']
+  .shell.workspace:not(#_):not(#_)
+  .menu-list:not(#_)
+  .permission-attention:hover:enabled,
+:root[data-theme='dark'] .shell:not(#_):not(#_) .menu-list:not(#_) > .destructive:hover:enabled {
+  background: rgb(255 69 58 / 0.16);
+  color: #ff6961;
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  .menu-list:not(#_)
+  > :is(.permission-attention, .destructive):hover:enabled
+  .icon {
+  color: #ff6961;
+}
+
+/* Mobile Calls header buttons are always obsidian glass over live camera; match their dropdowns in light mode too */
+@media (max-width: 800px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .home-head .menu-list:not(#_) {
+    --ink: #f5f5f7;
+    --muted: #aeaeb2;
+    --action: var(--brand-light);
+    --pine: var(--brand-light);
+    background: var(--dock-obsidian-menu-bg);
+    -webkit-backdrop-filter: var(--dock-obsidian-blur);
+    backdrop-filter: var(--dock-obsidian-blur);
+    box-shadow: var(--dock-obsidian-menu-shadow);
+    color: #f5f5f7;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-head .menu-list:not(#_) > button:hover:enabled {
+    background: var(--dock-obsidian-item-hover);
+    color: #ffffff;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .home-head
+    .menu-list:not(#_)
+    > button:hover:enabled
+    .icon {
+    color: var(--brand-light);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .home-head
+    .menu-list:not(#_)
+    > button[aria-checked='true'] {
+    background: var(--dock-obsidian-item-active);
+    color: #ffffff;
+    box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+  }
+}
+
+/* ---------- UI Modals, Sheets, Entry Forms & Panels (Dock Glass) ---------- */
+/* Light Frosted Glass Modals & Floating Cards */
+.shell:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu),
+dialog.entry-form:not(#_):not(#_),
+.shell:not(#_):not(#_) dialog.audio-popover {
+  --sheet-bg: var(--dock-glass-modal-bg);
+  --surface: var(--dock-glass-modal-bg);
+  --paper: var(--dock-glass-modal-bg);
+  --row: var(--dock-glass-card-bg);
+  --field: var(--dock-glass-field-bg);
+  background: var(--sheet-bg);
+  -webkit-backdrop-filter: var(--dock-glass-modal-blur);
+  backdrop-filter: var(--dock-glass-modal-blur);
+  box-shadow: var(--dock-glass-modal-shadow);
+}
+.shell:not(#_):not(#_) dialog:not(.meeting-panel) > .sheet-head {
+  background: transparent;
+}
+.shell:not(#_):not(#_)
+  dialog:not(.settings-frame, .call-menu)
+  .sheet
+  :is(.row, .rows, .field, textarea) {
+  box-shadow: inset 0 0 0 0.5px var(--dock-glass-item-border);
+}
+.home:not(#_):not(#_) .alert-card {
+  background: var(--dock-glass-modal-bg);
+  -webkit-backdrop-filter: var(--dock-glass-blur);
+  backdrop-filter: var(--dock-glass-blur);
+  box-shadow: var(--dock-glass-menu-shadow);
+}
+
+/* Obsidian Glass Modals, Entry Forms, Side Panels & Alert Cards (Dark Theme & In-Call Stage) */
+:root[data-theme='dark']
+  .shell.workspace:not(#_):not(#_)
+  dialog:not(.audio-popover, .meeting-panel, .call-menu),
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_),
+.shell:not(#_):not(#_):is(.conference, .compact-call:not(.telephone))
+  dialog:not(.audio-popover, .meeting-panel, .call-menu),
+.conference:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu),
+.shell:not(#_):not(#_) .meeting-panel {
+  --sheet-bg: var(--dock-obsidian-modal-bg);
+  --surface: var(--dock-obsidian-modal-bg);
+  --paper: var(--dock-obsidian-modal-bg);
+  --row: var(--dock-obsidian-item-bg);
+  --field: var(--dock-obsidian-item-bg);
+  --hover: var(--dock-obsidian-item-hover);
+  --charcoal: #f5f5f7;
+  --ink: #f5f5f7;
+  --muted: #aeaeb2;
+  --sub: #aeaeb2;
+  --action: var(--brand-light);
+  --pine: var(--brand-light);
+  background: var(--sheet-bg);
+  color: #f5f5f7;
+  -webkit-backdrop-filter: var(--dock-obsidian-modal-blur);
+  backdrop-filter: var(--dock-obsidian-modal-blur);
+  box-shadow: var(--dock-obsidian-modal-shadow);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .alert-card {
+  background: var(--dock-obsidian-modal-bg);
+  -webkit-backdrop-filter: var(--dock-obsidian-blur);
+  backdrop-filter: var(--dock-obsidian-blur);
+  color: #f5f5f7;
+  box-shadow: var(--dock-obsidian-menu-shadow);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .alert-card p {
+  color: #aeaeb2;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .alert-card div button:first-child {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .alert-card div button:first-child:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  dialog:not(.settings-frame, .call-menu)
+  .sheet
+  :is(.row, .rows, .field, textarea),
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_)
+  dialog:not(.settings-frame, .call-menu)
+  .sheet
+  :is(.row, .rows, .field, textarea) {
+  background: var(--dock-obsidian-item-bg);
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) dialog:not(.settings-frame) .sheet .pill.secondary,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_)
+  dialog:not(.settings-frame)
+  .sheet
+  .pill.secondary,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .save-actions .pill.secondary {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+  color: #f5f5f7;
+}
+:root[data-theme='dark']
+  .shell:not(#_):not(#_)
+  dialog:not(.settings-frame)
+  .sheet
+  .pill.secondary:hover:enabled,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_)
+  dialog:not(.settings-frame)
+  .sheet
+  .pill.secondary:hover:enabled,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .save-actions .pill.secondary:hover:enabled {
+  background: rgb(255 255 255 / 0.16);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) dialog .sheet .pill:disabled,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_) dialog .sheet .pill:disabled,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .save-actions .pill:disabled {
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(255 255 255 / 0.38);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close'],
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) form > div:first-child button,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_)
+  :is(dialog .sheet-head > .round[aria-label='Close'], .rail-head button[aria-label='Close panel']) {
+  background: rgb(255 255 255 / 0.09);
+  color: rgb(255 255 255 / 0.72);
+}
+:root[data-theme='dark'] .shell:not(#_):not(#_) dialog .sheet-head > .round[aria-label='Close']:hover,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) form > div:first-child button:hover,
+.shell:is(.conference, .compact-call:not(.telephone)):not(#_):not(#_)
+  :is(
+    dialog .sheet-head > .round[aria-label='Close'],
+    .rail-head button[aria-label='Close panel']
+  ):hover {
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+}
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) input,
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .date-time .choice-trigger {
+  background: var(--dock-obsidian-item-bg);
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+  color: #ffffff;
+}
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) input::placeholder {
+  color: rgb(255 255 255 / 0.46);
+  opacity: 1;
+}
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) input:focus {
+  background: rgb(255 255 255 / 0.11);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+}
+:root[data-theme='dark'] dialog.entry-form:not(#_):not(#_) .date-time .choice-trigger:hover {
+  background: var(--dock-obsidian-item-hover);
+}
+:root[data-theme='dark']
+  dialog.entry-form:not(#_):not(#_)
+  .date-time
+  .choice-trigger[aria-expanded='true'] {
+  background: var(--dock-obsidian-item-active);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+}
+/* In-call side panel inner rows share obsidian glass cells */
+.shell:not(#_):not(#_) .rail-body > button:not(.panel-primary),
+.shell:not(#_):not(#_) .timer-form button:not(.panel-primary) {
+  background: var(--dock-obsidian-item-bg);
+  box-shadow: inset 0 0 0 0.5px var(--dock-obsidian-item-border);
+}
+.shell:not(#_):not(#_) .rail-body > button:not(.panel-primary):hover:enabled,
+.shell:not(#_):not(#_) .timer-form button:not(.panel-primary):hover:enabled {
+  background: var(--dock-obsidian-item-hover);
+}
+.shell:not(#_):not(#_) .meeting-panel > .sheet-head,
+.shell:not(#_):not(#_) .meeting-panel > .rail-head {
+  background: transparent;
+}
+
+/* Unified Settings Frame shares exact dock obsidian glass in dark theme and calls */
+@media (min-width: 761px) {
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) dialog.settings-frame,
+  .shell:not(#_):not(#_):is(.conference, .compact-call:not(.telephone)) dialog.settings-frame {
+    --sidebar-bg: rgb(255 255 255 / 0.035);
+    --sidebar-line: rgb(255 255 255 / 0.09);
+    --sheet-bg: var(--dock-obsidian-modal-bg);
+    --surface: var(--dock-obsidian-modal-bg);
+    --row: rgb(255 255 255 / 0.06);
+    --field: rgb(255 255 255 / 0.06);
+    --card-border: rgb(255 255 255 / 0.09);
+    --rail-active-bg: rgb(255 255 255 / 0.12);
+    --rail-hover-bg: rgb(255 255 255 / 0.065);
+    --search-bg: rgb(255 255 255 / 0.065);
+    --control-bg: rgb(255 255 255 / 0.075);
+    --control-focus-ring: rgb(255 255 255 / 0.28);
+    --seg-active-bg: rgb(255 255 255 / 0.18);
+    --seg-active-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    box-shadow: var(--dock-obsidian-modal-shadow);
+  }
+}
+@media (max-width: 760px) {
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) dialog.settings-frame,
+  .shell:not(#_):not(#_):is(.conference, .compact-call:not(.telephone)) dialog.settings-frame {
+    --sheet-bg: var(--dock-obsidian-modal-bg);
+    --surface: var(--dock-obsidian-modal-bg);
+    --row: rgb(255 255 255 / 0.065);
+    --field: rgb(255 255 255 / 0.065);
+    --card-border: rgb(255 255 255 / 0.09);
+    --rail-hover-bg: rgb(255 255 255 / 0.065);
+    --rail-active-bg: rgb(255 255 255 / 0.12);
+    --control-bg: rgb(255 255 255 / 0.08);
+    --control-focus-ring: rgb(255 255 255 / 0.28);
+    --seg-active-bg: rgb(255 255 255 / 0.18);
+    --seg-active-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    -webkit-backdrop-filter: var(--dock-obsidian-modal-blur);
+    backdrop-filter: var(--dock-obsidian-modal-blur);
+    box-shadow: var(--dock-obsidian-modal-shadow);
+  }
+}
+.shell:not(#_):not(#_) .sheet-scroll .effects-sections {
+  background: linear-gradient(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.12)), #f4f4f7;
+  box-shadow: 0 0 0 6px #f4f4f7;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .sheet-scroll .effects-sections,
+.shell:not(#_):not(#_):is(.conference, .compact-call:not(.telephone)) .sheet-scroll .effects-sections,
+.shell:not(#_):not(#_) .meeting-panel .sheet-scroll .effects-sections {
+  background: linear-gradient(rgb(118 118 128 / 0.24), rgb(118 118 128 / 0.24)), #16161a;
+  box-shadow: 0 0 0 6px #16161a;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .effects-sections::before {
+  background: rgb(255 255 255 / 0.18);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .access-row.allowed .access-state {
+  color: var(--brand-light);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .access-row.blocked .access-state {
+  background: rgb(255 69 58 / 0.18);
+  color: #ff453a;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .error {
+  color: #ff453a;
+}
+
+/* ==========================================================================
+   4. Calls Screen Layout (Inward-Rounded Video Stage + Bottom Capsule Below)
+   ========================================================================== */
+.shell.workspace.with-preview:not(#_):not(#_) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 100dvh;
+  max-width: none;
+  overflow: hidden;
+  padding: 0;
+}
+:root[data-theme='light'] .shell.workspace.with-preview:not(#_):not(#_) {
+  --page: #f3f3f6;
+  background: #f3f3f6;
+}
+.shell.workspace.with-preview:not(#_):not(#_) > .home {
+  flex: none;
+  min-height: 0;
+  height: 56px;
+  padding: 0;
+  background: transparent;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .home-head {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 56px;
+  padding: 0 16px;
+  z-index: 8;
+}
+:root[data-theme='light'] .shell.workspace.with-preview:not(#_):not(#_) .home-head {
+  background: #f3f3f6;
+}
+@media (min-width: 801px) {
+  .shell.workspace.with-preview:not(#_):not(#_) {
+    padding-left: 104px;
+  }
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .shell.workspace.with-preview:not(#_):not(#_) {
+    padding-left: var(--side-w);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.workspace:not(#_):not(#_),
+  .shell.workspace:not(#_):not(#_) > .home,
+  .shell.workspace:not(#_):not(#_) .home-tabs,
+  .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    transition: none;
+  }
+}
+
+.shell.workspace.with-preview:not(#_):not(#_) > main {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) > main > .banner {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  translate: -50%;
+  margin: 0;
+  z-index: 6;
+  max-width: min(520px, calc(100% - 48px));
+  padding: 8px 14px;
+  font-size: 13.5px;
+  background: rgb(20 20 24 / 0.84);
+  color: #f5f5f7;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.36);
+}
+.shell.workspace.with-preview:not(#_):not(#_) > main > .banner button {
+  min-height: 28px;
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) > main > .banner button.round {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  background: rgb(255 255 255 / 0.12);
+}
+@media (hover: hover) {
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .banner button.round:hover {
+    background: rgb(255 255 255 / 0.22);
+  }
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .shell.workspace.with-preview:not(#_):not(#_) > main {
+    padding: 0 16px 16px 12px;
+  }
+}
+.shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  isolation: isolate;
+}
+.shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 32px;
+  overflow: hidden;
+  contain: paint;
+  background: transparent;
+}
+/* Single curved clip on .board prevents 1px subpixel corner seams against dark/light canvas edges. */
+.shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board > .tile.local {
+  --preview-avatar: min(128px, 22vmin);
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar,
+.shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar-popover {
+  width: var(--preview-avatar);
+  height: var(--preview-avatar);
+  translate: 0 0;
+}
+.shell:not(#_):not(#_) .tile > .avatar-popover > .avatar-editable {
+  position: relative;
+  inset: auto;
+  margin: 0;
+  translate: none;
+  width: 100%;
+  height: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .tile.local .tag {
+  top: 20px;
+  left: 20px;
+  translate: none;
+  max-width: min(320px, calc(100% - 40px));
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font: 500 14px/20px var(--font);
+  transition: background-color 180ms ease;
+}
+@media (hover: hover) {
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local .tag:hover {
+    background: rgb(0 15 10 / 0.74);
+  }
+}
+
+/* Floating glass status toast inside the video stage (Code copied, etc.) */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-toast {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 6;
+  max-width: min(460px, calc(100% - 140px));
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgb(28 28 30 / 0.78);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    0 8px 24px rgb(0 0 0 / 0.4);
+  color: #f5f5f7;
+  font: 500 13px/18px var(--font);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (max-width: 800px) {
+  /* Persistent floating header across mobile tabs; glass pill outlines appear only over Calls video preview */
+  .shell.workspace.with-preview:not(#_):not(#_) > .home {
+    height: 0;
+  }
+  .shell.workspace:not(#_):not(#_) .home-head,
+  :root[data-theme='light'] .shell.workspace:not(#_):not(#_) .home-head,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-head {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: auto;
+    min-height: 0;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: transparent;
+    z-index: 8;
+    pointer-events: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-head,
+  :root[data-theme='light'] .shell.workspace.with-preview:not(#_):not(#_) .home-head,
+  :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-head {
+    background: linear-gradient(180deg, rgb(0 0 0 / 0.32), transparent);
+  }
+  .shell.workspace:not(#_):not(#_) .home-head > * {
+    pointer-events: auto;
+  }
+  .shell.workspace:not(#_):not(#_) .home-brand {
+    height: 38px;
+    padding: 0 2px;
+    gap: 6px;
+    border-radius: 999px;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    color: var(--ink);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .home-brand {
+    color: #f5f5f7;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-brand,
+  :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-brand {
+    padding: 0 12px 0 8px;
+    background: rgb(18 18 22 / 0.58);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    backdrop-filter: blur(24px) saturate(175%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 6px 20px rgb(0 0 0 / 0.24);
+    color: #ffffff;
+  }
+  .shell.workspace:not(#_):not(#_) .home-brand .brand-home,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand .brand-home {
+    color: inherit;
+    font: 600 15px/20px var(--font);
+    gap: 7px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-brand img {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-menu > button,
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-menu > button {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    border-radius: 50%;
+    color: rgb(255 255 255 / 0.88);
+    background: transparent;
+  }
+  .shell.workspace:not(#_):not(#_) .home-actions {
+    align-items: center;
+    gap: 8px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-actions > button,
+  .shell.workspace:not(#_):not(#_) .home-actions > .menu-anchor > button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    color: rgb(29 29 31 / 0.82);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .home-actions > button,
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .home-actions
+    > .menu-anchor
+    > button {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    color: rgb(255 255 255 / 0.88);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-actions > button,
+  .shell.workspace.with-preview:not(#_):not(#_) .home-actions > .menu-anchor > button,
+  :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-actions > button,
+  :root[data-theme='dark']
+    .shell.workspace.with-preview:not(#_):not(#_)
+    .home-actions
+    > .menu-anchor
+    > button {
+    background: rgb(18 18 22 / 0.58);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    backdrop-filter: blur(24px) saturate(175%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 6px 20px rgb(0 0 0 / 0.24);
+    color: #ffffff;
+  }
+  .shell.workspace:not(#_):not(#_) .home-actions .icon {
+    width: 19px;
+    height: 19px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-actions .home-profile,
+  :root[data-theme='dark']
+    .shell.workspace:not(.with-preview):not(#_):not(#_)
+    .home-actions
+    .home-profile {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    margin-left: 0;
+    border-radius: 50%;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-actions .home-profile,
+  :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-actions .home-profile {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    padding: 2px;
+    margin-left: 0;
+    border-radius: 50%;
+    background: rgb(18 18 22 / 0.58);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    backdrop-filter: blur(24px) saturate(175%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.18),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 6px 20px rgb(0 0 0 / 0.24);
+    color: #ffffff;
+  }
+  .shell.workspace:not(#_):not(#_) .home-actions .home-profile > img,
+  .shell.workspace:not(#_):not(#_) .home-actions .home-profile > span:not(.icon),
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions .home-profile > img,
+  :root[data-theme='dark']
+    .shell.workspace:not(#_):not(#_)
+    .home-actions
+    .home-profile
+    > span:not(.icon) {
+    border: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main {
+    position: fixed;
+    inset: 0;
+    padding: 0;
+    z-index: 1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
+    gap: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board {
+    border-radius: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board > .tile.local {
+    --preview-avatar: min(30vw, 124px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local .tag {
+    top: calc(60px + env(safe-area-inset-top));
+    left: 14px;
+    translate: none;
+    max-width: calc(100% - 28px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar,
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar-popover {
+    width: var(--preview-avatar);
+    height: var(--preview-avatar);
+    translate: 0 -32px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local .avatar strong {
+    font-size: clamp(32px, 8vw, 46px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-toast {
+    top: calc(60px + env(safe-area-inset-top));
+  }
+}
+@media (max-height: 500px) {
+  .shell.workspace.with-preview:not(#_):not(#_) {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > .home {
+    height: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .home-tabs {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   5. Antigravity Obsidian Morphing Dock (.preview-dock)
+   ========================================================================== */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock-slot {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 60px;
+  display: flex;
+  justify-content: center;
+  z-index: 6;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: max-content;
+  max-width: min(100%, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 30px;
+  background: rgb(16 16 20 / 0.9);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  backdrop-filter: blur(36px) saturate(165%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 16px 40px rgb(0 0 0 / 0.52);
+  transition:
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock.morphed {
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.13),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 24px 56px rgb(0 0 0 / 0.62);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-status {
+  position: absolute;
+  inset: auto auto 0 0;
+  translate: -50% 0;
+  z-index: 14;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(18 18 22 / 0.84);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 8px 24px rgb(0 0 0 / 0.42);
+  color: #f5f5f7;
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Antigravity monochrome obsidian button palette inside PreviewDock */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button {
+  background: rgb(255 255 255 / 0.075);
+  color: #f5f5f7;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button:hover:enabled {
+  background: rgb(255 255 255 / 0.14);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control {
+  background: rgb(255 255 255 / 0.075);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child {
+  background: transparent;
+  box-shadow: none;
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child .icon,
+.choice-trigger > .icon:last-child {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .split-control
+  button:first-child[aria-expanded='true']
+  .icon,
+.choice-trigger[aria-expanded='true'] > .icon:last-child {
+  transform: rotate(180deg);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .split-control
+  button:first-child[aria-expanded='true'],
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-row
+  button[aria-expanded='true']:not(.dock-primary) {
+  background: rgb(255 255 255 / 0.18);
+  color: #ffffff;
+}
+/* Keep off/muted Mic & Camera buttons neutral obsidian glass; the icon itself animates red with slash */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control.stopped button:last-child {
+  background: rgb(255 255 255 / 0.075);
+  color: #ff453a;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .split-control.stopped
+  button:last-child:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+  background: transparent;
+  box-shadow: none;
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+/* On desktop & tablet (>= 801px), every option in More (Audio/Video pickers, Effects,
+   Permissions/Privacy in sidebar, Settings in profile) is already visible on screen.
+   Keep the button only on phones and short landscape viewports. */
+@media (min-width: 801px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+    display: none;
+  }
+}
+
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: auto;
+  pointer-events: auto;
+}
+
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-sep {
+  width: 1px;
+  height: 24px;
+  flex: none;
+  background: rgb(255 255 255 / 0.16);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mid-sep,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-mobile {
+  display: none;
+}
+
+/* Inline six-digit code & Dial pill inside the capsule */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form:focus-within {
+  background: rgb(255 255 255 / 0.15);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form > .icon {
+  width: 16px;
+  height: 16px;
+  color: rgb(255 255 255 / 0.6);
+  flex: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form input {
+  width: 156px;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font: 500 14px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  box-shadow: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form input::placeholder {
+  color: rgb(255 255 255 / 0.52);
+  opacity: 1;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial {
+  width: auto;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 18px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 13px/18px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial .icon {
+  width: 16px;
+  height: 16px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial:disabled {
+  background: rgb(255 255 255 / 0.1);
+  color: rgb(255 255 255 / 0.42);
+  cursor: default;
+}
+
+/* Shortcuts inside the capsule: Your code pill + Share + Use invite + Nearby */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own {
+  width: auto;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  gap: 0;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+  font: 600 13.5px/18px var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 300ms var(--spring-snappy);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  overflow: hidden;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own-track.measured {
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  padding-inline: 1px;
+  white-space: nowrap;
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own-track.measured
+  .copy-own-state {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own-track:not(.measured)
+  .copy-own-done {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own-track.measured
+  .copy-own-code {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  filter: blur(0);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own-track.measured
+  .copy-own-done {
+  opacity: 0;
+  transform: translate(-50%, calc(-50% + 7px)) scale(0.9);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own.copied
+  .copy-own-track.measured
+  .copy-own-code {
+  opacity: 0;
+  transform: translate(-50%, calc(-50% - 7px)) scale(0.9);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .call-shortcuts
+  .copy-own.copied
+  .copy-own-track.measured
+  .copy-own-done {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own b {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own .icon {
+  width: 15px;
+  height: 15px;
+  color: rgb(255 255 255 / 0.72);
+  transition: color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own.copied {
+  background: rgb(52 211 153 / 0.22);
+  color: #a7f3d0;
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.42);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own.copied .icon {
+  color: var(--brand-light);
+}
+
+/* Direct call mode buttons when Self-hosted signaling is off */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill {
+  width: auto;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  gap: 7px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+  font: 500 13.5px/18px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill .icon {
+  width: 17px;
+  height: 17px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill.dock-primary {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   6. Integrated Upward-Morphing PreviewDock Trays (true height morph, zero flash)
+   ========================================================================== */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-collapse {
+  width: 0;
+  min-width: 100%;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin-bottom: 0;
+  transition:
+    height 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 190ms ease;
+  will-change: height, opacity;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-collapse.open {
+  opacity: 1;
+  margin-bottom: 8px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 4px 4px 10px;
+  margin-bottom: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  color: #f5f5f7;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray > * {
+  animation: dock-tray-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes dock-tray-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-connect-error {
+  order: 2;
+  flex: 1 0 100%;
+  margin: 4px 4px 0;
+  color: #ff6961;
+  font: 500 12px/16px var(--font);
+  text-align: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-collapse,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child .icon,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own-track,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own-state,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-swap-item,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-status,
+  .choice-trigger > .icon:last-child {
+    transition: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray > * {
+    animation: none;
+  }
+}
+/* Single clean horizontal row inside Audio/Video tray — never drops an orphan gear onto row 2 */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar:not(.stacked) {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  height: auto;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar .menu-anchor {
+  flex: 1 1 160px;
+  min-width: 0;
+  width: auto;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar .choice-trigger,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar > button {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.075);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  color: #f5f5f7;
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+  flex: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar .choice-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-tray
+  .device-bar
+  .choice-trigger
+  > span:not(.icon) {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-tray
+  .device-bar
+  > button:hover:enabled,
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-tray
+  .device-bar
+  .choice-trigger:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-tray
+  .device-bar
+  > button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 0.18);
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar .choice-trigger .icon,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar > button .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar .gear {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* Shared tray header & close button primitives (identical spacing across Share, Join, Nearby & Effects) */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-head,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .near-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  margin: 0 0 10px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-light);
+  flex: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title strong {
+  font: 600 13.5px/18px var(--font);
+  color: #ffffff;
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title span {
+  font: 400 12.5px/16px var(--font);
+  color: rgb(255 255 255 / 0.58);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title span.positive {
+  color: var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-close,
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .near-panel
+  button[aria-label='Close Nearby'] {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: rgb(255 255 255 / 0.09);
+  color: rgb(255 255 255 / 0.78);
+  box-shadow: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-close:hover,
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .near-panel
+  button[aria-label='Close Nearby']:hover {
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-close .icon,
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .near-panel
+  button[aria-label='Close Nearby']
+  .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Inline Share link & Join a call trays inside the morphed dock */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 0;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  color: #ffffff;
+  font: 400 13.5px/18px var(--font);
+  outline: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-input:focus {
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-input::placeholder {
+  color: rgb(255 255 255 / 0.48);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill {
+  flex: none;
+  width: auto;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 14px;
+  gap: 6px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+  transition:
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 300ms var(--spring-snappy);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-swap {
+  display: inline-grid;
+  place-items: center;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-swap-item {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-swap-done {
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-link-pill.copied .copy-swap-idle {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .copy-link-pill.copied .copy-swap-done {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill:hover:enabled {
+  background: rgb(255 255 255 / 0.16);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill.primary {
+  background: var(--green);
+  color: var(--on-green);
+  box-shadow: none;
+  font-weight: 600;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill.primary:hover:enabled {
+  background: var(--brand-press);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill.primary:disabled {
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(255 255 255 / 0.36);
+  cursor: default;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill.copied {
+  background: rgb(52 211 153 / 0.2);
+  color: #a7f3d0;
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.4);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill .icon {
+  width: 15px;
+  height: 15px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-error {
+  margin: 8px 2px 0;
+  color: #ff6961;
+  font: 500 12.5px/17px var(--font);
+}
+
+/* Compact full-width Effects studio tray inside the morphed dock */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-tray {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.07);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-seg > button {
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: rgb(255 255 255 / 0.65);
+  font: 500 12.5px/16px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-seg > button:hover {
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-seg > button[aria-selected='true'] {
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-toggles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
+  color: rgb(255 255 255 / 0.8);
+  font: 500 12px/16px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-chip-toggle:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-chip-toggle > i {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.22);
+  transition: background-color 160ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-chip-toggle > i::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 160ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-chip-toggle[aria-checked='true'] > i {
+  background: var(--green);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-chip-toggle[aria-checked='true']
+  > i::after {
+  transform: translateX(12px);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-body.has-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 3px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-sample {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-sample-stack {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-sample .sample-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0;
+  border-radius: 0;
+  overflow: hidden;
+  box-shadow: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-effects-sample
+  .sample-preview
+  figcaption {
+  display: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-live-video,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame .portrait-live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  pointer-events: none;
+  z-index: 2;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-live-video.ready,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame .portrait-live.ready {
+  opacity: 1;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-live-video.mirror {
+  transform: scaleX(-1);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-sample-label {
+  font: 500 11.5px/14px var(--font);
+  color: rgb(255 255 255 / 0.56);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-panel {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 180ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-panel.bypassed {
+  opacity: 0.42;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-picker.compact {
+  gap: 10px;
+  max-height: min(60dvh, 470px);
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-section {
+  gap: 6px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-section-head {
+  color: rgb(255 255 255 / 0.56);
+  font-size: 11px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card:hover,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card[aria-pressed='true'],
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card[aria-pressed='true']:hover {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card {
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card:hover {
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-thumb {
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-thumb .icon {
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card[aria-pressed='true'] {
+  color: var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-card[aria-pressed='true'] .bg-thumb {
+  box-shadow: 0 0 0 2px var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-control-row {
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  padding: 6px 10px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-blur-row label,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-control-label {
+  color: rgb(255 255 255 / 0.78);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-blur-row label b {
+  color: rgb(255 255 255 / 0.54);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-color-dot {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.24);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-color-dot[aria-pressed='true'],
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-color-dot.active {
+  box-shadow:
+    0 0 0 2px #141917,
+    0 0 0 4px var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-action-pill {
+  background: rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-action-pill:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-action-pill.subtle {
+  background: transparent;
+  color: rgb(255 255 255 / 0.6);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-filters-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+  padding: 3px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-appearance-grid.bypassed {
+  opacity: 0.42;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 0.72);
+  font: 500 11.5px/14px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  transition: box-shadow 140ms ease;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame canvas,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame .portrait-sample.mirror,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame img.mirror {
+  transform: scaleX(-1);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-frame .icon {
+  width: 18px;
+  height: 18px;
+  color: rgb(255 255 255 / 0.72);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-thumb-btn[aria-pressed='true'] {
+  color: var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-thumb-btn[aria-pressed='true']
+  .dock-thumb-frame {
+  box-shadow: 0 0 0 2px var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-item input[type='range'] {
+  flex: 1;
+  width: 100%;
+  accent-color: var(--brand-light);
+  height: 4px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mini-pill {
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  gap: 5px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+  font: 500 12px/16px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mini-pill:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mini-pill.subtle {
+  background: transparent;
+  color: rgb(255 255 255 / 0.6);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mini-pill .icon {
+  width: 13px;
+  height: 13px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-appearance-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-appearance-grid .reset-btn {
+  align-self: flex-end;
+  margin-top: 2px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 500 12px/15px var(--font);
+  color: rgb(255 255 255 / 0.78);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-meta b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.54);
+}
+
+/* Full-width NearbyPanel inside the morphed dock tray (uses shared .dock-tray padding & close button) */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray.nearby-tray {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f5f5f7;
+  max-height: min(50dvh, 320px);
+  overflow-y: auto;
+  overflow-x: visible;
+  text-align: left;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .near-title {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .near-title > .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-light);
+  flex: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel h1 {
+  color: #ffffff;
+  font: 600 13.5px/18px var(--font);
+  margin: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .near-title > button {
+  margin-inline-start: auto;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 10px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form > p:first-of-type {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: rgb(255 255 255 / 0.66);
+  font: 400 12.5px/17px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form > label {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  color: rgb(255 255 255 / 0.76);
+  font: 500 12px/15px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  background: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+  border-radius: 12px;
+  border: 0;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.14);
+  font: 400 13.5px/18px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel input:focus {
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form > button.new-action {
+  grid-column: 2;
+  grid-row: 2;
+  width: auto;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 16px;
+  gap: 7px;
+  border-radius: 12px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 13px/18px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .near-panel
+  form
+  > button.new-action:hover:enabled {
+  background: var(--brand-press);
+}
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .near-panel
+  form
+  > button.new-action:disabled {
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(255 255 255 / 0.4);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form > p:last-of-type {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: rgb(255 255 255 / 0.48);
+  font: 400 11.5px/16px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel p {
+  color: rgb(255 255 255 / 0.68);
+  font: 400 12.5px/17px var(--font);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .neighbour {
+  background: rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel .near-progress button {
+  background: rgb(255 255 255 / 0.14);
+  color: #ffffff;
+}
+
+/* Full-width More menu inside the morphed dock tray (horizontal grid, zero empty right void) */
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-menu .preflight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 8px 8px;
+  gap: 8px;
+  font: 500 12px/16px var(--font);
+  color: rgb(255 255 255 / 0.72);
+  background: transparent;
+  border-bottom: 0.5px solid rgb(255 255 255 / 0.1);
+  border-radius: 10px 10px 0 0;
+  margin: 0;
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-menu .preflight-row:hover {
+  background: rgb(255 255 255 / 0.06);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .preflight-statuses {
+  display: contents;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  color: #f5f5f7;
+  font: 500 13px/18px var(--font);
+  white-space: nowrap;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button:hover:enabled {
+  background: rgb(255 255 255 / 0.13);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-light);
+  flex: none;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-dot,
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-enc {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-dot > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.4);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-dot.good > i {
+  background: var(--brand-light);
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-dot.bad > i {
+  background: #ff453a;
+}
+.shell.workspace.with-preview:not(#_):not(#_) .preview-dock .status-enc .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--brand-light);
+}
+@media (max-width: 680px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray-title span {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-bar {
+    flex-wrap: wrap;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-inline-input {
+    flex: 1 0 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-action-pill {
+    flex: 1 1 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-tray .dock-tray-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-tray .dock-seg {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    width: 100%;
+    padding: 2px;
+    border-radius: 10px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-tray .dock-seg > button {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 6px;
+    border-radius: 8px;
+    justify-content: center;
+    font-size: 12.5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-tray .dock-tray-close {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-toggles {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-inline-start: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-toggles .dock-chip-toggle {
+    width: 100%;
+    height: 34px;
+    min-height: 34px;
+    justify-content: space-between;
+    padding: 0 10px 0 12px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-body,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-body.has-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+    padding: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-panel {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-effects-sample {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-filters-strip {
+    display: grid;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 104px;
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    padding: 3px 2px 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    touch-action: pan-x;
+    scrollbar-width: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-filters-strip .dock-thumb-btn {
+    scroll-snap-align: start;
+    touch-action: pan-x;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-filters-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-appearance-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    padding: 4px 2px 2px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-item {
+    width: 100%;
+    gap: 8px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-meta {
+    font: 500 13px/18px var(--font);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-slider-item input[type='range'] {
+    width: 100%;
+    margin: 0;
+    touch-action: pan-x;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-appearance-grid .reset-btn {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 10px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form {
+    grid-template-columns: 1fr;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel form > button.new-action {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button {
+    justify-content: flex-start;
+  }
+}
+
+/* ==========================================================================
+   7. Responsive Breakpoints for PreviewDock (Tablet, Phone PWA, Short Landscape)
+   ========================================================================== */
+@media (max-width: 1120px) and (min-width: 801px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock-slot {
+    height: auto;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    translate: none;
+    border-radius: 24px;
+    padding: 7px;
+  }
+  /* Structured full-width 2-row Audio & Video option trays on mobile (zero orphan gear icons) */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar:not(.stacked) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-audio:not(.stacked)
+    > .menu-anchor:first-child {
+    grid-column: 1 / -1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-video:not(.stacked) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-video:not(.stacked)
+    > .menu-anchor:first-child {
+    grid-column: 1 / -1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    > .menu-anchor {
+    width: 100%;
+    flex: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    > button:not(.gear) {
+    width: 100%;
+    justify-content: center;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    .gear {
+    width: 38px;
+    min-width: 38px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-sep {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-connect {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+}
+
+/* Mobile Portrait PWA: unified floating obsidian-glass dock (Call Controls + Merged Nav Bar) */
+@media (max-width: 800px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock-slot {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: auto;
+    height: auto;
+    display: flex;
+    justify-content: center;
+    z-index: 7;
+    pointer-events: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    translate: none;
+    width: 100%;
+    max-width: 416px;
+    pointer-events: auto;
+    padding: 8px 8px 6px;
+    border-radius: 26px;
+    background: rgb(16 16 20 / 0.78);
+    -webkit-backdrop-filter: blur(34px) saturate(185%);
+    backdrop-filter: blur(34px) saturate(185%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 18px 44px rgb(0 0 0 / 0.46);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock.morphed {
+    border-radius: 24px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .bg-picker.compact {
+    max-height: min(44dvh, 340px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .near-panel {
+    max-height: min(40dvh, 260px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-mobile {
+    display: flex;
+  }
+  /* Structured full-width 2-row Audio & Video option trays on mobile (zero orphan gear icons) */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-tray .device-bar:not(.stacked) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-audio:not(.stacked)
+    > .menu-anchor:first-child {
+    grid-column: 1 / -1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-video:not(.stacked) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar.device-bar-video:not(.stacked)
+    > .menu-anchor:first-child {
+    grid-column: 1 / -1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    > .menu-anchor {
+    width: 100%;
+    flex: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    > button:not(.gear) {
+    width: 100%;
+    justify-content: center;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-tray
+    .device-bar:not(.stacked)
+    .gear {
+    width: 38px;
+    min-width: 38px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    row-gap: 5px;
+    column-gap: 6px;
+    width: 100%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-connect,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts {
+    display: contents;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form {
+    width: 100%;
+    height: 40px;
+    padding: 3px 3px 3px 11px;
+    gap: 6px;
+    border-radius: 20px;
+    background: rgb(255 255 255 / 0.11);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form input {
+    flex: 1 1 70px;
+    width: auto;
+    height: 34px;
+    font-size: 14px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 11px;
+    border-radius: 17px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own {
+    order: 2;
+    flex: none;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 11px;
+    border-radius: 20px;
+    font-size: 13px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill {
+    flex: 1 1 auto;
+    justify-content: center;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  /* Clean row break between Row 1 (Dial & Code) and Row 2 (Media & Quick Actions) */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-sep {
+    display: block;
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    height: 0;
+    margin: 0;
+    background: transparent;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-media {
+    order: 4;
+    flex: none;
+    gap: 6px;
+  }
+  /* Crisp vertical divider visually separating Media controls from Connect & More actions */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-mid-sep {
+    display: block;
+    order: 5;
+    width: 1px;
+    height: 20px;
+    flex: none;
+    margin-inline: auto;
+    background: rgb(255 255 255 / 0.14);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts > button:not(.copy-own) {
+    order: 6;
+    flex: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+    order: 7;
+    flex: none;
+    width: 34px;
+    margin-inline-start: 0;
+  }
+  /* Simplify split controls into crisp circular buttons on mobile; device pickers live in More tray */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control.stopped {
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:last-child {
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .icon {
+    width: 19px;
+    height: 19px;
+  }
+  /* Integrated Navigation Bar merged into the bottom of the dock */
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgb(255 255 255 / 0.1);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 6px;
+    border-radius: 19px;
+    background: transparent;
+    box-shadow: none;
+    color: rgb(255 255 255 / 0.64);
+    font: 600 12.5px/16px var(--font);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button:active:enabled {
+    scale: 0.96;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button .icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: inherit;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button[aria-pressed='true'] {
+    background: rgb(255 255 255 / 0.14);
+    color: #ffffff;
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .dock-nav
+    > button[aria-pressed='true']
+    .icon {
+    color: var(--brand-light);
+  }
+}
+
+@media (max-width: 440px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_):not(#_)
+    .preview-dock
+    .call-entry
+    form
+    .dock-dial
+    span:not(.icon) {
+    display: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial {
+    width: 34px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 390px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+    column-gap: 5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-media {
+    gap: 5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:last-child {
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own {
+    height: 40px;
+    min-height: 40px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+    width: 32px;
+  }
+}
+
+@media (max-width: 350px) and (min-height: 501px) {
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock-slot {
+    left: 8px;
+    right: 8px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
+    padding: 7px 7px 5px;
+    border-radius: 24px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+    row-gap: 4px;
+    column-gap: 3px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-media {
+    gap: 3px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:last-child {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct {
+    gap: 4px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-direct .dock-pill .icon {
+    width: 14px;
+    height: 14px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+    width: 28px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .icon {
+    width: 17px;
+    height: 17px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav {
+    margin-top: 6px;
+    padding-top: 6px;
+    gap: 2px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button {
+    height: 35px;
+    min-height: 35px;
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 11.5px;
+    border-radius: 17px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-nav > button .icon {
+    width: 15px;
+    height: 15px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs {
+    left: 8px;
+    right: 8px;
+    height: 44px;
+    gap: 2px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs .icon {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+/* Short landscape viewports (520x360, 568x320, 667x375): full-bleed canvas + compact floating dock */
+@media (max-height: 500px) {
+  .shell.workspace.with-preview:not(#_):not(#_) > main {
+    position: fixed;
+    inset: 0;
+    padding: 0;
+    z-index: 1;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
+    gap: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board {
+    border-radius: 0;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) > main > .stage > .board > .tile.local {
+    --preview-avatar: clamp(68px, 24dvh, 96px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar,
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local > .avatar-popover {
+    width: var(--preview-avatar);
+    height: var(--preview-avatar);
+    translate: 0 -8px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .tile.local .tag {
+    top: calc(56px + env(safe-area-inset-top));
+    left: 14px;
+    translate: none;
+    max-width: calc(100% - 28px);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock-slot {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    height: auto;
+    display: flex;
+    justify-content: center;
+    z-index: 6;
+    pointer-events: none;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    translate: none;
+    pointer-events: auto;
+    padding: 5px 6px;
+    border-radius: 22px;
+    max-width: 100%;
+    background: rgb(16 16 20 / 0.78);
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row.controls {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-group,
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts {
+    gap: 5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row button {
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control {
+    border-radius: 18px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child {
+    width: 24px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:last-child {
+    width: 36px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form {
+    height: 36px;
+    padding: 3px 3px 3px 8px;
+    gap: 5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form input {
+    width: clamp(112px, 22vw, 144px);
+    height: 30px;
+    font-size: 13px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form .dock-dial {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-shortcuts .copy-own {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-row .dock-more {
+    width: 28px;
+  }
+  .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ==========================================================================
+   8. Animated In-App Picture-in-Picture (Active Camera/Mic on Meetings & Contacts)
+   ========================================================================== */
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage {
+  position: fixed;
+  inset: auto 24px 24px auto;
+  width: 272px;
+  height: 170px;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+  display: block;
+  border-radius: 20px;
+  overflow: hidden;
+  z-index: 9;
+  cursor: pointer;
+  background: #0c0d10;
+  box-shadow:
+    0 0 0 1px rgb(17 24 39 / 0.14),
+    0 18px 44px rgb(0 0 0 / 0.26);
+  transition: box-shadow 200ms ease;
+}
+:root[data-theme='dark'] .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.16),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 18px 48px rgb(0 0 0 / 0.56);
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage > .stage,
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .board,
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  padding: 0;
+  margin: 0;
+  gap: 0;
+  border-radius: inherit;
+  box-shadow: none;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local .tag,
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local .avatar-overlay {
+  display: none;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local > .avatar,
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local > .avatar-popover {
+  width: 56px;
+  height: 56px;
+  translate: 0 -14px;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local .avatar strong {
+  font-size: 22px;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.24) 0%, transparent 36%, rgb(0 0 0 / 0.42) 100%);
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-expand {
+  pointer-events: auto;
+  align-self: flex-end;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(18 18 22 / 0.68);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+  color: #ffffff;
+  transition:
+    background-color 160ms ease,
+    scale 240ms var(--spring-snappy);
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-expand .icon {
+  width: 14px;
+  height: 14px;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions {
+  pointer-events: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(18 18 22 / 0.72);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    scale 240ms var(--spring-snappy);
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button .icon {
+  width: 15px;
+  height: 15px;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button.stopped {
+  color: #ff453a;
+}
+.shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button.pip-close {
+  background: transparent;
+  color: rgb(255 255 255 / 0.72);
+}
+@media (hover: hover) {
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-expand:hover,
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button:hover:enabled {
+    background: rgb(255 255 255 / 0.2);
+    color: #ffffff;
+  }
+  .shell.workspace.with-pip:not(#_):not(#_)
+    > main.pip-stage
+    .pip-actions
+    > button.stopped:hover:enabled {
+    color: #ff453a;
+  }
+}
+.shell.workspace.with-pip:not(#_):not(#_)
+  > main.pip-stage
+  :is(.pip-expand, .pip-actions > button):active:enabled {
+  scale: 0.94;
+}
+@media (max-width: 800px) {
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage {
+    right: 12px;
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    width: 138px;
+    height: 186px;
+    border-radius: 18px;
+  }
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local > .avatar,
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .tile.local > .avatar-popover {
+    width: 48px;
+    height: 48px;
+    translate: 0 -12px;
+  }
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+  .shell.workspace.with-pip:not(#_):not(#_) > main.pip-stage .pip-actions > button .icon {
+    width: 14px;
+    height: 14px;
+  }
+}

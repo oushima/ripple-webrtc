@@ -38,6 +38,7 @@
     "@tensorflow/tfjs-core": "4.22.0",
     "fflate": "0.8.4",
     "lucide": "1.93.0",
+    "motion": "^15.0.3",
     "vue": "3.6.0-rc.19"
   },
   "devDependencies": {

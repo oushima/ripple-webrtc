@@ -3,7 +3,6 @@ import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { Smile, ArrowUp, ImagePlay } from 'lucide'
 import Icon from './Icon.vue'
 import { stickers, type Messages } from './messages'
-import symbols from './faces.svg?raw'
 
 const props = defineProps<{ messages: Messages }>()
 const { log, draft, error, sending, unread, open } = props.messages
@@ -69,8 +68,6 @@ function face(index: number) {
 </script>
 <template>
   <div class="chat">
-    <!-- Only the hash-pinned local sprite is inserted. Peer text is interpolated. -->
-    <div class="symbols" aria-hidden="true" v-html="symbols"></div>
     <div ref="scroll" class="conversation" role="log" aria-label="Call messages" aria-live="polite">
       <p v-if="!log.length" class="chat-empty">
         <svg

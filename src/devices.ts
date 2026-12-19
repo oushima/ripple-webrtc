@@ -11,6 +11,7 @@ import {
 import { useAudioDevices } from './audioDevices'
 import { cameraBudget, defaultQuality, type CameraMode } from './quality'
 import { appleMobile, processVideo, type Effect } from './effects'
+import { SCENES, STUDIO_DEFAULT_COLOR, sceneById, type AnimatedId, type SceneId } from './backgrounds'
 import type { DeviceState, MediaKind } from './call'
 
 const permissions = { audio: 'microphone', video: 'camera' } as const
@@ -28,10 +29,14 @@ export function useDevices(
   const state = reactive<Record<MediaKind, DeviceState>>({ audio: 'off', video: 'off' })
   const grants = reactive<Record<MediaKind, string>>({ audio: 'Unknown', video: 'Unknown' })
   const preview = shallowRef<MediaStream>()
+  const rawVideo = shallowRef<MediaStream>()
   const effectsEnabled = ref(true)
   const effect = ref<Effect>('Original'),
     blur = ref(12),
-    facing = ref<'user' | 'environment'>('user')
+    facing = ref<'user' | 'environment'>('user'),
+    sceneId = ref<SceneId>(SCENES[0].id),
+    studioColor = ref<string>(STUDIO_DEFAULT_COLOR),
+    animatedId = ref<AnimatedId>('silk-wave')
   const touch = reactive({ Polish: 0, Lighting: 0, Warmth: 0 })
   const touched = () => !!(touch.Polish || touch.Lighting || touch.Warmth)
   function adjust(key: keyof typeof touch, value: number) {
@@ -193,6 +198,8 @@ export function useDevices(
       const input = mode.value === 'raw' ? raw.video : filtered
       if (preview.value?.getVideoTracks()[0] !== input)
         preview.value = input ? new MediaStream([input]) : undefined
+      if (rawVideo.value?.getVideoTracks()[0] !== raw.video)
+        rawVideo.value = raw.video ? new MediaStream([raw.video]) : undefined
     }
     const capture = raw[kind]
     if (capture)
@@ -318,7 +325,28 @@ export function useDevices(
     }
     pipeline.adjust({ ...touch })
     if (next === 'Aura') pipeline.setShade(shade)
-    void pipeline.set(next, photo)
+    void pipeline.set(next, {
+      file: photo,
+      sceneFile: sceneById(sceneId.value).file,
+      studioColor: studioColor.value,
+      animatedId: animatedId.value,
+    })
+  }
+  function applyScene(id: SceneId) {
+    sceneId.value = id
+    applyEffect('Scene')
+  }
+  function applyStudio(color?: string) {
+    if (color) studioColor.value = color
+    applyEffect('Studio')
+  }
+  function setStudioColor(color: string) {
+    studioColor.value = color
+    if (effect.value === 'Studio' && effectsEnabled.value) pipeline?.setStudioColor(color)
+  }
+  function applyAnimated(id: AnimatedId) {
+    animatedId.value = id
+    applyEffect('Animated')
   }
   async function toggle(
     kind: MediaKind,
@@ -624,6 +652,7 @@ export function useDevices(
     retuneAudio,
     canFlip,
     preview,
+    rawVideo,
     micTrack: () => raw.audio,
     mode,
     cameraRate,
@@ -637,6 +666,13 @@ export function useDevices(
     retryCamera,
     close,
     applyEffect,
+    applyScene,
+    applyStudio,
+    setStudioColor,
+    applyAnimated,
+    sceneId,
+    studioColor,
+    animatedId,
     effectsEnabled,
     setEffectsEnabled,
     discardPhoto: () => {

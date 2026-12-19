@@ -70,7 +70,7 @@ test('the eight filters and three backgrounds preview one local portrait without
     .poll(async () => (await detail(page)).face.warmth)
     .toBeGreaterThan(original.face.warmth + 5)
   await expect(sample).toBeInViewport({ ratio: 0.99 })
-  await button(page, 'Natural').click()
+  await button(page, 'None').click()
   await expect.poll(() => detail(page)).toEqual(original)
   await button(page, 'Backgrounds').click()
   await button(page, 'Blur').click()

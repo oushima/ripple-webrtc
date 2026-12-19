@@ -42,7 +42,9 @@ onBeforeUnmount(() => {
     <div class="near-title">
       <Icon :icon="Radar" />
       <h1>Nearby</h1>
-      <button type="button" aria-label="Close Nearby" @click="emit('close')"><Icon :icon="X" /></button>
+      <button type="button" class="dock-tray-close" aria-label="Close Nearby" @click="emit('close')">
+        <Icon :icon="X" />
+      </button>
     </div>
     <p v-if="!supported">
       This browser needs location support and a secure connection. You can still dial a code.

@@ -33,7 +33,7 @@ func label(name string) string {
 		return -1
 	}, name)
 	runes := []rune(strings.TrimSpace(clean))
-	return string(runes[:min(32, len(runes))])
+	return string(runes[:min(65, len(runes))])
 }
 
 type directory struct {

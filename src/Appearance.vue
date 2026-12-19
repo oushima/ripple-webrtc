@@ -1,25 +1,14 @@
 <script setup lang="ts" vapor>
 import type { useDevices } from './devices'
 import PortraitSample from './PortraitSample.vue'
+import { FILTERS, filterSettings, type FilterPreset } from './filters'
 const props = defineProps<{ devices: ReturnType<typeof useDevices> }>()
-const filters = [
-  ['Natural', 0, 0, 0],
-  ['Soft', 60, 10, 5],
-  ['Studio', 15, 38, 12],
-  ['Golden', 10, 10, 75],
-  ['Daylight', 0, 25, 0],
-  ['Glow', 60, 36, 32],
-  ['Sunset', 28, 18, 98],
-  ['Portrait', 32, 8, 24],
-] as const
 const { touch, adjust, reset } = props.devices
-function settings([, Polish, Lighting, Warmth]: (typeof filters)[number]) {
-  return { Polish, Lighting, Warmth }
-}
-const selected = (v: (typeof filters)[number]) =>
+const selected = (v: FilterPreset) =>
   v[1] === touch.Polish && v[2] === touch.Lighting && v[3] === touch.Warmth
-function apply(v: (typeof filters)[number]) {
-  Object.assign(touch, settings(v))
+function apply(v: FilterPreset) {
+  const next = selected(v) && v[0] !== 'None' ? FILTERS[0] : v
+  Object.assign(touch, filterSettings(next))
   props.devices.applyEffect(props.devices.effect.value)
 }
 </script>
@@ -29,12 +18,12 @@ function apply(v: (typeof filters)[number]) {
     <div class="choices">
       <button
         type="button"
-        v-for="v in filters"
+        v-for="v in FILTERS"
         :key="v[0]"
         :aria-pressed="selected(v)"
         @click="apply(v)"
       >
-        <span class="sample-thumb"><PortraitSample :settings="settings(v)" /></span>
+        <span class="sample-thumb"><PortraitSample :settings="filterSettings(v)" /></span>
         {{ v[0] }}
       </button>
     </div>

@@ -161,7 +161,7 @@ export function useDial(
           }
           request = m.id
           peer.value = m.number
-          callerName.value = typeof m.name === 'string' ? m.name.slice(0, 32).trim() : ''
+          callerName.value = typeof m.name === 'string' ? m.name.slice(0, 65).trim() : ''
           message.value = ''
           state.value = 'incoming'
           timeout()
@@ -185,8 +185,9 @@ export function useDial(
             label = callerName.value
           busyId = request
           occupied = true
-          clear('busy')
-          join(m.room, recipient, label, typeof m.name === 'string' ? m.name.slice(0, 32) : '')
+          const alias = typeof m.name === 'string' ? m.name.slice(0, 65) : ''
+          join(m.room, recipient, label, alias)
+          if (state.value === 'ringing' || state.value === 'answering') clear('busy')
           return
         }
         const messages: Record<string, string> = {
@@ -221,7 +222,7 @@ export function useDial(
     }
     if (target === number.value) {
       peer.value = target
-      callerName.value = 'Test call'
+      callerName.value = name.trim().slice(0, 65)
       state.value = 'incoming'
       message.value = ''
       timeout()
@@ -230,7 +231,7 @@ export function useDial(
     request = token()
     peer.value = target
     message.value = ''
-    if (send('dial', target, name.trim().slice(0, 32))) {
+    if (send('dial', target, name.trim().slice(0, 65))) {
       state.value = 'ringing'
       timeout()
     }
@@ -256,7 +257,8 @@ export function useDial(
     if (state.value === 'incoming' && send('accept')) state.value = 'answering'
   }
   function wake() {
-    if (wanted && socket?.readyState === WebSocket.CLOSED) lost()
+    if (wanted && (socket?.readyState === WebSocket.CLOSED || socket?.readyState === WebSocket.CLOSING))
+      lost()
     if (wanted && !socket) connect()
   }
   return {

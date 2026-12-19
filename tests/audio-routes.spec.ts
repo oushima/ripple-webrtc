@@ -401,6 +401,7 @@ test('a live input change updates a consenting recording without reacquiring a m
 })
 
 test('slide text shimmers at rest and the mic icon animates through both states', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await setup(page)
   await page.goto('/?view=preview')
   await listen(page)

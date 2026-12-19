@@ -1,75 +1,793 @@
-/* ---------- Settings frame (18 Dec 2026) ----------
-   KEEP: Settings and every page opened from it share one sheet of a fixed size (no width or height
-   jumps). The side rail sits outside the sliding content, so moving into a nested page or back
-   slides only the right side (owner, 18 Dec 2026). Phones keep the pill tabs inside the page. */
+/* ---------- Unified Profile & Settings Sheet (Responsive) ----------
+   Desktop (>= 761px): Google Antigravity-inspired two-column modal with search,
+   Home-matched sidebar scale, grouped setting cards, compact inline dropdowns
+   and segmented selectors, and a pinned bottom-left profile card.
+   Mobile (<= 760px): Serapoji-inspired iOS unified profile & settings sheet
+   with top profile card, grouped icon-badge rows, drill-down subpages, and a
+   floating glass search pill at the bottom. */
+
 .settings-rail {
   display: none;
 }
+.sheet-subtitle {
+  display: none;
+  margin: 0;
+}
+.sheet-brand-icon {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--row);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 1px 3px rgb(0 0 0 / 0.08);
+  vertical-align: middle;
+}
+.settings-search-empty {
+  margin: 16px 8px;
+  text-align: center;
+  font: 400 13.5px/18px var(--font);
+  color: var(--muted);
+}
+
+/* Keep standalone Profile Done button aligned with Remember me switch row */
+.shell:not(#_):not(#_) dialog .profile-actions .finish-name {
+  margin: 0;
+  align-self: center;
+}
+
+/* ---------- Shared Antigravity Setting Rows, Segmented Controls & Compact Dropdowns ---------- */
+.shell:not(#_):not(#_) dialog.settings-frame .preferences-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 28px;
+  margin-right: 0;
+  animation: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet h3 {
+  font: 600 13.5px/18px var(--font);
+  text-transform: none;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  margin: 14px 0 2px;
+  padding: 0 2px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet h3:first-child,
+.shell:not(#_):not(#_) dialog.settings-frame .preferences-body > h3:first-child {
+  margin-top: 2px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .preferences-body > p,
+.shell:not(#_):not(#_) dialog.settings-frame .profile-settings-form > p {
+  margin: 0;
+  padding: 2px 2px 4px;
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+
+/* Grouped Antigravity cards */
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows {
+  background: var(--row);
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > * {
+  position: relative;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--card-border);
+  pointer-events: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > button.option-row,
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > button[role='switch'] {
+  min-height: 56px;
+  padding: 12px 16px;
+  font: 500 14.5px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > button .switch-text,
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > .option-row > span:first-child {
+  font: 500 14.5px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > button .switch-text small,
+.shell:not(#_):not(#_) dialog.settings-frame .sheet .rows > .option-row small {
+  display: block;
+  margin-top: 2px;
+  font: 400 12.5px/17px var(--font);
+  color: var(--muted);
+  max-width: 420px;
+}
+
+/* Horizontal Antigravity setting row: copy on left, compact control on right */
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-height: 58px;
+  padding: 12px 16px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-copy > span {
+  font: 500 14.5px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-copy > small {
+  font: 400 12.5px/17px var(--font);
+  color: var(--muted);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control {
+  flex: 0 1 auto;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* Compact Antigravity Dropdown inside Settings (no oversized 50px box, no glaring green outline) */
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .menu-anchor {
+  width: auto;
+  max-width: 100%;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger {
+  width: 280px;
+  max-width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px 0 12px;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  color: var(--ink);
+  font: 500 13.5px/18px var(--font);
+  justify-content: flex-start;
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger:hover {
+  background: var(--rail-hover-bg);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger[aria-expanded='true'] {
+  background: var(--rail-active-bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--control-focus-ring);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger > .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--muted);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger > .icon:last-child {
+  margin-inline-start: auto;
+  width: 14px;
+  height: 14px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger > span:not(.icon) {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+/* Sleek compact dropdown menu popover inside Settings */
+.shell:not(#_):not(#_) dialog.settings-frame .menu-list {
+  min-width: 210px;
+  max-width: min(300px, calc(100vw - 32px));
+  padding: 4px;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px var(--card-border),
+    0 12px 32px -6px rgb(0 0 0 / 0.35);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .menu-list > button {
+  min-height: 36px;
+  height: auto;
+  padding: 6px 10px;
+  gap: 8px;
+  border-radius: 8px;
+  font: 400 13.5px/18px var(--font);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .menu-list > button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Antigravity Inline Segmented Pill Selector (including Appearance theme switcher) */
+.shell:not(#_):not(#_) dialog.settings-frame .segmented-control,
+.shell:not(#_):not(#_) dialog.settings-frame .theme-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .segmented-control > button,
+.shell:not(#_):not(#_) dialog.settings-frame .theme-switch > button {
+  flex: none;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  gap: 6px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px/16px var(--font);
+  white-space: nowrap;
+  box-shadow: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .theme-switch > button .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: inherit;
+}
+.shell:not(#_):not(#_)
+  dialog.settings-frame
+  :is(.segmented-control, .theme-switch)
+  > button:hover:not([aria-checked='true']) {
+  color: var(--ink);
+  background: var(--rail-hover-bg);
+}
+.shell:not(#_):not(#_)
+  dialog.settings-frame
+  :is(.segmented-control, .theme-switch)
+  > button[aria-checked='true'] {
+  background: var(--seg-active-bg);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--seg-active-shadow);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .preferences-body .stack :is(input, textarea) {
+  border-radius: 12px;
+  background: var(--row);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  color: var(--ink);
+}
+
+/* Profile card inside Settings (no floating boxes, no Done button) */
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--row);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card .photo-slot {
+  width: 82px;
+  height: 82px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields > :last-child {
+  grid-column: 1 / -1;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields input {
+  height: 42px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  font: 400 14.5px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .profile-card .name-fields input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--action);
+  outline: none;
+}
+
+/* Caption preview card */
+.shell:not(#_):not(#_) dialog.settings-frame .caption-sample {
+  margin-top: 4px;
+  padding: 20px 16px;
+  border-radius: 14px;
+  background: var(--row);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+
+/* QualityPanel inside Settings: Antigravity rows and dark/light segmented controls */
+.shell:not(#_):not(#_) dialog.settings-frame .quality > [role='group']:has(> .quality-head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--row);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .quality .quality-head {
+  flex: 1 1 160px;
+  min-height: 0;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .quality .quality-head h3 {
+  margin: 0;
+  padding: 0;
+  font: 500 14.5px/20px var(--font);
+  color: var(--ink);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .quality-tabs,
+.shell:not(#_):not(#_) dialog.settings-frame .quality-choices,
+.shell:not(#_):not(#_) dialog.settings-frame .quality-choices.pairs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  margin-top: 0;
+  border-radius: 10px;
+  background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame :is(.quality-tabs, .quality-choices) button {
+  flex: none;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px/16px var(--font);
+  white-space: nowrap;
+  box-shadow: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+.shell:not(#_):not(#_)
+  dialog.settings-frame
+  :is(.quality-tabs, .quality-choices)
+  button:hover:not([aria-pressed='true']) {
+  color: var(--ink);
+  background: var(--rail-hover-bg);
+}
+.shell:not(#_):not(#_)
+  dialog.settings-frame
+  :is(.quality-tabs, .quality-choices)
+  button[aria-pressed='true'] {
+  background: var(--seg-active-bg);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--seg-active-shadow);
+}
+
+/* Effects section tabs inside Settings match Antigravity segmented bar in both light & dark themes */
+.shell:not(#_):not(#_) dialog.settings-frame .effects-sections {
+  background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 0;
+}
+.shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .effects-sections {
+  position: relative;
+  top: auto;
+  grid-column: 1 / -1;
+  flex: 1 1 100%;
+  width: 100%;
+  margin: 0;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .effects-sections::before {
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / 3);
+  background: var(--seg-active-bg);
+  box-shadow: var(--seg-active-shadow);
+}
+.shell:not(#_):not(#_) dialog.settings-frame .effects-sections button {
+  height: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px/18px var(--font);
+  box-shadow: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .effects-sections button::after {
+  display: none;
+}
+.shell:not(#_):not(#_) dialog.settings-frame .effects-sections button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* ---------- Desktop & Tablet Wide (>= 761px): Antigravity-style Modal ---------- */
 @media (min-width: 761px) {
   .shell:not(#_):not(#_) dialog.settings-frame[open] {
-    --sidebar-w: 236px;
-    --sidebar-bg: #e5e5ea;
+    --sidebar-w: 248px;
+    --sidebar-bg: rgb(17 24 39 / 0.035);
+    --sidebar-line: rgb(17 24 39 / 0.08);
+    --sheet-bg: rgb(255 255 255 / 0.84);
+    --surface: rgb(255 255 255 / 0.84);
+    --row: rgb(255 255 255 / 0.66);
+    --field: rgb(255 255 255 / 0.66);
+    --card-border: rgb(17 24 39 / 0.08);
+    --rail-active-bg: rgb(17 24 39 / 0.075);
+    --rail-hover-bg: rgb(17 24 39 / 0.045);
+    --search-bg: rgb(17 24 39 / 0.055);
+    --control-bg: rgb(17 24 39 / 0.055);
+    --control-focus-ring: rgb(17 24 39 / 0.24);
+    --seg-active-bg: #ffffff;
+    --seg-active-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06);
     display: grid;
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    width: min(820px, calc(100% - 48px));
-    height: min(640px, calc(100dvh - 48px));
+    width: min(900px, calc(100vw - 40px));
+    height: min(660px, calc(100dvh - 40px));
     max-height: none;
-    background: linear-gradient(
-      to right,
-      var(--sidebar-bg) var(--sidebar-w),
-      var(--sheet-bg, var(--surface)) var(--sidebar-w)
-    );
+    border-radius: 26px;
+    overflow: hidden;
+    background: var(--sheet-bg);
+    -webkit-backdrop-filter: blur(38px) saturate(180%);
+    backdrop-filter: blur(38px) saturate(180%);
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 0.85),
+      0 24px 64px -12px rgb(0 0 0 / 0.24);
   }
   .shell:not(#_):is(.conference, .compact-call:not(.telephone)) dialog.settings-frame,
   .conference:not(#_) dialog.settings-frame {
-    --sidebar-bg: #232325;
+    --sidebar-bg: rgb(255 255 255 / 0.035);
+    --sidebar-line: rgb(255 255 255 / 0.09);
+    --sheet-bg: rgb(16 16 20 / 0.82);
+    --surface: rgb(16 16 20 / 0.82);
+    --row: rgb(255 255 255 / 0.06);
+    --field: rgb(255 255 255 / 0.06);
+    --card-border: rgb(255 255 255 / 0.09);
+    --rail-active-bg: rgb(255 255 255 / 0.12);
+    --rail-hover-bg: rgb(255 255 255 / 0.065);
+    --search-bg: rgb(255 255 255 / 0.065);
+    --control-bg: rgb(255 255 255 / 0.075);
+    --control-focus-ring: rgb(255 255 255 / 0.28);
+    --seg-active-bg: rgb(255 255 255 / 0.18);
+    --seg-active-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 28px 80px -12px rgb(0 0 0 / 0.72);
   }
+  /* Spacious desktop dimensions on wide screens */
+  @media (min-width: 1120px) and (min-height: 620px) {
+    .shell:not(#_):not(#_) dialog.settings-frame[open] {
+      --sidebar-w: 260px;
+      width: min(980px, calc(100vw - 64px));
+      height: min(710px, calc(100dvh - 64px));
+    }
+  }
+  /* Compact height adaptation for short landscape screens */
+  @media (max-height: 520px) {
+    .shell:not(#_):not(#_) dialog.settings-frame[open] {
+      --sidebar-w: 224px;
+      width: min(860px, calc(100vw - 24px));
+      height: calc(100dvh - 24px);
+    }
+  }
+
+  /* Left sidebar: matches Home sidebar width, 40px rows, 15px text & 20px icons */
   .shell:not(#_) dialog.settings-frame > .settings-rail {
     grid-column: 1;
     grid-row: 1 / -1;
     min-height: 0;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 64px 12px 16px;
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--sidebar-line);
+    padding: 0;
+    overflow: hidden;
   }
-  .shell:not(#_) dialog.settings-frame > .settings-rail > button {
+  .shell:not(#_) dialog.settings-frame .settings-search {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    margin: 16px 16px 10px;
+    padding: 0 10px 0 12px;
+    border-radius: 10px;
+    background: var(--search-bg);
+    box-shadow: inset 0 0 0 1px var(--sidebar-line);
+    color: var(--muted);
+    transition:
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--control-focus-ring);
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search > .icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--muted);
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 14px/20px var(--font);
+    outline: none;
+    box-shadow: none;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search input::placeholder {
+    color: var(--muted);
+    opacity: 0.9;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search-clear {
+    width: 24px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    flex: none;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-search-clear .icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .shell:not(#_) dialog.settings-frame .settings-rail-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 2px 10px 12px;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-rail-group {
+    font: 600 11.5px/15px var(--font);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    padding: 14px 12px 6px;
+    user-select: none;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-rail-group:first-child {
+    padding-top: 4px;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-rail-list > button {
     justify-content: flex-start;
-    gap: 10px;
+    align-items: center;
+    gap: 12px;
     width: 100%;
-    height: 36px;
-    min-height: 36px;
-    padding: 0 12px;
-    border-radius: 8px;
-    background: none;
+    min-height: 40px;
+    height: auto;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: transparent;
     color: var(--ink);
     font: 500 15px/20px var(--font);
+    letter-spacing: -0.01em;
+    text-align: left;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
   }
-  .shell:not(#_) dialog.settings-frame > .settings-rail > button .icon {
+  .shell:not(#_) dialog.settings-frame .settings-rail-list > button .icon {
     width: 20px;
     height: 20px;
-    color: var(--action);
+    flex: none;
+    color: var(--muted);
+    transition: color 140ms ease;
+  }
+  .shell:not(#_) dialog.settings-frame .rail-item-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .shell:not(#_) dialog.settings-frame .rail-item-text small {
+    font: 400 12px/15px var(--font);
+    color: var(--muted);
+    text-transform: capitalize;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   @media (hover: hover) {
-    .shell:not(#_) dialog.settings-frame > .settings-rail > button:not([aria-current]):hover {
-      background: rgb(118 118 128 / 0.12);
+    .shell:not(#_) dialog.settings-frame .settings-rail-list > button:not([aria-current]):hover {
+      background: var(--rail-hover-bg);
+    }
+    .shell:not(#_) dialog.settings-frame .settings-rail-list > button:not([aria-current]):hover .icon {
+      color: var(--ink);
     }
   }
-  .shell:not(#_) dialog.settings-frame > .settings-rail > button[aria-current='page'] {
+  .shell:not(#_) dialog.settings-frame .settings-rail-list > button[aria-current='page'] {
+    background: var(--rail-active-bg);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-rail-list > button[aria-current='page'] .icon {
+    color: var(--action);
+  }
+
+  /* Pinned bottom-left Profile footer card (like Antigravity) */
+  .shell:not(#_) dialog.settings-frame .settings-profile-dock {
+    flex: none;
+    padding: 10px 10px 12px;
+    border-top: 1px solid var(--sidebar-line);
+  }
+  .shell:not(#_) dialog.settings-frame .settings-profile-footer {
+    width: 100%;
+    height: auto;
+    min-height: 54px;
+    padding: 8px 10px;
+    gap: 12px;
+    justify-content: flex-start;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    transition: background-color 140ms ease;
+  }
+  @media (hover: hover) {
+    .shell:not(#_) dialog.settings-frame .settings-profile-footer:hover {
+      background: var(--rail-hover-bg);
+    }
+  }
+  .shell:not(#_) dialog.settings-frame .settings-profile-footer[aria-current='page'] {
+    background: var(--rail-active-bg);
+  }
+  .shell:not(#_) dialog.settings-frame .settings-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    flex: none;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
     background: var(--green);
     color: var(--on-green);
+    font: 600 15px/1 var(--font);
   }
-  .shell:not(#_) dialog.settings-frame > .settings-rail > button[aria-current='page'] .icon {
+  .shell:not(#_) dialog.settings-frame .settings-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-avatar .icon {
+    width: 19px;
+    height: 19px;
     color: var(--on-green);
   }
-  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head {
+  .shell:not(#_) dialog.settings-frame .settings-profile-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    gap: 1px;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-profile-meta strong {
+    font: 600 14.5px/19px var(--font);
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell:not(#_) dialog.settings-frame .settings-profile-meta span {
+    font: 400 12.5px/16px var(--font);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Right column header: left-aligned bold title + subtitle on root sections */
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head {
     grid-column: 2;
     grid-row: 1;
-    padding-left: 12px;
     background: transparent;
+    min-height: 68px;
+    padding: 20px 68px 14px 32px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    text-align: left;
   }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head.nested {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    align-items: center;
+    padding: 16px 68px 14px 24px;
+    text-align: center;
+  }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
+    flex-wrap: wrap;
+    padding: 20px 32px 12px;
+    row-gap: 14px;
+  }
+  .shell:not(#_):not(#_)
+    dialog.settings-frame
+    > .sheet-head:not(.nested):has(> .effects-sections)
+    .sheet-title-group {
+    flex: 1 1 100%;
+    padding-right: 36px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head:not(.nested) .sheet-title-group {
+    flex: 1;
+    min-width: 0;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head:not(.nested) h2 {
+    font: 600 22px/28px var(--font);
+    letter-spacing: -0.02em;
+    text-align: left;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head .sheet-subtitle {
+    display: block;
+    margin-top: 4px;
+    font: 400 13.5px/19px var(--font);
+    color: var(--muted);
+    text-align: left;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head.nested h2 {
+    font: 600 17px/22px var(--font);
+    text-align: center;
+  }
+
   .shell:not(#_):not(#_) dialog.settings-frame > .sheet-scroll {
     grid-column: 2;
     grid-row: 2;
@@ -79,58 +797,503 @@
     max-height: none;
     overflow: hidden auto;
   }
-  /* Inside the frame the rail replaces the sidebar that Settings draws in its own content. */
   .shell:not(#_) dialog.settings-frame .preferences {
     padding-inline: 0;
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
   .shell:not(#_) dialog.settings-frame .preferences > .preferences-nav {
     display: none;
   }
-  /* Nested pages get the same side padding as the Settings pages. */
   .shell:not(#_) dialog.settings-frame .sheet {
-    padding-inline: 24px 28px;
+    padding: 4px 32px 28px;
+    height: auto;
   }
-  .shell:not(#_) dialog.settings-frame .preferences-body {
-    padding-inline: 0;
+  .shell:not(#_) dialog.settings-frame .sheet > .pill.primary:last-child,
+  .shell:not(#_) dialog.settings-frame .preferences-body > .rail-duplicate {
+    display: none;
+  }
+  /* Sleek desktop switch proportions inside Settings */
+  .shell:not(#_):not(#_) dialog.settings-frame button[role='switch'] i,
+  .shell:not(#_):not(#_) dialog.settings-frame button.option-row i {
+    width: 44px;
+    height: 26px;
+    padding: 2px;
+    border-radius: 13px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame button[role='switch'] i::after,
+  .shell:not(#_):not(#_) dialog.settings-frame button.option-row i::after {
+    width: 22px;
+    height: 22px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame button[aria-checked='true'] i::after,
+  .shell:not(#_):not(#_) dialog.settings-frame button.option-row[aria-checked='true'] i::after {
+    transform: translateX(18px);
   }
 }
 
-/* KEEP: switching a rail item fades the whole page. Only nested pushes
-   and Back have a direction (owner, 18 Dec 2026, meeting-actions.spec.ts). */
-@media (min-width: 761px) {
+/* ---------- Mobile & Narrow Viewports (<= 760px): Serapoji-style Unified Sheet ---------- */
+@media (max-width: 760px) {
   .shell:not(#_):not(#_) dialog.settings-frame[open] {
-    animation: settings-crossfade 200ms ease-out;
+    --sheet-bg: rgb(255 255 255 / 0.84);
+    --surface: rgb(255 255 255 / 0.84);
+    --row: rgb(255 255 255 / 0.68);
+    --field: rgb(255 255 255 / 0.68);
+    --card-border: rgb(17 24 39 / 0.07);
+    --rail-hover-bg: rgb(17 24 39 / 0.045);
+    --rail-active-bg: rgb(17 24 39 / 0.08);
+    --control-bg: rgb(17 24 39 / 0.055);
+    --control-focus-ring: rgb(17 24 39 / 0.24);
+    --seg-active-bg: #ffffff;
+    --seg-active-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+    position: fixed;
+    inset: auto 0 0;
+    width: 100vw;
+    max-width: none;
+    height: calc(100dvh - max(env(safe-area-inset-top), 14px));
+    max-height: none;
+    margin: 0;
+    padding-top: 0;
+    border-radius: 34px 34px 0 0;
+    overflow: hidden;
+    background: var(--sheet-bg);
+    -webkit-backdrop-filter: blur(38px) saturate(180%);
+    backdrop-filter: blur(38px) saturate(180%);
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 0.85),
+      0 -12px 44px rgb(0 0 0 / 0.18);
+    display: flex;
+    flex-direction: column;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame[open]::before {
+    content: none;
+  }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head {
+    flex: none;
+    min-height: 68px;
+    padding: 16px 16px 16px;
+    background: transparent;
+  }
+  .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
+    grid-template-rows: minmax(36px, auto) auto;
+    padding: 16px 16px 12px;
+    row-gap: 12px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
+    inset: 12px 12px auto auto;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame.settings-overview > .sheet-head h2 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font: 600 18px/24px var(--font);
+    letter-spacing: -0.015em;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    overflow: hidden auto;
+  }
+  .shell:not(#_) dialog.settings-frame .preferences > .preferences-nav {
+    display: none;
+  }
+  .shell:not(#_) dialog.settings-frame .sheet {
+    padding: 4px 16px 28px;
+  }
+  .shell:not(#_) dialog.settings-frame .preferences-body {
+    padding: 0 0 28px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .setting-row-control {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .menu-anchor,
+  .shell:not(#_):not(#_) dialog.settings-frame .setting-row-control .choice-trigger {
+    width: 100%;
+    max-width: none;
+  }
+  /* Full-width native iOS segmented controls on mobile Settings subpages */
+  .shell:not(#_):not(#_) dialog.settings-frame .theme-row .theme-switch,
+  .shell:not(#_):not(#_) dialog.settings-frame .segmented-control,
+  .shell:not(#_):not(#_) dialog.settings-frame .quality-tabs,
+  .shell:not(#_):not(#_) dialog.settings-frame .quality-choices,
+  .shell:not(#_):not(#_) dialog.settings-frame .quality-choices.pairs {
+    display: flex;
+    width: 100%;
+    padding: 3px;
+    border-radius: 11px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .theme-switch > button,
+  .shell:not(#_):not(#_) dialog.settings-frame .segmented-control > button,
+  .shell:not(#_):not(#_) dialog.settings-frame :is(.quality-tabs, .quality-choices) button {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font: 500 13px/16px var(--font);
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .theme-switch > button {
+    flex: 1 1 0;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .quality > [role='group']:has(> .quality-head) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .quality .quality-head {
+    flex: none;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .sheet > .pill.primary:last-child {
+    display: none;
+  }
+
+  /* Mobile Unified Profile & Settings Hub */
+  .mobile-settings-hub {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .mobile-profile-section {
+    display: flex;
+    flex-direction: column;
+  }
+  .shell:not(#_) dialog.settings-frame .mobile-profile-card {
+    width: 100%;
+    height: auto;
+    min-height: 76px;
+    padding: 12px 18px 12px 14px;
+    gap: 14px;
+    justify-content: flex-start;
+    border-radius: 22px;
+    background: var(--row);
+    color: var(--ink);
+    text-align: left;
+    box-shadow: inset 0 0 0 0.5px var(--card-border);
+  }
+  .mobile-profile-avatar {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    flex: none;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: var(--green);
+    color: var(--on-green);
+    font: 600 22px/1 var(--font);
+  }
+  .mobile-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .mobile-profile-avatar .icon {
+    width: 26px;
+    height: 26px;
+    color: var(--on-green);
+  }
+  .mobile-profile-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mobile-profile-info strong {
+    font: 600 18px/22px var(--font);
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-profile-info span {
+    font: 400 14px/18px var(--font);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-profile-edit {
+    flex: none;
+    font: 500 16px/20px var(--font);
+    color: var(--action);
+  }
+  .mobile-profile-note {
+    margin: 8px 16px 0;
+    font: 400 13px/18px var(--font);
+    color: var(--muted);
+  }
+
+  .mobile-settings-group {
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    background: var(--row);
+    overflow: hidden;
+    box-shadow: inset 0 0 0 0.5px var(--card-border);
+  }
+  .shell:not(#_) dialog.settings-frame .mobile-settings-row {
+    position: relative;
+    width: 100%;
+    height: auto;
+    min-height: 54px;
+    padding: 10px 14px 10px 16px;
+    gap: 14px;
+    justify-content: flex-start;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 17px/22px var(--font);
+    text-align: left;
+  }
+  .shell:not(#_) dialog.settings-frame .mobile-settings-row + .mobile-settings-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 60px;
+    right: 0;
+    height: 0.5px;
+    background: rgb(120 120 128 / 0.22);
+  }
+  .mobile-row-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: #ffffff;
+  }
+  .mobile-row-badge .icon {
+    width: 17px;
+    height: 17px;
+    color: #ffffff;
+  }
+  .mobile-row-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mobile-row-label small {
+    font: 400 12.5px/16px var(--font);
+    color: var(--muted);
+    text-transform: capitalize;
+  }
+  .mobile-row-value {
+    flex: none;
+    font: 400 16px/20px var(--font);
+    color: var(--muted);
+  }
+  .mobile-row-chevron {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: rgb(120 120 128 / 0.65);
+  }
+
+  /* Floating bottom glass search pill (like Serapoji) */
+  .mobile-settings-search-bar {
+    position: absolute;
+    inset: auto 16px calc(12px + env(safe-area-inset-bottom));
+    z-index: 4;
+    pointer-events: none;
+  }
+  .mobile-settings-search {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 12px 0 16px;
+    border-radius: 24px;
+    background: rgb(255 255 255 / 0.84);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 0.08),
+      0 8px 24px rgb(0 0 0 / 0.12);
+    color: var(--muted);
+  }
+  :root[data-theme='dark'] .shell.workspace .mobile-settings-search,
+  .shell:is(.conference, .compact-call) .mobile-settings-search {
+    background: rgb(16 16 20 / 0.78);
+    -webkit-backdrop-filter: blur(34px) saturate(185%);
+    backdrop-filter: blur(34px) saturate(185%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 12px 32px rgb(0 0 0 / 0.52);
+  }
+  .mobile-settings-search > .icon {
+    width: 19px;
+    height: 19px;
+    flex: none;
+    color: var(--muted);
+  }
+  .mobile-settings-search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 17px/22px var(--font);
+    outline: none;
+    box-shadow: none;
+  }
+  .mobile-settings-search input::placeholder {
+    color: var(--muted);
+    opacity: 0.9;
+  }
+  .mobile-settings-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .mobile-settings-search .settings-search-clear {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgb(120 120 128 / 0.18);
+    color: var(--muted);
+    flex: none;
+  }
+  .mobile-settings-search .settings-search-clear .icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Short phone landscape adaptation */
+  @media (max-height: 500px) {
+    .shell:not(#_):not(#_) dialog.settings-frame[open] {
+      height: calc(100dvh - 8px);
+      border-radius: 24px 24px 0 0;
+    }
+    .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head {
+      min-height: 52px;
+      padding: 6px 12px 4px;
+    }
+    .shell:not(#_):not(#_):not(#_) dialog.settings-frame > .sheet-head:has(> .effects-sections) {
+      grid-template-rows: minmax(36px, auto) auto;
+      padding: 10px 12px 8px;
+      row-gap: 8px;
+    }
+    .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
+      inset: 6px 8px auto auto;
+    }
+  }
+}
+
+/* ---------- Smooth, Flicker-Free Transitions ---------- */
+/* Native iOS straight horizontal push/pop slide on mobile (no scale, no vertical bounce, no curve overshoot) */
+@media (max-width: 760px) {
+  .shell:not(#_):not(#_) dialog.settings-frame .sheet-scroll > .swap-enter-active {
+    position: relative;
+    z-index: 2;
+    animation: ios-push-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame .sheet-scroll > .swap-leave-active {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    z-index: 1;
+    pointer-events: none;
+    animation: ios-push-out 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform, opacity;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-enter-active {
+    z-index: 1;
+    animation: ios-pop-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform, opacity;
+  }
+  .shell:not(#_):not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-leave-active {
+    z-index: 2;
+    animation: ios-pop-out 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform;
+  }
+}
+@keyframes ios-push-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes ios-push-out {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-28%);
+    opacity: 0;
+  }
+}
+@keyframes ios-pop-in {
+  from {
+    transform: translateX(-28%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes ios-pop-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+/* Suppress inner child vertical arrive/bounce animations inside Settings on both desktop & mobile */
+.shell:not(#_):not(#_) dialog.settings-frame.opening .sheet-scroll > .swap-enter-active,
+.shell:not(#_):not(#_) dialog.settings-frame :is(.sheet-head, .settings-rail) * {
+  animation: none;
+}
+.shell:not(#_):not(#_)
+  dialog.settings-frame
+  :is(small, .changed, [role='status'], .sheet > p, .preferences-body) {
+  animation: none;
+}
+@media (min-width: 761px) {
+  .shell:not(#_):not(#_) dialog.settings-frame[open]:not(.closing) {
+    animation: settings-crossfade 180ms ease-out;
   }
   .shell:not(#_):not(#_) dialog.settings-frame.closing[open] {
-    animation: settings-out 180ms ease-in both;
+    animation: settings-out 160ms ease-in both;
   }
   .shell:not(#_) dialog.settings-frame .sheet-scroll > .swap-enter-active {
-    animation: settings-page-in 260ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+    animation: settings-page-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  /* Desktop sheets are translucent over glass; hiding the leaving pane avoids overlapping ghost flicker. */
   .shell:not(#_) dialog.settings-frame .sheet-scroll > .swap-leave-active {
-    top: 0;
-    animation: settings-page-out 200ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+    display: none;
   }
   .shell:not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-enter-active {
     animation-name: settings-page-back-in;
   }
-  .shell:not(#_) dialog.settings-frame.returning .sheet-scroll > .swap-leave-active {
-    animation-name: settings-page-back-out;
-  }
+  /* Root switches fade cleanly in place with zero overlapping ghost flicker */
   .shell:not(#_) dialog.settings-frame.root-change .sheet-scroll > .swap-enter-active {
-    animation: settings-crossfade 180ms ease-out both;
+    animation: settings-crossfade 130ms ease-out both;
   }
   .shell:not(#_) dialog.settings-frame.root-change .sheet-scroll > .swap-leave-active {
-    animation: settings-crossfade 130ms ease-in reverse both;
-  }
-  /* Call quality inside the frame: each label sits above its control, so the controls fit. */
-  .shell:not(#_) dialog.settings-frame .quality > [role='group'] {
-    display: grid;
-    gap: 8px;
-  }
-  .shell:not(#_) dialog.settings-frame .quality-choices button {
-    padding: 0 6px;
+    display: none;
   }
 }
 @keyframes settings-crossfade {
@@ -149,78 +1312,36 @@
 @keyframes settings-page-in {
   from {
     opacity: 0;
-    transform: translateX(28px);
-  }
-}
-@keyframes settings-page-out {
-  to {
-    opacity: 0;
-    transform: translateX(-28px);
+    transform: translateX(14px);
   }
 }
 @keyframes settings-page-back-in {
   from {
     opacity: 0;
-    transform: translateX(-28px);
-  }
-}
-@keyframes settings-page-back-out {
-  to {
-    opacity: 0;
-    transform: translateX(28px);
-  }
-}
-@media (min-width: 761px) {
-  /* Opening Settings fades the sheet only. the first page does not also slide in, and the header
-     and rail never run their own little entrance. */
-  .shell:not(#_):not(#_) dialog.settings-frame.opening .sheet-scroll > .swap-enter-active,
-  .shell:not(#_):not(#_) dialog.settings-frame :is(.sheet-head, .settings-rail) * {
-    animation: none;
-  }
-}
-@media (min-width: 761px) {
-  .shell:not(#_):not(#_) dialog.settings-frame :is(.preferences-body, small, .changed, [role='status']) {
-    animation: none;
-  }
-  .shell:not(#_):not(#_)
-    dialog.settings-frame:not(.opening)
-    .sheet:not(.swap-enter-active)
-    .preferences-body {
-    animation: settings-crossfade 180ms ease-out both;
+    transform: translateX(-14px);
   }
 }
 
-@media (min-width: 761px) {
-  .shell:not(#_) dialog.settings-frame .sheet-head {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-    align-items: center;
-    background: transparent;
-  }
-  .shell:not(#_) dialog.settings-frame .sheet-head h2 {
-    grid-column: 2;
-    text-align: center;
-  }
-  .shell:not(#_) dialog.settings-frame .sheet-head > .round:last-child {
-    grid-column: 3;
-  }
-  .shell:not(#_) dialog.settings-frame .sheet > .pill.primary:last-child,
-  .shell:not(#_) dialog.settings-frame .preferences-body > .rail-duplicate {
-    display: none;
-  }
-}
-/* KEEP: Settings used to put the close center 40px down but 30px in.
-   Match the 26px corner with a 36px circle inside a 44px target
-   (meeting-actions.spec.ts). */
-.shell:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) > .sheet-head,
-dialog.entry-form:not(#_):not(#_) form > div:first-child {
-  min-height: 60px;
-  height: auto;
-  padding-block: 4px 12px;
-}
+/* Shared UI modal header & close button placement:
+   Every dialog (Settings, standalone sheets, and entry forms) uses the exact
+   same 16px visual inset from the top-right edge (12px target inset + 4px
+   transparent hit-target padding around the 36px circle), matching the
+   opposite side's spacing. */
 .shell:not(#_):not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu) > .sheet-head {
   position: relative;
-  padding-inline: 8px;
+  min-height: 68px;
+  height: auto;
+  padding: 16px 60px 16px;
+}
+dialog.entry-form:not(#_):not(#_) form {
+  padding: 16px 20px 22px;
+}
+dialog.entry-form:not(#_):not(#_) form > div:first-child {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  height: auto;
+  padding: 0 44px 0 0;
 }
 .shell:not(#_):not(#_)
   dialog:not(.audio-popover, .meeting-panel, .call-menu)
@@ -229,7 +1350,7 @@ dialog.entry-form:not(#_):not(#_) form > div:first-child {
 dialog.entry-form:not(#_):not(#_) form > div:first-child button[aria-label='Close'] {
   position: absolute;
   grid-area: auto;
-  inset: 4px 4px auto auto;
+  inset: 12px 12px auto auto;
   box-sizing: border-box;
   width: 44px;
   height: 44px;
@@ -237,6 +1358,16 @@ dialog.entry-form:not(#_):not(#_) form > div:first-child button[aria-label='Clos
   padding: 4px;
   background-clip: content-box;
   z-index: 1;
+}
+@media (max-width: 760px) {
+  .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
+    inset: 12px 12px auto auto;
+  }
+  @media (max-height: 500px) {
+    .shell:not(#_):not(#_) dialog.settings-frame > .sheet-head > .round[aria-label='Close'] {
+      inset: 6px 8px auto auto;
+    }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .shell dialog.settings-frame .sheet-scroll * {

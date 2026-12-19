@@ -438,7 +438,7 @@ test('camera-off styles use vector light or black and the name field has no lowe
   await expect(page.locator('.local')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
   await expect(page.locator('.local canvas.aura')).toHaveCSS('opacity', '0')
   await expect(page.locator('.local .grain')).toHaveCSS('opacity', '0')
-  await button(page, 'Call size').click()
+  await button(page, 'Capacity').click()
   await expect(page.getByText(/no fixed/i)).toBeVisible()
 })
 

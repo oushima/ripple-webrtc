@@ -128,7 +128,7 @@ test('Safari-size menus animate, separate from the trigger, and keep a light pag
   expect.soft(metrics.bg).toBe('rgb(255, 255, 255)')
   expect.soft(metrics.theme).toBe('#ffffff')
   await button(page, 'Learn more').click()
-  const box = page.getByRole('dialog', { name: 'Call size' })
+  const box = page.getByRole('dialog', { name: 'Capacity' })
   await expect.soft(box).toHaveCSS('background-color', 'rgb(255, 255, 255)', { timeout: 800 })
   await expect.soft(button(page, 'Done')).toHaveCSS('height', '40px', { timeout: 800 })
   await button(page, 'Done').click()

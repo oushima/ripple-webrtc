@@ -76,6 +76,8 @@ export async function decode(text: string): Promise<Invitation> {
   throw Error('Invalid invitation')
 }
 
+export const defaultStunUrls = 'stun:stun.cloudflare.com:3478\nstun:stun.l.google.com:19302'
+
 export function iceConfig(
   enabled: boolean,
   urls: string,

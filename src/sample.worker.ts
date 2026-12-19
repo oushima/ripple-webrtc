@@ -1,5 +1,11 @@
 import type { Effect } from './effects'
 import { painter, width, height } from './aura'
+import {
+  paintAnimatedBackground,
+  paintStudioBackground,
+  STUDIO_DEFAULT_COLOR,
+  type AnimatedId,
+} from './backgrounds'
 import { enhance, soften, type Adjustments } from './portraitPaint'
 
 export type Sample = {
@@ -9,9 +15,13 @@ export type Sample = {
   effect: Effect
   blur: number
   shade: number
+  studioColor?: string
+  animatedId?: AnimatedId
   settings: Adjustments
-  /** Aura's animation clock in ms; the aura is still without it. */
+  /** Animation clock in ms for Aura / Animated backgrounds; still without it. */
   time?: number
+  /** Optional shared cache key echoed back to deduplicate identical renders. */
+  key?: string
 }
 
 async function image(base: string, file: string) {
@@ -45,7 +55,11 @@ function render(job: Sample, photo: ImageBitmap, mask: ImageBitmap) {
     ctx.drawImage(mask, 0, 0, w, h)
     ctx.globalCompositeOperation = 'destination-over'
     if (room) ctx.drawImage(room, 0, 0, w, h)
-    if (job.effect === 'Aura') {
+    if (job.effect === 'Studio') {
+      paintStudioBackground(ctx, w, h, job.studioColor ?? STUDIO_DEFAULT_COLOR)
+    } else if (job.effect === 'Animated' && job.animatedId) {
+      paintAnimatedBackground(ctx, job.animatedId, w, h, job.time ?? 0)
+    } else if (job.effect === 'Aura') {
       // The large sample moves like the real Aura: each request carries the clock.
       if (tone !== job.shade || !paintAura) {
         paintAura = painter(aura, job.shade)
@@ -54,7 +68,7 @@ function render(job: Sample, photo: ImageBitmap, mask: ImageBitmap) {
       paintAura(job.time ?? 0)
       ctx.drawImage(aura, 0, 0, w, h)
     }
-    // A selected personal photo stays behind the transparent canvas in the UI.
+    // A selected personal photo or curated scene stays behind the transparent canvas in the UI.
   }
   if (job.large) return canvas.transferToImageBitmap()
   small.drawImage(canvas, 0, 0, thumb.width, thumb.height)
@@ -62,12 +76,12 @@ function render(job: Sample, photo: ImageBitmap, mask: ImageBitmap) {
 }
 
 self.onmessage = async ({ data }: MessageEvent<Sample>) => {
-  const { id } = data
+  const { id, key } = data
   try {
     const [photo, mask] = await (assets ??= load(data.base))
     const frame = render(data, photo, mask)
-    self.postMessage({ id, frame }, { transfer: [frame] })
+    self.postMessage({ id, key, frame }, { transfer: [frame] })
   } catch {
-    self.postMessage({ id })
+    self.postMessage({ id, key })
   }
 }

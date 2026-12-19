@@ -1,41 +1,57 @@
 // The same low-resolution color field is used by the tile and the video worker.
-// Only the soft shapes are enlarged. Grain is added at display resolution.
+// Smooth multi-hue lava-lamp palettes adapt cleanly to light and dark themes with zero grain.
 export function hue(slot: number) {
   return (151 + slot * 137.507764) % 360
 }
 export const width = 100,
   height = 72
 
-// KEEP: lower the camera backdrop's grain by the same proportion as grain.svg.
-// Adjacent-pixel RMS fell from 13.23 to 7.00 over gray. See aura.spec.ts.
 export function fillGrain(pixels: Uint8ClampedArray) {
-  let seed = 6745
-  for (let i = 0; i < pixels.length; i += 4) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    pixels[i] = pixels[i + 1] = pixels[i + 2] = seed >>> 24
-    pixels[i + 3] = 17
-  }
+  pixels.fill(0)
 }
 
-function colorRamp(slot: number) {
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hueUnit = (((h % 360) + 360) % 360) / 30
+  const a = s * Math.min(l, 1 - l)
+  const channel = (n: number) => {
+    const k = (n + hueUnit) % 12
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+    return Math.round(Math.max(0, Math.min(255, v * 255)))
+  }
+  return [channel(0), channel(8), channel(4)]
+}
+
+function colorRamp(slot: number, dark: boolean) {
   const table = new Uint8ClampedArray(256 * 4)
   const angle = hue(slot)
   for (let i = 0; i < 256; i++) {
     const t = i / 255
-    const h = (angle + 16 * (1 - t)) / 30
-    const light = 0.967 - 0.315 * t
-    const strength = 0.78 * (1 - light)
-    for (let c = 0; c < 3; c++) {
-      const k = (h + 12 - 4 * c) % 12
-      table[4 * i + c] = 255 * (light - strength * Math.max(-1, Math.min(k - 3, 9 - k, 1)))
+    let r: number, g: number, b: number
+    if (dark) {
+      // Vibrant jewel-toned Google dark lava lamp: deep nocturnal teal-obsidian base
+      // flowing through rich emerald-jade into glowing seafoam-mint crests (never gloomy, never glaring).
+      const eased = t * t * (3 - 2 * t)
+      const h = angle + 34 * (1 - eased) - 10 * eased
+      const s = 0.48 + 0.34 * Math.sin(Math.pow(t, 0.85) * Math.PI * 0.88)
+      const l = 0.095 + 0.375 * Math.pow(t, 1.15)
+      ;[r, g, b] = hslToRgb(h, s, l)
+    } else {
+      // Luminous Google light lava lamp: airy pearl-mint base flowing into crisp vibrant jade & aqua pools.
+      const h = angle + 28 * (1 - t) - 8 * t
+      const l = 0.952 - 0.315 * Math.pow(t, 1.04)
+      const s = 0.42 + 0.44 * Math.sin(t * Math.PI * 0.86)
+      ;[r, g, b] = hslToRgb(h, s, l)
     }
-    table[i * 4 + 3] = 255
+    table[4 * i] = r
+    table[4 * i + 1] = g
+    table[4 * i + 2] = b
+    table[4 * i + 3] = 255
   }
   return new Uint32Array(table.buffer)
 }
 
-export function field(slot: number) {
-  const palette = colorRamp(slot)
+export function field(slot: number, dark = false) {
+  const palette = colorRamp(slot, dark)
   const phase = slot * 2.39996323
   // KEEP: no modulo clock. The old 24-second orbit repeated exactly. Each
   // blob follows several independent waves and deforms its neighbours.
@@ -86,14 +102,14 @@ export function field(slot: number) {
     }
   }
 }
-export function painter(canvas: OffscreenCanvas | HTMLCanvasElement, slot: number) {
+export function painter(canvas: OffscreenCanvas | HTMLCanvasElement, slot: number, dark = false) {
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d', { alpha: false }) as
     OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
   const frame = ctx.createImageData(width, height)
   const pixels = new Uint32Array(frame.data.buffer)
-  const paint = field(slot)
+  const paint = field(slot, dark)
   return (time: number) => {
     paint(pixels, time)
     ctx.putImageData(frame, 0, 0)

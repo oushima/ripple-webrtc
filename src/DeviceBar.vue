@@ -22,12 +22,75 @@ function toggleBlur() {
 }
 </script>
 <template>
-  <div class="device-bar" :class="{ stacked: settings }">
+  <div v-if="settings" class="rows settings-device-card">
     <template v-if="view !== 'video'">
-      <label v-if="settings">Microphone</label>
+      <div class="setting-row">
+        <div class="setting-row-copy">
+          <span>Microphone</span>
+          <small>Input device used during calls.</small>
+        </div>
+        <div class="setting-row-control">
+          <Choice
+            compact
+            label="Select microphone"
+            :icon="Mic"
+            :items="inputs"
+            @open="listAudio()"
+            @choose="selectMic"
+          >
+            <MicMeter :track="props.devices.micTrack" :device-id="() => String(unref(routes.micId))" />
+          </Choice>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-row-copy">
+          <span>Speaker</span>
+          <small>Audio output for voices and ringtones.</small>
+        </div>
+        <div class="setting-row-control">
+          <Choice
+            compact
+            label="Select speaker"
+            :icon="Volume2"
+            :items="outputs"
+            @open="listAudio()"
+            @choose="emit('speaker', $event)"
+          >
+            <button role="menuitem" type="button" @click="emit('test')">
+              <Icon :icon="Volume2" />Test speakers
+            </button>
+          </Choice>
+        </div>
+      </div>
+    </template>
+    <template v-if="view !== 'audio'">
+      <div class="setting-row">
+        <div class="setting-row-copy">
+          <span>Camera</span>
+          <small>Video input for calls and preview.</small>
+        </div>
+        <div class="setting-row-control">
+          <Choice
+            compact
+            label="Select camera"
+            :icon="Video"
+            :items="
+              cameraChoices.length
+                ? cameraChoices
+                : [{ id: '', label: 'Default camera', selected: true }]
+            "
+            @open="listAudio()"
+            @choose="selectCamera"
+          />
+        </div>
+      </div>
+    </template>
+  </div>
+  <div v-else class="device-bar" :class="'device-bar-' + view">
+    <template v-if="view !== 'video'">
       <Choice
-        :compact="!settings"
-        :above="view === 'audio' && !settings"
+        compact
+        :above="view === 'audio'"
         label="Select microphone"
         :icon="Mic"
         :items="inputs"
@@ -36,10 +99,9 @@ function toggleBlur() {
       >
         <MicMeter :track="props.devices.micTrack" :device-id="() => String(unref(routes.micId))" />
       </Choice>
-      <label v-if="settings">Speaker</label>
       <Choice
-        :compact="!settings"
-        :above="view === 'audio' && !settings"
+        compact
+        :above="view === 'audio'"
         label="Select speaker"
         :icon="Volume2"
         :items="outputs"
@@ -52,10 +114,9 @@ function toggleBlur() {
       </Choice>
     </template>
     <template v-if="view !== 'audio'">
-      <label v-if="settings">Camera</label>
       <Choice
-        :compact="!settings"
-        :above="view === 'video' && !settings"
+        compact
+        :above="view === 'video'"
         label="Select camera"
         :icon="Video"
         :items="
@@ -66,16 +127,14 @@ function toggleBlur() {
       />
       <button
         type="button"
-        v-if="view === 'video' && !settings && supported"
+        v-if="view === 'video' && supported"
         :aria-pressed="devices.effectsEnabled.value && effect === 'Blur'"
         @click="toggleBlur"
       >
         Blur background
       </button>
-      <!-- In Settings, Effects is a category of its own in the side menu. -->
       <button
         type="button"
-        v-if="!settings"
         class="effects-link"
         @click="emit('background')"
         title="Backgrounds and effects"
@@ -86,7 +145,7 @@ function toggleBlur() {
     </template>
     <button
       type="button"
-      v-if="view !== 'preview' && !settings"
+      v-if="view !== 'preview'"
       class="gear"
       aria-label="Device settings"
       @click="emit('settings')"

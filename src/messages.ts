@@ -65,6 +65,7 @@ export const stickers = [
   'Lips',
   'Heart',
 ]
+export const quickStickers = [62, 56, 35, 54, 2, 4, 44, 52, 3, 42, 40, 46] as const
 const maxBytes = 2 * 1024 * 1024,
   chunk = 12288
 // Validate the full GIF block structure before handing it to the browser.

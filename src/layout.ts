@@ -1,37 +1,16 @@
 import { computed, ref, watch, watchEffect, onMounted, onUnmounted, nextTick, type Ref } from 'vue'
 import type { Person } from './call'
+import { easeOut, layoutSpring, reducedMotion, runMotion, type MotionControls } from './motion'
 
 type Box = { x: number; y: number; width: number; height: number }
-type Motion = { animation: Animation; delta: Box; velocity: Box }
-const still: Box = { x: 0, y: 0, width: 0, height: 0 }
-// Ease out without a second bounce. Keep velocity only while it points
-// toward the new destination and cap it so an interrupted tile cannot overshoot.
-const duration = 250
-const curve = Array.from({ length: 16 }, (_, i) => {
-  const t = i / 15
-  return { offset: (1 - t) ** 2 * (1 + 2 * t), momentum: (t * (1 - t) ** 2 * duration) / 1000 }
-})
-function velocityAt(motion?: Motion): Box {
-  if (!motion || motion.animation.playState === 'finished') return still
-  const t = Number(motion.animation.currentTime) / duration
-  if (!Number.isFinite(t) || t >= 1) return still
-  const a = (-6000 * t * (1 - t)) / duration
-  const b = (1 - t) * (1 - 3 * t)
-  const v = (key: keyof Box) => a * motion.delta[key] + b * motion.velocity[key]
-  return { x: v('x'), y: v('y'), width: v('width'), height: v('height') }
-}
-function move(tile: HTMLElement, from: Box, to: Box, velocity: Box): Motion | undefined {
+function move(tile: HTMLElement, from: Box, to: Box): MotionControls | undefined {
   const delta = {
     x: from.x - to.x,
     y: from.y - to.y,
     width: from.width - to.width,
     height: from.height - to.height,
   }
-  if (
-    Object.values(delta).every((n) => Math.abs(n) < 0.1) &&
-    Object.values(velocity).every((n) => Math.abs(n) < 1)
-  )
-    return
+  if (Object.values(delta).every((n) => Math.abs(n) < 0.1)) return
   // KEEP: never stretch a tile. A FLIP between boxes of different shape drew
   // the avatar as an oval and squashed the name tag (call start: scale
   // 0.978 x 0.308; End call: 1.022 x 3.248). When the aspect ratio changes
@@ -41,40 +20,23 @@ function move(tile: HTMLElement, from: Box, to: Box, velocity: Box): Motion | un
     sy = from.height / to.height
   if (to.width && to.height && Math.abs(Math.log(sx / sy)) > 0.15) {
     const inset = 'translate(' + to.width * 0.02 + 'px,' + to.height * 0.02 + 'px) scale(0.96)'
-    return {
-      animation: tile.animate(
-        [
-          { opacity: 0, transform: inset },
-          { opacity: 1, transform: 'translate(0px,0px) scale(1,1)' },
-        ],
-        { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-      ),
-      delta: { ...still },
-      velocity: { ...still },
-    }
+    return runMotion(
+      tile,
+      { opacity: [0, 1], transform: [inset, 'translate(0px,0px) scale(1,1)'] },
+      { duration: 0.32, ease: easeOut },
+    )
   }
-  velocity = { ...velocity }
-  for (const key of Object.keys(delta) as (keyof Box)[]) {
-    const limit = (-3000 * delta[key]) / duration
-    velocity[key] = Math.max(Math.min(0, limit), Math.min(Math.max(0, limit), velocity[key]))
-  }
-  const frames = curve.map(({ offset, momentum }, i) => {
-    if (i === curve.length - 1) return { transform: 'translate(0px,0px) scale(1,1)' }
-    const d = (key: keyof Box) => delta[key] * offset + velocity[key] * momentum
-    return {
-      transform:
-        'translate(' +
-        d('x') +
-        'px,' +
-        d('y') +
-        'px) scale(' +
-        Math.max(0.01, 1 + d('width') / to.width) +
-        ',' +
-        Math.max(0.01, 1 + d('height') / to.height) +
-        ')',
-    }
-  })
-  return { animation: tile.animate(frames, { duration }), delta, velocity }
+  const fromTransform =
+    'translate(' +
+    delta.x +
+    'px,' +
+    delta.y +
+    'px) scale(' +
+    Math.max(0.01, sx) +
+    ',' +
+    Math.max(0.01, sy) +
+    ')'
+  return runMotion(tile, { transform: [fromTransform, 'translate(0px,0px) scale(1,1)'] }, layoutSpring)
 }
 
 // Favor large, similarly shaped tiles. Extra rows scroll instead of shrinking
@@ -416,18 +378,17 @@ export function useLayout(
   onUnmounted(() => observer?.disconnect())
   // KEEP: move existing video elements, never remount or reorder streams when
   // speaker or pin changes. The team layout test checks identity and geometry.
-  const running = new Map<HTMLElement, Motion>()
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const running = new Map<HTMLElement, MotionControls>()
   function stopMotion() {
-    for (const motion of running.values()) motion.animation.cancel()
+    for (const controls of running.values()) controls.cancel()
     running.clear()
   }
   const onMotionChange = () => {
-    if (reduced.matches) stopMotion()
+    if (reducedMotion.matches) stopMotion()
   }
-  onMounted(() => reduced.addEventListener('change', onMotionChange))
+  onMounted(() => reducedMotion.addEventListener('change', onMotionChange))
   onUnmounted(() => {
-    reduced.removeEventListener('change', onMotionChange)
+    reducedMotion.removeEventListener('change', onMotionChange)
     stopMotion()
   })
   // KEEP: freeze departures at their displayed bounds. Using the last grid slot
@@ -467,12 +428,12 @@ export function useLayout(
       const el = board.value
       if (!el || pending) return
       const local = el.querySelector<HTMLElement>('.tile.local')
-      if (reduced.matches) {
+      if (reducedMotion.matches) {
         local?.style.removeProperty('translate')
         return
       }
       pending = true
-      const before = new Map<HTMLElement, { rect: DOMRect; velocity: Box }>()
+      const before = new Map<HTMLElement, DOMRect>()
       const bounds = el.getBoundingClientRect()
       for (const tile of tiles(el)) {
         const rect = tile.getBoundingClientRect()
@@ -482,7 +443,7 @@ export function useLayout(
           width: rect.width,
           height: rect.height,
         })
-        before.set(tile, { rect, velocity: velocityAt(running.get(tile)) })
+        before.set(tile, rect)
       }
       // Capture the released drag position before transferring motion to
       // the same spring used for grid changes.
@@ -490,20 +451,19 @@ export function useLayout(
       stopMotion()
       void nextTick(() => {
         pending = false
-        if (el !== board.value || reduced.matches) return
+        if (el !== board.value || reducedMotion.matches) return
         const targets = tiles(el).map((tile) => ({ tile, to: tile.getBoundingClientRect() }))
         for (const { tile, to } of targets) {
           if (!to.width || !to.height) continue
-          const old = before.get(tile)
-          const from = old?.rect ?? {
+          const from = before.get(tile) ?? {
             x: to.x + to.width * 0.04,
             y: to.y + to.height * 0.04,
             width: to.width * 0.92,
             height: to.height * 0.92,
           }
           if (!from.width || !from.height) continue
-          const motion = move(tile, from, to, old?.velocity ?? still)
-          if (motion) running.set(tile, motion)
+          const controls = move(tile, from, to)
+          if (controls) running.set(tile, controls)
         }
       })
     },

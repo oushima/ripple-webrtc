@@ -29,12 +29,13 @@ test('a shared link connects isolated browsers in either arrival order without a
     await observe(a)
     await observe(b)
     await a.goto('/')
-    await button(a, 'Your profile').click()
+    await button(a, 'Profile and settings').click()
+    await a.locator('.settings-profile-footer').click()
     await a.getByLabel('Display name', { exact: true }).fill('Sky')
     await button(a, 'Done').click()
     await expect(a.getByRole('dialog')).not.toBeVisible()
     if (!(await button(a, 'Share link').isVisible())) {
-      await button(a, 'Settings').click()
+      await button(a, 'Profile and settings').click()
       await a.getByRole('switch', { name: 'Self-hosted signaling' }).click()
       await button(a, 'Close').click()
     }
@@ -111,7 +112,7 @@ test('a visible Nearby name works without a saved profile or a second name promp
         }),
       )
       await p.goto('/')
-      await button(p, 'Settings').first().click()
+      await button(p, 'Profile and settings').first().click()
       await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
       await button(p, 'Close').click()
       await expect(p.getByRole('dialog')).not.toBeVisible()
@@ -135,7 +136,7 @@ test('a visible Nearby name works without a saved profile or a second name promp
 test('Calls keeps dialing and joining available beside the inline camera preview', async ({ page }) => {
   await setup(page)
   await page.goto('/calls')
-  await button(page, 'Settings').click()
+  await button(page, 'Profile and settings').click()
   await page.getByRole('switch', { name: 'Self-hosted signaling' }).click()
   await button(page, 'Close').click()
   await expect(page.getByRole('dialog')).not.toBeVisible()
@@ -175,7 +176,8 @@ test('Calls keeps dialing and joining available beside the inline camera preview
     }
     await codeField.clear()
   }
-  await button(page, 'Your profile').click()
+  await button(page, 'Profile and settings').click()
+  await page.locator('.settings-profile-footer').click()
   await page.getByRole('textbox', { name: 'Display name' }).fill('Sky')
   await button(page, 'Done').click()
   await expect(page.getByRole('dialog')).not.toBeVisible()

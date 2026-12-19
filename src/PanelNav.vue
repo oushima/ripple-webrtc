@@ -6,12 +6,15 @@ const tabs = [
   ['Appearance', 'adjustments'],
 ] as const
 const current = ref('backdrops')
+const nav = ref<HTMLElement>()
 function reveal(id: string) {
   const target = document.getElementById(id)
   const pane = target?.closest('.sheet-scroll')
   if (!target || !pane) return
   current.value = id
-  const top = target.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 56
+  const offset = nav.value && pane.contains(nav.value) ? 56 : 12
+  const top =
+    target.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - offset
   pane.scrollTo({
     top,
     behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
@@ -20,6 +23,7 @@ function reveal(id: string) {
 </script>
 <template>
   <nav
+    ref="nav"
     class="effects-sections"
     aria-label="Video effects"
     :style="{ '--index': tabs.findIndex(([, id]) => id === current) }"

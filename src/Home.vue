@@ -5,23 +5,27 @@ import {
   Radar,
   Phone,
   Grip,
-  Settings,
-  CircleHelp,
   Search,
-  LayoutGrid,
   Bell,
   UserRound,
   UserRoundPlus,
   Copy,
   ShieldCheck,
   LockKeyhole,
+  CircleAlert,
   Video,
   Link2,
   X,
   Menu,
   UsersRound,
   BookUser,
+  Moon,
+  Sun,
+  Monitor,
+  Check,
+  PanelLeft,
 } from 'lucide'
+import { themeMode, setTheme, sidebarCollapsed, toggleSidebar, type ThemeMode } from './theme'
 import type { Nearby, Neighbour } from './nearby'
 import NearbyPanel from './NearbyPanel.vue'
 import CalendarBar from './CalendarBar.vue'
@@ -29,6 +33,7 @@ import HomeArt from './HomeArt.vue'
 import MeetingActions from './MeetingActions.vue'
 import NewMeeting from './NewMeeting.vue'
 import Icon from './Icon.vue'
+import AvatarBadge from './AvatarBadge.vue'
 import Popover from './Popover.vue'
 import SaveActions from './SaveActions.vue'
 import DateTimeField from './DateTimeField.vue'
@@ -47,17 +52,28 @@ const props = defineProps<{
   name: string
   feedback: string
   alerts: boolean
+  alertsPending?: boolean
+  alertsHelp?: string
+  permissionsAttention?: boolean
   callback: string
   initialPage: Page
   expanded: boolean
 }>()
 const { entries, ready, temporary, options } = props.library
+const permissionIcon = computed(() => (props.permissionsAttention ? CircleAlert : LockKeyhole))
+const themes: { id: ThemeMode; label: string; title: string; icon: typeof Moon }[] = [
+  { id: 'dark', label: 'Dark', title: 'Dark theme', icon: Moon },
+  { id: 'light', label: 'Light', title: 'Light theme', icon: Sun },
+  { id: 'auto', label: 'Automatic', title: 'Automatic theme (follow system)', icon: Monitor },
+]
+const themeIcon = computed(() =>
+  themeMode.value === 'light' ? Sun : themeMode.value === 'auto' ? Monitor : Moon,
+)
 const emit = defineEmits<{
   near: [person: Neighbour]
   preview: []
   digits: [code: string]
   settings: []
-  profile: []
   help: []
   alerts: []
   share: []
@@ -191,10 +207,6 @@ function tick() {
 }
 onMounted(tick)
 onUnmounted(() => clearTimeout(timer))
-function addContact() {
-  tab('contacts')
-  edit()
-}
 function selectDay(d: Date) {
   day.value = d
 }
@@ -225,15 +237,30 @@ function focusSearch(e: PointerEvent) {
             <Icon :icon="BookUser" />Contacts
           </button>
           <button type="button" role="menuitem" @click="emit('capacity')">
-            <Icon :icon="UsersRound" />Call size
+            <Icon :icon="UsersRound" />Capacity
           </button>
           <button type="button" role="menuitem" @click="emit('access')">
             <Icon :icon="ShieldCheck" />Privacy
           </button>
-          <button type="button" role="menuitem" @click="emit('help')">
-            <Icon :icon="LockKeyhole" />Permissions
+          <button
+            type="button"
+            role="menuitem"
+            :class="{ 'permission-attention': permissionsAttention }"
+            @click="emit('help')"
+          >
+            <Icon :icon="permissionIcon" />Permissions
           </button> </Popover
         ><!-- KEEP: one element on both tabs, so switching tabs never re-creates (and re-animates) the logo. -->
+        <button
+          type="button"
+          class="sidebar-toggle"
+          :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :title="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+          :aria-expanded="!sidebarCollapsed"
+          @click="toggleSidebar"
+        >
+          <Icon :icon="PanelLeft" />
+        </button>
         <button
           type="button"
           class="brand-home"
@@ -245,76 +272,78 @@ function focusSearch(e: PointerEvent) {
         </button>
       </div>
       <div class="home-actions">
-        <button type="button" aria-label="Help and permissions" title="Help" @click="emit('help')">
-          <Icon :icon="CircleHelp" />
-        </button>
-        <button type="button" aria-label="Settings" title="Settings" @click="emit('settings')">
-          <Icon :icon="Settings" />
-        </button>
-        <Popover label="Quick access" align="end">
+        <Popover label="Theme" align="end">
           <template #trigger="{ toggle, expanded }"
             ><button
               type="button"
-              title="Quick access"
-              aria-label="Quick access"
+              aria-label="Theme"
+              title="Theme"
               :aria-expanded="expanded"
               @click="toggle"
             >
-              <Icon :icon="LayoutGrid" /></button
+              <Icon :icon="themeIcon" /></button
           ></template>
-
-          <button v-if="signal" type="button" role="menuitem" @click="emit('share')">
-            <Icon :icon="Link2" />Share link
-          </button>
-          <button type="button" role="menuitem" @click="addContact">
-            <Icon :icon="UserRoundPlus" />Add contact
-          </button>
-          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('capacity')">
-            <Icon :icon="UsersRound" />Call size
-          </button>
-          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('access')">
-            <Icon :icon="ShieldCheck" />Privacy
-          </button>
-          <button type="button" role="menuitem" class="phone-menu-item" @click="emit('help')">
-            <Icon :icon="LockKeyhole" />Permissions
+          <button
+            v-for="item in themes"
+            :key="item.id"
+            type="button"
+            role="menuitemradio"
+            :aria-checked="themeMode === item.id"
+            @click="setTheme(item.id)"
+          >
+            <Icon :icon="item.icon" />{{ item.label
+            }}<Icon v-if="themeMode === item.id" :icon="Check" class="theme-check" />
           </button>
         </Popover>
         <button
           type="button"
-          :aria-label="expanded ? 'Your profile' : 'Edit display name'"
-          title="Your profile"
+          aria-label="Profile and settings"
+          title="Profile and settings"
           class="home-profile"
-          @click="emit('profile')"
+          @click="emit('settings')"
         >
-          <img v-if="photo" :src="photo" alt="" /><span v-else-if="name">{{
-            name.substring(0, 1).toUpperCase()
-          }}</span
-          ><Icon v-else :icon="UserRound" />
+          <AvatarBadge :photo="photo" :name="name" />
         </button>
       </div>
     </header>
     <nav class="home-tabs" aria-label="Navigation">
-      <button type="button" :aria-pressed="page === 'calls'" @click="tab('calls')">
-        <span><Icon :icon="Phone" /></span>Calls
+      <button type="button" :aria-pressed="page === 'calls'" title="Calls" @click="tab('calls')">
+        <span><Icon :icon="Phone" /></span><span class="nav-label">Calls</span>
       </button>
-      <button type="button" :aria-pressed="page === 'meetings'" @click="tab('meetings')">
-        <span><Icon :icon="CalendarDays" /></span>Meetings
+      <button
+        type="button"
+        :aria-pressed="page === 'meetings'"
+        title="Meetings"
+        @click="tab('meetings')"
+      >
+        <span><Icon :icon="CalendarDays" /></span><span class="nav-label">Meetings</span>
       </button>
-      <button type="button" :aria-pressed="page === 'contacts'" @click="tab('contacts')">
-        <span><Icon :icon="BookUser" /></span>Contacts
+      <button
+        type="button"
+        :aria-pressed="page === 'contacts'"
+        title="Contacts"
+        @click="tab('contacts')"
+      >
+        <span><Icon :icon="BookUser" /></span><span class="nav-label">Contacts</span>
       </button>
-      <button type="button" class="nav-bottom" @click="emit('capacity')">
-        <span><Icon :icon="UsersRound" /></span>Call size
+      <button type="button" class="nav-bottom" title="Capacity" @click="emit('capacity')">
+        <span><Icon :icon="UsersRound" /></span><span class="nav-label">Capacity</span>
       </button>
-      <button type="button" class="nav-privacy" @click="emit('access')">
-        <span><Icon :icon="ShieldCheck" /></span>Privacy
+      <button type="button" class="nav-privacy" title="Privacy" @click="emit('access')">
+        <span><Icon :icon="ShieldCheck" /></span><span class="nav-label">Privacy</span>
       </button>
       <!-- Permissions (camera and microphone access) lives here, not in Settings (owner, 18 Dec 2026). -->
-      <button type="button" class="nav-privacy nav-permissions" @click="emit('help')">
-        <span><Icon :icon="LockKeyhole" /></span>Permissions
+      <button
+        type="button"
+        class="nav-privacy nav-permissions"
+        :class="{ 'permission-attention': permissionsAttention }"
+        title="Permissions"
+        @click="emit('help')"
+      >
+        <span><Icon :icon="permissionIcon" /></span><span class="nav-label">Permissions</span>
       </button>
     </nav>
-    <div class="home-content" :key="page">
+    <div v-if="!(page === 'calls' && expanded)" class="home-content" :key="page">
       <template v-if="!calls">
         <CalendarBar :day="day" @select="selectDay" />
       </template>
@@ -395,7 +424,7 @@ function focusSearch(e: PointerEvent) {
         class="home-empty"
         v-if="!found.length && ready && !(page === 'calls' && expanded) && !(finding && signal)"
       >
-        <HomeArt :calls="calls" />
+        <HomeArt :calls="calls" :contacts="contactsTab" />
         <h1>
           {{
             contactsTab
@@ -456,11 +485,21 @@ function focusSearch(e: PointerEvent) {
     </div>
     <Transition name="menu">
       <aside v-if="alerts && options.alerts !== 'on' && !notNow && ready" class="alert-card">
-        <h2><Icon :icon="Bell" />Receive desktop notifications from Ripple</h2>
-        <p>Get an alert for incoming calls while Ripple is open in another tab.</p>
+        <h2>
+          <Icon :icon="Bell" />{{
+            alertsPending
+              ? 'Allow notifications in your browser'
+              : 'Receive desktop notifications from Ripple'
+          }}
+        </h2>
+        <p>
+          {{ alertsHelp || 'Get an alert for incoming calls while Ripple is open in another tab.' }}
+        </p>
         <div>
           <button type="button" @click="notNow = true">Not now</button
-          ><button type="button" @click="emit('alerts')">Allow notifications</button>
+          ><button type="button" :disabled="alertsPending" @click="emit('alerts')">
+            {{ alertsPending ? 'Waiting…' : 'Allow notifications' }}
+          </button>
         </div>
       </aside>
     </Transition>

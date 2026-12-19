@@ -1,6 +1,6 @@
 # Ripple
 
-Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone, camera effects, STUN and TURN start off. The hosted demo uses the configured signaling service to reserve a code and set up short invitations. Without a configured service, Ripple defaults to direct exchange.
+Peer-to-peer video calls for teams. Ripple runs from a static site. Camera, microphone and camera effects start off. Standalone builds start with STUN and TURN off, while builds configured with `RIPPLE_SIGNAL_ORIGIN` enable public STUN by default to reserve a code, set up short invitations and traverse NATs across networks. Without a configured service, Ripple defaults to direct exchange.
 
 ## Run locally
 
@@ -82,7 +82,7 @@ Ripple has no fixed participant count. In a [full mesh](https://www.rfc-editor.o
 
 The practical limit depends on the slowest uplinks, available download speed, how many people send video, and each device's ability to encode and decode it. WebRTC also needs a reachable path between each pair. The browser may refuse more connections or reduce quality. Turn off video or background effects if a device struggles. A selective forwarding unit can reduce the sending load for larger meetings. Ripple uses direct peer connections even with the optional Go service.
 
-Select **Call size** before joining or tap the participant count during a call. Layout and pins apply only to your screen.
+Select **Capacity** before joining or tap the participant count during a call. Layout and pins apply only to your screen.
 
 - **Auto** makes the other person’s video the main picture. Drag your preview to a corner or move it with the arrow keys. Tap it to enlarge or reduce it. For small groups, the preview docks beside the other tiles when there is space. For larger video calls on tall screens, four participants stay in view. Swipe along the bottom row for the rest.
 - **Grid** keeps the tiles equal. **Speaker** emphasizes a participant based on reported audio levels. In groups, tap a participant or use the pin button to keep up to two people in view. Selecting a layout clears pins.

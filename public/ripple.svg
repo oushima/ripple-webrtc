@@ -1,9 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-<defs>
-<linearGradient id="green" x1="0" x2=".2" y2="1"><stop stop-color="#66eb9f"/><stop offset=".54" stop-color="#09c667"/><stop offset="1" stop-color="#02a456"/></linearGradient>
-<linearGradient id="glass" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".48"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-</defs>
-<path fill="url(#green)" d="M32 4C14 4 2 15 2 30c0 8 4 15 11 20 .2 3.2-1.6 6.1-5.3 8.7-1 .7-.4 2.2.9 2.1 6-.4 11.6-2 16.4-5.5 2 .4 4.5.7 7 .7 18 0 30-11 30-26S50 4 32 4Z"/>
-<ellipse cx="32" cy="21" rx="26" ry="15" fill="url(#glass)"/>
-<path fill="white" d="M15 25.5a6 6 0 0 1 6-6h10a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6H21a6 6 0 0 1-6-6zm25 1 7-5c1.5-1.1 3-.1 3 1.5v14c0 1.6-1.5 2.6-3 1.5l-7-5z"/>
+  <defs>
+    <linearGradient id="bg" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34e0a1" />
+      <stop offset="54%" stop-color="#10a36f" />
+      <stop offset="100%" stop-color="#086949" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="18%" r="72%">
+      <stop offset="0%" stop-color="#b6fce0" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#086949" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rim" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46" />
+      <stop offset="42%" stop-color="#ffffff" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22" />
+    </linearGradient>
+    <linearGradient id="cam" x1="32" y1="20" x2="32" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e3fbf2" />
+    </linearGradient>
+    <filter id="sh" x="8" y="16" width="48" height="36" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.1" flood-color="#043322" flood-opacity="0.34" />
+    </filter>
+    <clipPath id="sq">
+      <path d="M18 2H46C56.5 2 62 7.5 62 18V46C62 56.5 56.5 62 46 62H18C7.5 62 2 56.5 2 46V18C2 7.5 7.5 2 18 2Z" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#sq)">
+    <rect x="2" y="2" width="60" height="60" fill="url(#bg)" />
+    <rect x="2" y="2" width="60" height="60" fill="url(#glow)" />
+    <circle cx="27" cy="32" r="23.5" stroke="#ffffff" stroke-opacity="0.15" stroke-width="1.25" />
+    <circle cx="27" cy="32" r="31.5" stroke="#ffffff" stroke-opacity="0.085" stroke-width="1.25" />
+  </g>
+  <path
+    d="M18.3 2.6H45.7C55.9 2.6 61.4 8.1 61.4 18.3V45.7C61.4 55.9 55.9 61.4 45.7 61.4H18.3C8.1 61.4 2.6 55.9 2.6 45.7V18.3C2.6 8.1 8.1 2.6 18.3 2.6Z"
+    stroke="url(#rim)"
+    stroke-width="1.2"
+  />
+  <g filter="url(#sh)">
+    <rect x="14" y="20.5" width="24" height="23" rx="6.5" fill="url(#cam)" />
+    <path
+      d="M40.5 27.6L48.4 22.4C49.9 21.4 51.8 22.5 51.8 24.3V39.7C51.8 41.5 49.9 42.6 48.4 41.6L40.5 36.4V27.6Z"
+      fill="url(#cam)"
+      fill-opacity="0.93"
+    />
+  </g>
 </svg>

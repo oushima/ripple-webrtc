@@ -168,9 +168,11 @@ watchEffect((cleanup) => {
           </p>
         </template>
         <template v-else-if="tab === 'Audio'">
-          <div>
-            <h3>Microphone bitrate</h3>
-            <div class="quality-choices" role="group" aria-label="Microphone bitrate">
+          <div role="group" aria-label="Microphone bitrate">
+            <div class="quality-head">
+              <h3>Microphone bitrate</h3>
+            </div>
+            <div class="quality-choices">
               <button
                 type="button"
                 v-for="rate in rates"

@@ -1,4 +1,5 @@
 import { onBeforeUnmount, type Ref } from 'vue'
+import { reducedMotion } from './motion'
 
 // KEEP: a 600px backdrop gesture used to move the page by 600px (mobile.spec.ts).
 // Closing stays modal until the actual animation ends. On iOS locking only
@@ -66,7 +67,7 @@ export function useModal(
       unlock()
       after()
     }
-    if (immediate || !dialog?.open || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (immediate || !dialog?.open || reducedMotion.matches) {
       finish()
       return
     }

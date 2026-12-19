@@ -9,6 +9,7 @@ function sharedWorker() {
 <script setup lang="ts" vapor>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { painter } from './aura'
+import { resolvedTheme } from './theme'
 const props = defineProps<{ slotIndex: number; paused: boolean }>()
 const el = ref<HTMLCanvasElement>()
 const id = identifiers.next++
@@ -18,21 +19,36 @@ onMounted(() => {
   let port: Worker | undefined,
     paint: ReturnType<typeof painter> | undefined,
     timer = 0,
-    slot = -1
+    slot = -1,
+    darkMode: boolean | undefined
   if (canvas.transferControlToOffscreen && typeof Worker !== 'undefined') {
     const surface = canvas.transferControlToOffscreen()
     port = sharedWorker()
     users++
-    port.postMessage({ id, canvas: surface, slot: props.slotIndex, moving: false }, [surface])
+    port.postMessage(
+      {
+        id,
+        canvas: surface,
+        slot: props.slotIndex,
+        dark: resolvedTheme.value === 'dark',
+        moving: false,
+      },
+      [surface],
+    )
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let visible = false
   function refresh() {
+    const dark = resolvedTheme.value === 'dark'
     const moving = visible && !document.hidden && !props.paused && !reduced.matches
-    if (port) port.postMessage({ id, slot: props.slotIndex, moving, reduced: reduced.matches })
+    if (port) port.postMessage({ id, slot: props.slotIndex, dark, moving, reduced: reduced.matches })
     else if (canvas) {
       clearTimeout(timer)
-      if (slot !== props.slotIndex) paint = painter(canvas, (slot = props.slotIndex))
+      if (slot !== props.slotIndex || darkMode !== dark) {
+        slot = props.slotIndex
+        darkMode = dark
+        paint = painter(canvas, slot, dark)
+      }
       const tick = () => {
         paint?.(reduced.matches ? 0 : performance.timeOrigin + performance.now())
         if (moving) timer = window.setTimeout(tick, 42)
@@ -47,7 +63,7 @@ onMounted(() => {
   observer.observe(canvas)
   document.addEventListener('visibilitychange', refresh)
   reduced.addEventListener('change', refresh)
-  const stop = watch(() => [props.paused, props.slotIndex], refresh)
+  const stop = watch(() => [props.paused, props.slotIndex, resolvedTheme.value], refresh)
   dispose = () => {
     stop()
     observer.disconnect()

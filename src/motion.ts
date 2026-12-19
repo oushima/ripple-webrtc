@@ -1,10 +1,64 @@
 import { onMounted, onBeforeUnmount, watch, nextTick, type Ref, type WatchSource } from 'vue'
+import {
+  animate as motionAnimate,
+  type AnimationPlaybackControlsWithThen,
+  type DOMKeyframesDefinition,
+  type ValueAnimationTransition,
+} from 'motion'
 
-// Shared motion for persistent controls and dialog geometry. Vue transitions
+// Shared Motion framework layer for persistent controls, dialog geometry,
+// sheet swipe settle, icon swaps, and tile layout transitions. Vue transitions
 // own conditional children. Do not copy media, credentials or message contents.
+export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+// Springs matching Apple's duration and bounce model (WWDC23 10158).
+// The owner rejected bouncy motion, so nothing here overshoots visibly.
+export const snappySpring: ValueAnimationTransition = {
+  type: 'spring',
+  duration: 0.42,
+  bounce: 0.15,
+}
+export const smoothSpring: ValueAnimationTransition = {
+  type: 'spring',
+  duration: 0.42,
+  bounce: 0,
+}
+export const layoutSpring: ValueAnimationTransition = {
+  type: 'spring',
+  duration: 0.25,
+  bounce: 0,
+}
+export const easeOut: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
+
+export type MotionControls = AnimationPlaybackControlsWithThen
+
+// KEEP: pagehide triggered three control animations during teardown.
+// WebKit can reject animations on a departing document (sounds.spec.ts).
+let leaving = false
+const tracked = new Set<() => void>()
+function handlePageHide() {
+  leaving = true
+  for (const stop of tracked) stop()
+}
+function handlePageShow() {
+  leaving = false
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', handlePageHide)
+  window.addEventListener('pageshow', handlePageShow)
+}
+
+export function runMotion(
+  node: HTMLElement,
+  keyframes: DOMKeyframesDefinition,
+  options: ValueAnimationTransition = snappySpring,
+): MotionControls | undefined {
+  if (leaving || reducedMotion.matches) return
+  return motionAnimate(node, keyframes, options)
+}
+
 export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: WatchSource[]) {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const active = new Map<Element, Animation>()
+  const active = new Map<Element, MotionControls>()
   const cancel = (node: Element) => {
     active.get(node)?.cancel()
     active.delete(node)
@@ -12,50 +66,39 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   const reset = () => {
     for (const node of active.keys()) cancel(node)
   }
-  // KEEP: pagehide triggered three control animations during teardown.
-  // WebKit can reject animations on a departing document (sounds.spec.ts).
-  let leaving = false
-  function leave() {
-    leaving = true
-    reset()
-  }
-  function restore() {
-    leaving = false
-  }
   let observer: ResizeObserver | undefined
   let visibility: MutationObserver | undefined
-  let spring = 'ease-out'
-  let springTime = 250
-  function animate(node: HTMLElement, frames: Keyframe[]) {
-    if (leaving) return
+  function animateNode(
+    node: HTMLElement,
+    keyframes: DOMKeyframesDefinition,
+    options: ValueAnimationTransition = snappySpring,
+  ): MotionControls | undefined {
     cancel(node)
-    const animation = node.animate(frames, { duration: springTime, easing: spring })
-    active.set(node, animation)
-    animation.onfinish = () => {
-      if (active.get(node) === animation) active.delete(node)
-    }
+    const controls = runMotion(node, keyframes, options)
+    if (!controls) return
+    active.set(node, controls)
+    controls.then(
+      () => {
+        if (active.get(node) === controls) active.delete(node)
+      },
+      () => {
+        if (active.get(node) === controls) active.delete(node)
+      },
+    )
+    return controls
   }
   onMounted(() => {
-    // Element.animate throws on an easing it cannot parse, where CSS only
-    // drops the declaration. linear() springs need the settle time as duration.
-    const root = getComputedStyle(document.documentElement)
-    const curve = root.getPropertyValue('--spring').trim()
-    if (curve && CSS.supports('transition-timing-function', curve)) spring = curve
-    // KEEP: read the unit. The production build minifies 420ms to .42s, and
-    // parseFloat alone gave 0.42 ms, so sheet heights snapped in one frame
-    // (verify sheets-01, 18 Dec 2026).
-    const time = root.getPropertyValue('--spring-time').trim()
-    const amount = parseFloat(time)
-    if (amount > 0) springTime = /ms$/.test(time) ? amount : /s$/.test(time) ? amount * 1000 : amount
-    reduced.addEventListener('change', reset)
-    window.addEventListener('pagehide', leave)
-    window.addEventListener('pageshow', restore)
+    tracked.add(reset)
+    reducedMotion.addEventListener('change', reset)
     let height = 0
     // A close and a new open may land between resize deliveries. Never
     // scale a newly opened sheet from an unrelated dialog's old bounds.
     visibility = new MutationObserver(() => {
       height = 0
-      if (dialog.value) cancel(dialog.value)
+      if (dialog.value) {
+        cancel(dialog.value)
+        dialog.value.style.removeProperty('height')
+      }
     })
     if (dialog.value) visibility.observe(dialog.value, { attributes: true, attributeFilter: ['open'] })
     // KEEP: animate the dialog's height, never a vertical scale. The scale
@@ -66,36 +109,37 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
     // when it ends, any change that arrived meanwhile animates from there.
     // Evidence: ripple-visual-audit 17 Dec 2026, findings sheets-02 and
     // motion-01. The animation still starts at the real previous edge.
-    let settle: (() => void) | undefined
     const resize = (el: HTMLDialogElement, prev: number, next: number) => {
-      if (!el.open || reduced.matches || el.classList.contains('closing')) return
+      if (
+        !el.open ||
+        reducedMotion.matches ||
+        el.classList.contains('closing') ||
+        el.classList.contains('settings-frame')
+      )
+        return
       if (!prev || !next || Math.abs(next - prev) < 3) return
       // KEEP: stop observing while this animation resizes the box. Observing
       // it logged "ResizeObserver loop completed with undelivered
       // notifications" in WebKit on every push and pop (verify sheets-11).
       observer?.unobserve(el)
-      animate(el, [{ height: prev + 'px' }, { height: next + 'px' }])
-      const running = active.get(el)
+      const running = animateNode(el, { height: [prev + 'px', next + 'px'] }, snappySpring)
       const resume = () => {
+        el.style.removeProperty('height')
         if (el.isConnected && !active.has(el)) observer?.observe(el)
       }
       if (!running) return resume()
-      settle = () => {
-        if (active.get(el) === running) return
-        // offsetHeight ignores the form sheet's entrance scale.
-        const natural = el.offsetHeight
-        height = natural
-        resize(el, next, natural)
-      }
-      running.addEventListener(
-        'finish',
+      running.then(
         () => {
-          settle?.()
+          if (active.get(el) !== running && active.has(el)) return
+          el.style.removeProperty('height')
+          // offsetHeight ignores the form sheet's entrance scale.
+          const natural = el.offsetHeight
+          height = natural
+          resize(el, next, natural)
           resume()
         },
-        { once: true },
+        () => resume(),
       )
-      running.addEventListener('cancel', resume, { once: true })
     }
     observer = new ResizeObserver(([entry]) => {
       const el = dialog.value
@@ -110,17 +154,16 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   })
   onBeforeUnmount(() => {
     reset()
+    tracked.delete(reset)
     observer?.disconnect()
     visibility?.disconnect()
-    reduced.removeEventListener('change', reset)
-    window.removeEventListener('pagehide', leave)
-    window.removeEventListener('pageshow', restore)
+    reducedMotion.removeEventListener('change', reset)
   })
   const before = new WeakMap<Element, DOMRect>()
   // KEEP: removing controls from flex only at the end of their fade moved
   // End call 296px and snapped surviving buttons on a 320px phone.
   function freezeControl(el: Element) {
-    if (reduced.matches || !(el instanceof HTMLElement)) return
+    if (reducedMotion.matches || !(el instanceof HTMLElement)) return
     const box = before.get(el) ?? el.getBoundingClientRect()
     el.inert = true
     Object.assign(el.style, {
@@ -145,7 +188,7 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
   watch(
     changes,
     () => {
-      if (leaving || reduced.matches || pending) return
+      if (leaving || reducedMotion.matches || pending) return
       pending = true
       const items = Array.from(
         document.querySelectorAll<HTMLElement>('header .tools>button,.controls>button,.setup'),
@@ -158,14 +201,14 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
       for (const node of items) cancel(node)
       void nextTick(() => {
         pending = false
-        if (leaving || reduced.matches) return
+        if (leaving || reducedMotion.matches) return
         const after = items.map((node) => node.getBoundingClientRect())
         items.forEach((node, i) => {
           if (!node.isConnected || node.classList.contains('pop-leave-active')) return
           const dx = rects[i].x - after[i].x,
             dy = rects[i].y - after[i].y
           if (Math.abs(dx) + Math.abs(dy) > 1)
-            animate(node, [{ translate: dx + 'px ' + dy + 'px' }, { translate: '0px 0px' }])
+            animateNode(node, { translate: [dx + 'px ' + dy + 'px', '0px 0px'] }, snappySpring)
         })
       })
     },

@@ -12,7 +12,14 @@ const files = ['index.html', 'dist/index.html']
 try {
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   page.setDefaultTimeout(7500)
-  const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  const click = (name) =>
+    page
+      .getByRole('button', {
+        name: name === 'Settings' ? /^(Settings|Profile and settings)$/ : name,
+        exact: true,
+      })
+      .first()
+      .click()
   const section = (name) =>
     page.locator('.settings-rail').getByRole('button', { name, exact: true }).click()
   async function save(name) {
@@ -71,7 +78,7 @@ try {
   await page.getByAltText('Photo crop').waitFor()
   await save('crop')
   await click('Close')
-  for (const name of ['Call size', 'Use invite', 'Help and permissions', 'Background', 'Settings']) {
+  for (const name of ['Capacity', 'Use invite', 'Help and permissions', 'Background', 'Settings']) {
     await click(name)
     if (name === 'Settings') await page.getByRole('switch', { name: 'STUN or TURN' }).click()
     await save(name.replaceAll(' ', '-'))

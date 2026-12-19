@@ -190,7 +190,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		counts[msg.To]++
-		if counts[msg.To] > 24 {
+		if counts[msg.To] > 48 {
 			return
 		}
 		h.Lock()

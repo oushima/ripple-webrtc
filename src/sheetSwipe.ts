@@ -1,12 +1,12 @@
 import { onMounted, onBeforeUnmount, type Ref } from 'vue'
+import { runMotion, snappySpring, type MotionControls } from './motion'
 
 // Swipe a phone sheet down by its header to dismiss it, as on iOS. The sheet
 // follows the finger 1:1; a drag past a third of its height or a quick flick
 // closes it, anything less springs back. Upward drags resist. Only the bottom
 // sheet (compact width) is draggable; anchored menus and side panels are not.
 const compact = matchMedia('(max-width: 767px), (max-height: 499px)')
-const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const excluded = ['audio-popover', 'meeting-panel', 'call-menu']
+const excluded = ['audio-popover', 'meeting-panel']
 
 export function useSheetSwipe(dialog: Ref<HTMLDialogElement | undefined>, dismiss: () => void) {
   let start = 0,
@@ -15,7 +15,7 @@ export function useSheetSwipe(dialog: Ref<HTMLDialogElement | undefined>, dismis
     velocity = 0,
     offset = 0,
     pointer = -1
-  let settle: Animation | undefined
+  let settle: MotionControls | undefined
   function down(e: PointerEvent) {
     const el = dialog.value
     if (!el?.open || !compact.matches || el.classList.contains('closing')) return
@@ -55,14 +55,8 @@ export function useSheetSwipe(dialog: Ref<HTMLDialogElement | undefined>, dismis
     }
     const from = offset
     el.style.translate = ''
-    const curve = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim()
-    // Element.animate throws on an easing the engine cannot parse.
-    const easing = curve && CSS.supports('transition-timing-function', curve) ? curve : 'ease-out'
-    if (!reduced.matches && Math.abs(from) > 1)
-      settle = el.animate([{ translate: '0 ' + from + 'px' }, { translate: '0 0' }], {
-        duration: 420,
-        easing,
-      })
+    if (Math.abs(from) > 1)
+      settle = runMotion(el, { translate: ['0 ' + from + 'px', '0 0'] }, snappySpring)
   }
   // A dismissed sheet starts the next presentation from its resting place.
   const reset = new MutationObserver(() => {

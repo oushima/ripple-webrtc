@@ -1,3 +1,4 @@
+import './theme'
 import { createVaporApp } from 'vue'
 import App from './App.vue'
 import './style.css'
@@ -6,6 +7,7 @@ import './conference.css'
 import './settings.css'
 import './apple.css'
 import './settings-frame.css'
+import './calls-stage.css'
 
 const navigationKeys = new Set([
   'Tab',

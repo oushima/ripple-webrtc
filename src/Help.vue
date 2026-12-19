@@ -1,9 +1,23 @@
 <script setup lang="ts" vapor>
-import { ExternalLink, Video, Mic, CircleCheck, CircleX, CircleHelp } from 'lucide'
+import { ExternalLink, Video, Mic, Bell, CircleCheck, CircleX, CircleHelp } from 'lucide'
 import Icon from './Icon.vue'
 import type { MediaKind } from './call'
-defineProps<{ grants: Record<MediaKind, string>; secure: boolean }>()
-defineEmits<{ retry: [kind: MediaKind] }>()
+import { isEdge } from './notifications'
+const props = defineProps<{
+  grants: Record<MediaKind, string>
+  secure: boolean
+  canNotify?: boolean
+  notifications?: 'default' | 'granted' | 'denied'
+  notificationsPending?: boolean
+  alertsHelp?: string
+}>()
+defineEmits<{ retry: [kind: MediaKind]; notify: [] }>()
+const notifyGrant = () =>
+  props.notifications === 'granted'
+    ? 'Allowed'
+    : props.notifications === 'denied'
+      ? 'Blocked'
+      : 'Not set'
 // Allowed is green with a check, Blocked red with a cross, anything else grey ("Not set").
 const label = (grant: string) =>
   grant === 'Allowed' ? 'Allowed' : grant === 'Blocked' ? 'Blocked' : 'Not set'
@@ -24,10 +38,10 @@ const guide = ios
         step: 'Open the permissions icon next to the address. Clear the blocked camera or microphone with the × button. When you retry, choose Allow.',
         url: 'https://support.mozilla.org/en-US/kb/how-manage-your-camera-and-microphone-permissions',
       }
-    : /Edg/.test(ua)
+    : isEdge
       ? {
           name: 'Edge',
-          step: 'In Settings, open Privacy, search, and services, then Site permissions and All sites. Choose this site and allow camera and microphone access.',
+          step: 'In Settings, open Privacy, search, and services, then Site permissions and All sites. Choose this site and allow camera, microphone, and notifications access.',
           url: 'https://support.microsoft.com/en-us/windows/privacy/windows-camera-microphone-and-privacy',
         }
       : /Android/.test(ua)
@@ -83,6 +97,34 @@ const guide = ios
         >
       </component>
     </template>
+    <component
+      v-if="canNotify"
+      :is="notifyGrant() === 'Allowed' ? 'div' : 'button'"
+      :type="notifyGrant() === 'Allowed' ? undefined : 'button'"
+      class="access-row"
+      :class="state(notifyGrant())"
+      :disabled="notifyGrant() !== 'Allowed' && notificationsPending"
+      :aria-label="
+        'Notifications, ' +
+        (notificationsPending ? 'Waiting' : label(notifyGrant())) +
+        (notifyGrant() === 'Allowed' ? '' : '. Allow notifications')
+      "
+      @click="notifyGrant() !== 'Allowed' && $emit('notify')"
+    >
+      <Icon :icon="Bell" class="access-kind" />
+      <span class="access-name">Notifications</span>
+      <span class="access-state"
+        ><Icon
+          :icon="
+            notifyGrant() === 'Allowed'
+              ? CircleCheck
+              : notifyGrant() === 'Blocked'
+                ? CircleX
+                : CircleHelp
+          "
+        />{{ notificationsPending ? 'Waiting…' : label(notifyGrant()) }}</span
+      >
+    </component>
   </div>
   <h3>{{ guide.name }}</h3>
   <p>{{ guide.step }}</p>

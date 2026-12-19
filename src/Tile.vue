@@ -1,14 +1,30 @@
 <script setup lang="ts" vapor>
 import { computed, ref, watchEffect, watch, onBeforeUnmount } from 'vue'
-import { PictureInPicture2, Shrink, Pencil, MicOff, Volume2, VolumeX, X, Pin, PinOff } from 'lucide'
+import {
+  PictureInPicture2,
+  Shrink,
+  Pencil,
+  MicOff,
+  Volume2,
+  VolumeX,
+  X,
+  Pin,
+  PinOff,
+  Camera,
+  ImagePlus,
+  Trash2,
+  Hand,
+} from 'lucide'
 import Aura from './Aura.vue'
 import { hue } from './aura'
 import Icon from './Icon.vue'
+import Popover from './Popover.vue'
 import SelfViewHandle from './SelfView.vue'
 import type { SelfView } from './layout'
 import { appleMobile } from './effects'
 import { usePicture } from './picture'
-import type { Presence } from './call'
+import { reducedMotion } from './motion'
+import type { Presence, Reaction } from './call'
 const props = defineProps<{
   shade: number
   black: boolean
@@ -36,9 +52,17 @@ const props = defineProps<{
   displayName?: string
   role?: string
   sink?: string
+  editablePhoto?: boolean
+  hideStatus?: boolean
+  reactions?: Reaction[]
+  reactionMotion?: boolean
 }>()
 const emit = defineEmits<{
   rename: []
+  lower: []
+  takePhoto: []
+  choosePhoto: []
+  removePhoto: []
   remove: []
   pin: []
   mute: []
@@ -46,6 +70,7 @@ const emit = defineEmits<{
   swapped: []
   routeError: []
   playbackBlocked: [blocked: boolean]
+  statusChange: [value: { audio: string; video: string; text: string }]
   dock: [right: boolean, bottom: boolean, large: boolean]
 }>()
 const player = ref<HTMLVideoElement>()
@@ -152,23 +177,33 @@ watch(
 )
 const still = ref<HTMLCanvasElement>()
 const held = ref(false)
+const fading = ref(false)
 const heldMirror = ref(false)
 let resetStill = 0,
+  fadeStill = 0,
   waiting = 0,
   prior: MediaStream | undefined
+function clearStillCanvas() {
+  const c = still.value
+  if (!c) return
+  c.width = 1
+  c.height = 1
+}
+function captureStill(video: HTMLVideoElement, c: HTMLCanvasElement) {
+  const ratio = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
+  c.width = Math.round(video.videoWidth * ratio)
+  c.height = Math.round(video.videoHeight * ratio)
+  heldMirror.value = !!props.mirror
+  c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height)
+}
 function releaseStill() {
   held.value = false
   prior = undefined
   clearTimeout(waiting)
   clearTimeout(resetStill)
-  const c = still.value
-  if (!c) return
-  const clear = () => {
-    c.width = 1
-    c.height = 1
-  }
-  if (!props.stream || matchMedia('(prefers-reduced-motion: reduce)').matches) clear()
-  else resetStill = window.setTimeout(clear, 230)
+  if (!still.value) return
+  if (!props.stream || reducedMotion.matches) clearStillCanvas()
+  else resetStill = window.setTimeout(clearStillCanvas, 230)
 }
 watch(
   () => props.swapping,
@@ -178,15 +213,13 @@ watch(
       return
     }
     clearTimeout(resetStill)
+    clearTimeout(fadeStill)
+    fading.value = false
     const video = player.value,
       c = still.value
     prior = props.stream
     if (video && c && video.readyState >= 2 && video.videoWidth) {
-      const ratio = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
-      c.width = Math.round(video.videoWidth * ratio)
-      c.height = Math.round(video.videoHeight * ratio)
-      heldMirror.value = !!props.mirror
-      c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height)
+      captureStill(video, c)
       held.value = true
     }
     waiting = window.setTimeout(() => {
@@ -198,9 +231,36 @@ watch(
   },
   { flush: 'sync' },
 )
+// Freeze the last live camera frame briefly when disabling video so it dissolves smoothly into the aura.
+watch(
+  () => props.user.video,
+  (next, prev) => {
+    if (!props.local) return
+    clearTimeout(fadeStill)
+    if (next === 'on') {
+      fading.value = false
+      return
+    }
+    if ((prev === 'on' || prev === 'paused') && !props.swapping && !reducedMotion.matches) {
+      const video = player.value,
+        c = still.value
+      if (video && c && video.readyState >= 2 && video.videoWidth) {
+        clearTimeout(resetStill)
+        captureStill(video, c)
+        fading.value = true
+        fadeStill = window.setTimeout(() => {
+          fading.value = false
+          if (!held.value) clearStillCanvas()
+        }, 380)
+      }
+    }
+  },
+  { flush: 'sync' },
+)
 onBeforeUnmount(() => {
   clearTimeout(waiting)
   clearTimeout(resetStill)
+  clearTimeout(fadeStill)
 })
 function ready() {
   const el = player.value
@@ -237,6 +297,42 @@ const initials = computed(() =>
     .join('')
     .toUpperCase(),
 )
+const deviceStatuses = computed(() => {
+  const out = { audio: '', video: '' }
+  if (props.user.video === 'on' && !playing.value && !blockedVideo.value && !props.swapping) {
+    out.video = 'Starting camera'
+  } else if (!props.swapping) {
+    switch (props.user.video) {
+      case 'paused':
+        out.video = 'Camera paused'
+        break
+      case 'blocked':
+        out.video = 'Camera blocked'
+        break
+      case 'unavailable':
+        out.video = 'Camera unavailable'
+        break
+      case 'starting':
+        out.video = 'Starting camera'
+        break
+    }
+  }
+  switch (props.user.audio) {
+    case 'paused':
+      out.audio = 'Mic paused'
+      break
+    case 'blocked':
+      out.audio = 'Mic blocked'
+      break
+    case 'unavailable':
+      out.audio = 'Mic unavailable'
+      break
+    case 'starting':
+      out.audio = 'Starting mic'
+      break
+  }
+  return out
+})
 const statusText = computed(() => {
   if (windowError.value) return windowError.value
   if (props.status) return props.status
@@ -244,27 +340,19 @@ const statusText = computed(() => {
     return 'Starting camera'
   if (props.weak) return props.testCall ? 'Reduced quality' : 'Poor connection'
   if (props.user.hidden && !props.local) return 'In another app'
-  const labels: string[] = []
-  for (const kind of ['video', 'audio'] as const) {
-    if (kind === 'video' && props.swapping) continue
-    const device = kind === 'video' ? 'Camera' : 'Mic'
-    switch (props.user[kind]) {
-      case 'paused':
-        labels.push(device + ' paused')
-        break
-      case 'blocked':
-        labels.push(device + ' blocked')
-        break
-      case 'unavailable':
-        labels.push(device + ' unavailable')
-        break
-      case 'starting':
-        labels.push('Starting ' + device.toLowerCase())
-        break
-    }
-  }
-  return labels.join(', ')
+  return [deviceStatuses.value.video, deviceStatuses.value.audio].filter(Boolean).join(', ')
 })
+watch(
+  () => ({
+    audio: deviceStatuses.value.audio,
+    video: deviceStatuses.value.video,
+    text: statusText.value,
+  }),
+  (next) => {
+    if (props.local) emit('statusChange', next)
+  },
+  { immediate: true },
+)
 // KEEP: a silent negotiated video slot can hold the play promise open in
 // audio-only calls. Independent outputs let a tap resume audio immediately.
 // Guarded by the blocked-playback test, including late video.
@@ -302,7 +390,8 @@ function bind(kind: 'audio' | 'video') {
     ([el, stream, on], _, cleanup) => {
       if (!el) return
       let timer = 0,
-        frame = 0
+        frame = 0,
+        attachedTrack: MediaStreamTrack | undefined
       blocked.value = false
       if (kind === 'video') {
         playing.value = false
@@ -312,6 +401,16 @@ function bind(kind: 'audio' | 'video') {
         ;(el as HTMLVideoElement).playsInline = true
       }
       if (!stream || !on) return
+      function onTrackUnmute() {
+        if (kind === 'video') ready()
+        if (!document.hidden && el?.paused && el.srcObject && props.user[kind] === 'on') void play()
+      }
+      function detachTrack() {
+        if (attachedTrack) {
+          attachedTrack.removeEventListener('unmute', onTrackUnmute)
+          attachedTrack = undefined
+        }
+      }
       function attach() {
         if (!el || !stream) return
         const tracks = kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks()
@@ -320,6 +419,11 @@ function bind(kind: 'audio' | 'video') {
         // KEEP: iOS can deliver a muted track before playback. Attach it
         // immediately and accept a decoded frame without waiting on playing.
         if (kind === 'audio') heard = stream
+        detachTrack()
+        if (!props.local) {
+          attachedTrack = tracks[0]
+          attachedTrack.addEventListener('unmute', onTrackUnmute)
+        }
         el.srcObject = kind === 'video' && props.local ? stream : new MediaStream(tracks)
         if (kind === 'video') {
           const video = el as HTMLVideoElement
@@ -358,6 +462,7 @@ function bind(kind: 'audio' | 'video') {
       cleanup(() => {
         clearTimeout(timer)
         if (frame) (el as HTMLVideoElement).cancelVideoFrameCallback(frame)
+        detachTrack()
         stream.removeEventListener('addtrack', attach)
         stopWatching()
         el.removeEventListener('pause', resumeInterrupted)
@@ -403,7 +508,6 @@ function resume() {
     :data-member="member"
   >
     <Aura :slot-index="shade" :paused="videoOn || black" />
-    <div class="grain" aria-hidden="true"></div>
     <video
       ref="player"
       :data-mirror-out="(local ? mirrorOut : mirror) || undefined"
@@ -427,11 +531,48 @@ function resume() {
       v-if="local"
       ref="still"
       class="held"
-      :class="{ show: held, mirror: heldMirror, fill }"
+      :class="{ show: held, fading, mirror: heldMirror, fill }"
       aria-hidden="true"
     ></canvas>
     <audio v-if="!local && !testCall" ref="sound"></audio>
-    <div class="avatar" aria-hidden="true">
+    <Popover v-if="editablePhoto" label="Profile photo" align="center" class="avatar-popover">
+      <template #trigger="{ toggle, expanded }"
+        ><button
+          type="button"
+          class="avatar avatar-editable"
+          :class="{ filled: !!photo }"
+          aria-label="Profile photo"
+          aria-haspopup="menu"
+          :aria-expanded="expanded"
+          @click="toggle"
+        >
+          <Transition name="pop" mode="out-in">
+            <img v-if="photo" :key="photo" :src="photo" alt="" decoding="async" />
+            <strong v-else-if="initials" :key="initials">{{ initials }}</strong>
+            <svg v-else viewBox="0 0 100 100" fill="currentColor">
+              <circle cx="50" cy="36" r="17" />
+              <path d="M17 86C17 51 83 51 83 86A49 49 0 0 1 17 86Z" />
+            </svg>
+          </Transition>
+          <span class="avatar-overlay" aria-hidden="true"><Icon :icon="Camera" /></span></button
+      ></template>
+      <button type="button" role="menuitem" @click="emit('takePhoto')">
+        <Icon :icon="Camera" />Take photo
+      </button>
+      <button type="button" role="menuitem" @click="emit('choosePhoto')">
+        <Icon :icon="ImagePlus" />{{ photo ? 'Replace photo' : 'Choose photo' }}
+      </button>
+      <button
+        v-if="photo"
+        type="button"
+        role="menuitem"
+        class="destructive"
+        @click="emit('removePhoto')"
+      >
+        <Icon :icon="Trash2" />Remove photo
+      </button>
+    </Popover>
+    <div v-else class="avatar" aria-hidden="true">
       <Transition name="pop" mode="out-in">
         <img v-if="photo" :key="photo" :src="photo" alt="" decoding="async" />
         <strong v-else-if="initials" :key="initials">{{ initials }}</strong>
@@ -442,6 +583,38 @@ function resume() {
       </Transition>
     </div>
     <SelfViewHandle v-if="inset && !tap" :view="inset" @dock="(r, b, l) => emit('dock', r, b, l)" />
+    <Transition name="pop">
+      <button
+        v-if="local && user.hand && !inset"
+        type="button"
+        class="tile-hand hand-note"
+        aria-label="Lower hand"
+        title="Lower hand"
+        @click.stop="emit('lower')"
+      >
+        <Icon :icon="Hand" /><span>Hand raised</span>
+      </button>
+      <div v-else-if="user.hand && !inset" class="tile-hand hand-note" role="status">
+        <Icon :icon="Hand" /><span>Hand raised</span>
+      </div>
+      <div v-else-if="user.hand && inset" class="tile-hand hand-note compact" aria-label="Hand raised">
+        <Icon :icon="Hand" />
+      </div>
+    </Transition>
+    <div v-if="reactions?.length" class="tile-reactions" aria-hidden="true">
+      <span
+        v-for="r in reactions"
+        :key="r.id"
+        class="tile-reaction reaction"
+        :class="{ drift: reactionMotion }"
+        :style="{ '--rx': r.driftX + 'px', '--rt': r.tilt + 'deg' }"
+        :data-reaction="r.label"
+      >
+        <svg viewBox="0 0 100 100" class="sticker" :class="'pose-' + (r.face % 4)">
+          <use :href="'#face-' + r.face" />
+        </svg>
+      </span>
+    </div>
     <Transition name="pop">
       <button
         v-if="canPopOut"
@@ -471,21 +644,27 @@ function resume() {
     <button
       v-if="local"
       class="tag self-label"
+      :class="{ 'has-role': !!role }"
       type="button"
       aria-label="Edit display name"
       @click="emit('rename')"
     >
-      <span>{{ lens || displayName || 'You' }}</span><small v-if="role">{{ role }}</small
+      <span class="tag-text"
+        ><span class="tag-name">{{ displayName || lens || 'You' }}</span
+        ><small v-if="role">{{ role }}</small></span
       ><Icon :icon="Pencil" />
     </button>
-    <div v-else-if="testCall" class="tag">
-      <span>Test call</span
+    <div v-else-if="testCall" class="tag" :class="{ 'has-role': !!user.role }">
+      <span class="tag-text"
+        ><span class="tag-name">{{ label }}</span
+        ><small v-if="user.role">{{ user.role }}</small></span
       ><i v-if="speaking" class="voice" aria-label="Speaking"><b></b><b></b><b></b></i>
     </div>
     <button
       v-else
       type="button"
       class="tag"
+      :class="{ 'has-role': !!user.role }"
       :aria-pressed="silenced"
       :aria-label="(silenced ? 'Unmute ' : 'Mute ') + label + ' for me'"
       @click="$emit('mute')"
@@ -493,14 +672,16 @@ function resume() {
       <Transition name="pop"
         ><Icon v-if="silenced" :icon="VolumeX" /><Icon v-else-if="user.audio !== 'on'" :icon="MicOff"
       /></Transition>
-      <span>{{ label }}</span>
-      <small v-if="user.role">{{ user.role }}</small>
+      <span class="tag-text"
+        ><span class="tag-name">{{ label }}</span
+        ><small v-if="user.role">{{ user.role }}</small></span
+      >
       <Transition name="pop"
         ><i v-if="speaking && !silenced" class="voice" aria-label="Speaking"><b></b><b></b><b></b></i
       ></Transition>
     </button>
     <Transition name="pop" mode="out-in">
-      <div v-if="statusText" :key="statusText" class="status" role="status">
+      <div v-if="statusText && !hideStatus" :key="statusText" class="status" role="status">
         {{ statusText }}
         <button
           v-if="status === 'Connection lost'"

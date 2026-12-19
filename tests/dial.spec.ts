@@ -4,7 +4,7 @@ import { compact, token, decode } from '../src/invites'
 async function openDial(p: Page) {
   await button(p, 'Settings').click()
   await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
-  await button(p, 'Done').click()
+  await button(p, 'Close').click()
   await expect(p.locator('dialog')).not.toBeVisible()
   await expect(p.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
   await expect(p.getByText('Start call', { exact: true })).toHaveCount(0)
@@ -73,7 +73,11 @@ test('dialing my own code rings locally and decodes video without audio feedback
     const own = page.getByLabel('Their six-digit code')
     await own.fill(address)
     await button(page, 'Dial').click()
-    await expect(page.locator('.phone-screen h1')).toHaveText('Test call', { timeout: 3000 })
+    await expect(page.locator('.phone-screen h1')).toHaveText('River', { timeout: 3000 })
+    await expect(page.locator('.phone-address')).toHaveText(address)
+    await expect(page.locator('.phone-camera')).toHaveText(
+      'Your camera won’t be visible to others when you connect',
+    )
     await button(page, 'Decline').click()
     await expect(page.locator('.your-number span:not(.icon)')).toHaveText(address)
     await own.fill(address)
@@ -85,6 +89,7 @@ test('dialing my own code rings locally and decodes video without audio feedback
       )
       .toBe(2)
     await expect(page.locator('.tile:not(.local)')).toHaveCount(1)
+    await expect(page.locator('.tile:not(.local) .tag')).toHaveText('River')
     await expect(page.locator('.status')).toHaveCount(0)
     expect(await page.evaluate(() => [window.sources.length, window.sockets.length])).toEqual([0, 0])
     await expect(button(page, 'Invite someone')).toHaveCount(0)
@@ -365,7 +370,7 @@ test('number dialing supports decline, cancel, background return and slide to an
       await a.getByLabel('Their six-digit code').press('Enter')
       await expect(b.locator('.phone-screen h1')).toHaveText('River')
       await expect(b.locator('.phone-address')).toHaveText(mine)
-      await expect(b.getByText('Camera disabled')).toBeVisible()
+      await expect(b.getByText('Your camera won’t be visible to others when you connect')).toBeVisible()
       await expect(b.locator('.dial-form input')).toHaveValue(mine, { timeout: 1200 })
     }
     await ring()
@@ -386,10 +391,13 @@ test('number dialing supports decline, cancel, background return and slide to an
       }
     })
     await expect(button(b, 'Answer')).toBeVisible()
+    await expect(button(b, 'Answer')).toHaveClass(/answer-phone/)
     await button(b, 'Audio devices').click()
     await expect(b.getByRole('heading', { name: 'Microphone' })).toBeVisible()
     await button(b, 'Done').click()
     await expect(b.locator('dialog')).not.toBeVisible()
+    await b.setViewportSize({ width: 390, height: 844 })
+    await expect(button(b, 'Answer')).toHaveClass(/answer-slider/)
     const slider = await button(b, 'Answer').boundingBox()
     const x = slider!.x + 32,
       y = slider!.y + slider!.height / 2
@@ -405,6 +413,7 @@ test('number dialing supports decline, cancel, background return and slide to an
     for (const p of [a, b]) {
       await connected(p, 1)
       await expect(p.locator('.phone-state')).toHaveText(/^\d+:\d\d$/)
+      await expect(p.locator('.phone-camera')).toHaveText('Your camera isn’t visible to others')
       expect(await p.evaluate(() => window.sources.length)).toBe(0)
       expect(
         await p.evaluate(() =>
@@ -536,7 +545,7 @@ test('dialed video fills the phone background and leaves controls clear at every
     await button(b, 'Switch camera to Back').click()
     await expect(b.locator('.phone-camera')).toHaveText('Back camera')
     await button(b, 'Camera').click()
-    await expect(b.getByText('Camera disabled')).toBeVisible()
+    await expect(b.getByText('Your camera won’t be visible to others when you connect')).toBeVisible()
     await expect(b.locator('.phone-wash')).toHaveCSS('opacity', '1')
     await button(b, 'Decline').click()
     expect(await b.evaluate(() => window.sources.every((t) => t.readyState === 'ended'))).toBe(true)
@@ -557,6 +566,7 @@ test('the answer thumb remains concentric at both ends and springs back inside t
       .fill(await p.locator('.your-number span:not(.icon)').innerText())
     await button(p, 'Dial').click()
     const slider = button(p, 'Answer')
+    await expect(slider).toHaveClass(/answer-phone/)
     const gaps = () =>
       slider.evaluate((el) => {
         const a = el.getBoundingClientRect(),
@@ -564,7 +574,7 @@ test('the answer thumb remains concentric at both ends and springs back inside t
         return [k.left - a.left, k.top - a.top, a.right - k.right, a.bottom - k.bottom].map(Math.round)
       })
     for (const [width, height] of [
-      [1366, 680],
+      [768, 1024],
       [390, 664],
       [568, 320],
       [320, 568],
@@ -778,6 +788,78 @@ test('six-digit codes dial across browsers and show editable names', async ({ br
     await button(b, 'End call').click()
     await expect(a.locator('.your-number i.ready')).toBeVisible()
     await expect(mine).toHaveText(address)
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+test('pre-enabled cameras connect via trickle ICE while gathering stays open', async ({
+  browser,
+  browserName,
+}) => {
+  const visitors = await guests(browser)
+  const a = await user(browser, 'Netherlands'),
+    b = await user(visitors, 'Japan')
+  try {
+    if (browserName === 'chromium') {
+      await a.context().grantPermissions(['camera', 'microphone'])
+      await b.context().grantPermissions(['camera', 'microphone'])
+    }
+    for (const p of [a, b]) {
+      await button(p, 'Settings').click()
+      await p.getByRole('switch', { name: 'Self-hosted signaling' }).click()
+      await button(p, 'Close').click()
+      await expect(p.locator('dialog')).not.toBeVisible()
+      await expect(p.locator('.your-number span:not(.icon)')).toHaveText(/^\d{6}$/)
+      await button(p, 'Camera').click()
+      await expect(p.locator('.local.live')).toBeVisible()
+      await p.evaluate(() => {
+        const Base = window.RTCPeerConnection
+        window.RTCPeerConnection = class extends Base {
+          get iceGatheringState(): RTCIceGatheringState {
+            return 'gathering'
+          }
+          get localDescription(): RTCSessionDescription | null {
+            const desc = super.localDescription
+            if (!desc) return null
+            return {
+              type: desc.type,
+              sdp: desc.sdp
+                .split('\r\n')
+                .filter((line) => !line.startsWith('a=candidate:') && line !== 'a=end-of-candidates')
+                .join('\r\n'),
+              toJSON() {
+                return { type: this.type, sdp: this.sdp }
+              },
+            } as RTCSessionDescription
+          }
+        } as typeof RTCPeerConnection
+      })
+    }
+    const target = await b.locator('.your-number span:not(.icon)').innerText()
+    await a.getByLabel('Their six-digit code').fill(target)
+    await button(a, 'Dial').click()
+    await expect(button(b, 'Answer')).toBeVisible()
+    await button(b, 'Answer').click()
+    for (const p of [a, b]) {
+      await connected(p, 1)
+      await expect(p.locator('.local.live')).toBeVisible()
+      await expect(p.locator('.tile:not(.local).live')).toBeVisible()
+      await expect
+        .poll(() =>
+          p.evaluate(async () => {
+            let decoded = 0
+            for (const pc of window.pcs)
+              (await pc.getStats()).forEach((row) => {
+                if (row.type === 'inbound-rtp') decoded += row.framesDecoded ?? 0
+              })
+            return decoded
+          }),
+        )
+        .toBeGreaterThan(0)
+    }
+    await button(a, 'End call').click()
   } finally {
     await a.close()
     await b.close()

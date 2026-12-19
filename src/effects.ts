@@ -1,7 +1,14 @@
+import type { AnimatedId } from './backgrounds'
 export const appleMobile =
   /iP(hone|ad|od)/.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-export type Effect = 'Original' | 'Blur' | 'Aura' | 'Photo'
+export type Effect = 'Original' | 'Blur' | 'Aura' | 'Photo' | 'Studio' | 'Scene' | 'Animated'
+export type EffectConfig = {
+  file?: File
+  sceneFile?: string
+  studioColor?: string
+  animatedId?: AnimatedId
+}
 export const supported =
   typeof OffscreenCanvas !== 'undefined' &&
   typeof createImageBitmap === 'function' &&
@@ -207,11 +214,19 @@ export function processVideo(
     setShade(shade: number) {
       worker.postMessage({ shade })
     },
-    async set(effect: Effect, file?: File) {
+    setStudioColor(studioColor: string) {
+      worker.postMessage({ studioColor })
+    },
+    async set(effect: Effect, config: EffectConfig = {}) {
       const id = ++revision
       try {
         let background: ImageBitmap | undefined
-        if (effect === 'Photo' && file) background = await createImageBitmap(file)
+        if (effect === 'Photo' && config.file) background = await createImageBitmap(config.file)
+        else if (effect === 'Scene' && config.sceneFile) {
+          const response = await fetch(asset(config.sceneFile))
+          if (!response.ok) throw Error('Scene unavailable')
+          background = await createImageBitmap(await response.blob())
+        }
         if (stopped || revision !== id) {
           background?.close()
           return
@@ -220,6 +235,9 @@ export function processVideo(
           {
             background,
             aura: effect === 'Aura',
+            studio: effect === 'Studio',
+            studioColor: config.studioColor,
+            animatedId: effect === 'Animated' ? config.animatedId : undefined,
             original: effect === 'Original',
             still: motion.matches,
           },

@@ -24,12 +24,10 @@ const locked = new Map([
     'public/portrait-matte-2ca9fa97.png',
     '2ca9fa974b907891bbcef917a975b72657ad294d0a8196a6a11ac90035fb6bb1',
   ],
-  ['public/meetings-cd1425dc.webp', 'cd1425dc5317b5f19136510c9b1df8d5b239a4d648173ecd1d2524f98a88d4a4'],
-  ['public/calls-09c33902.webp', '09c339020e2a96eca368acad18f86fd11c42a5f8dc68f8a713c916a85c3a64af'],
   ['public/google-sans.woff2', '70ed13275972448c0ae41790dd989c8dda3d04b704bac9608d77de2f60b11117'],
   ['public/OFL.txt', '87df66a27df6c9a3a463f0d13c4852dafba7e315dc7c6b41a351deddd6d71bc3'],
-  ['public/icon-192.png', '165e00735a701bf0d5408b6ca1b78ffaedcb531fdc1d01bd31773509b44ab082'],
-  ['public/icon-512.png', 'a360e21e4afaf7d54dc3198830dc11a1c42281df4cfdc2c571ef987260ef357b'],
+  ['public/icon-192.png', '80c24c40ad66192733a7f25b1f2fdd3fdabd58f9ce8d884c93923ced1f0f16bb'],
+  ['public/icon-512.png', 'e3d4a98f8e807fc7fbe6e2ef5667ec97205d494f7e9221086f610bca4f1c088b'],
   ['public/ripple-b5b62f90.mp3', 'b5b62f900e10fe3cc1ad48bd625102245fd920c73db8ceb045a0ac441dd80d58'],
   ['public/soda-pop-fe692672.mp3', 'fe692672008139b95a2a8e1f4b57489dfa6dfa5785a63484f06074c9926c90cf'],
   ['public/sunroom-9f622e6d.mp3', '9f622e6dbf1eee7db46ca03aeef968fe834ab3e0f765ee9f83022bc1eacc5c48'],
@@ -54,6 +52,26 @@ const locked = new Map([
   ['public/allow.png', 'd6cf4c22f492d50b8ad21eb79ddb58f2c17ec940078681a9f1bc322ede8bc833'],
   ['public/block.png', '0237319b43577f5502bd33c9cc72044b248dc441a3934c1bd03d69e395481304'],
   ['public/group1-shard1of1.bin', '2d23f96bc1be36a9a1d321d6141c0143fa7b4e949d786b257a31dbdc67e3e5d9'],
+  [
+    'public/bg-glass-office-6f4053db.webp',
+    '6f4053db1ce539c94697ce1c4d1d6e20543ee54bad4aeea007f94d80a39ae659',
+  ],
+  [
+    'public/bg-oak-study-db5e7adc.webp',
+    'db5e7adc213f3c0cd9a0e3be092df51327a08bd422402a70bde0a5d15e9e9095',
+  ],
+  [
+    'public/bg-minimal-studio-c16b7723.webp',
+    'c16b7723401a393d13fbec18d7d5c06ff633a8514196db034d2cc3927c91812f',
+  ],
+  [
+    'public/bg-modern-cafe-951a0105.webp',
+    '951a0105ec1af3d50712b86ef3eec9a49719bf6d96f6c5fe58038d5ff817e5d0',
+  ],
+  [
+    'public/bg-garden-loft-f02c4cec.webp',
+    'f02c4cec84358f87931a01e96deb3ee99b513223d809e09006612da5043d0543',
+  ],
 ])
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 const git = (...args) => execFileSync('git', args, { maxBuffer: 8 * 1024 * 1024 })
@@ -300,10 +318,13 @@ function publish(source, owner, pages = false, approval) {
       } else if (last || (!pages && run(['ls-remote', '--refs', target])))
         reject('Expected a new empty repository')
     }
-    const index = []
-    for (const [name, bytes] of files)
-      index.push('100644 ' + run(['hash-object', '-w', '--stdin'], bytes) + '\t' + name + '\n')
-    run(['update-index', '--index-info'], index.join(''))
+    const scratch = join(dir, 'blob')
+    for (const [name, bytes] of files) {
+      writeFileSync(scratch, bytes)
+      const oid = run(['hash-object', '-w', scratch])
+      run(['update-index', '--add', '--cacheinfo', '100644,' + oid + ',' + name])
+    }
+    rmSync(scratch, { force: true })
     const tree = run(['write-tree'])
     if (parent.length && tree === run(['rev-parse', parent[1] + '^{tree}']))
       return { tree, commit: parent[1], unchanged: true }

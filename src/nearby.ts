@@ -52,7 +52,7 @@ export function useNearby(transmit: (data: object) => boolean) {
           // timestamp, speed, accuracy or the device's precise coordinates.
           const area = [Math.round(latitude * 500), Math.round(longitude * 500)]
           stage.value = 'connecting'
-          if (!transmit({ type: 'discover', id, area, name: name.trim().slice(0, 32) })) {
+          if (!transmit({ type: 'discover', id, area, name: name.trim().slice(0, 65) })) {
             stop('Reconnect to find people nearby.', false)
             return
           }

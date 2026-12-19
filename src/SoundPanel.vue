@@ -4,7 +4,7 @@ import Icon from './Icon.vue'
 import { tones, defaultTone } from './sounds'
 import type { useSounds } from './useSounds'
 const props = defineProps<{ sound: ReturnType<typeof useSounds> }>()
-const { settings, previewing, failure } = props.sound
+const { settings, previewing, previewBands, failure } = props.sound
 </script>
 <template>
   <div class="rows">
@@ -56,7 +56,20 @@ const { settings, previewing, failure } = props.sound
       :key="tone.name"
       class="tone"
       :class="{ chosen: tone.name === settings.tone, playing: tone.name === previewing }"
+      :style="
+        previewing === tone.name
+          ? {
+              '--bass': previewBands.bass.toFixed(3),
+              '--mid': previewBands.mid.toFixed(3),
+              '--high': previewBands.high.toFixed(3),
+              '--beat': previewBands.beat.toFixed(3),
+            }
+          : undefined
+      "
     >
+      <span class="tone-aura" aria-hidden="true">
+        <i></i><i></i><i></i><span class="tone-beat-wave"></span>
+      </span>
       <button
         type="button"
         class="tone-choice"
@@ -74,7 +87,6 @@ const { settings, previewing, failure } = props.sound
           ></span
         >
       </button>
-      <span class="tone-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <button
         type="button"
         class="preview-tone"
