@@ -41,7 +41,6 @@ import {
   Copy,
   Clipboard,
   Check,
-  SwitchCamera,
   ImagePlus,
   Camera,
   ChevronRight,
@@ -1978,9 +1977,13 @@ async function applyPhoto(image: File, crop: Crop) {
   const source = croppedPhoto.value
   if (!source || closing.value) return
   if (trail.value.at(-1)?.pane === 'Your name' || editingProfilePhoto.value) {
-    const bytes = new Uint8Array(await image.arrayBuffer())
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(image)
+    })
     if (source !== croppedPhoto.value || closing.value || pane.value !== 'Edit photo') return
-    const dataUrl = 'data:image/jpeg;base64,' + btoa(String.fromCharCode(...bytes))
     if (trail.value.at(-1)?.pane === 'Your name') updateProfilePhoto(dataUrl)
     else setStageProfilePhoto(dataUrl)
   } else {
@@ -2395,6 +2398,13 @@ function mobileRaise() {
             @remove-photo="setStageProfilePhoto('')"
             :swapping="switching"
             @swapped="devices.finishSwitch"
+            :flip-label="
+              !inlinePreview && !previewPip && !display && canFlip && enabled('video') ? flipLabel : ''
+            "
+            :show-effects="active && !conference && !phoneMode && !display"
+            :effects-active="devices.mode.value !== 'raw'"
+            @flip="devices.flip"
+            @effects="toggleBackground()"
             :lens="!inlinePreview && !previewPip && enabled('video') ? cameraLabel : undefined"
             :hide-status="inlinePreview || previewPip"
             @status-change="localDeviceStatus = $event"
@@ -2512,22 +2522,8 @@ function mobileRaise() {
             <CamIcon v-else :off="!enabled(k)" />
             <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
           </button>
-          <Transition name="pop" @before-leave="freezeControl"
-            ><button
-              type="button"
-              v-if="canFlip && enabled('video')"
-              class="round flip-button"
-              :aria-label="'Switch camera to ' + flipLabel"
-              :title="'Switch camera to ' + flipLabel"
-              :disabled="switching"
-              @click="devices.flip"
-            >
-              <Icon :icon="SwitchCamera" /><span class="flip-label" :key="flipLabel">{{
-                flipLabel
-              }}</span>
-            </button></Transition
-          >
           <button
+            v-if="!active"
             type="button"
             class="round"
             :class="{
@@ -2994,6 +2990,7 @@ function mobileRaise() {
         "
         :blocked="previewBlocked"
         @retry="devices.retryCamera"
+        :facing="facing"
         :flip="canFlip ? flipLabel : ''"
         :switching="switching"
         :warning="warning || phoneWarning"
@@ -3005,6 +3002,7 @@ function mobileRaise() {
         @options="optionsMenu"
         @route="audioMenu"
         @flip="devices.flip"
+        @choose-lens="devices.setFacing"
         @invite="openInvite"
         @chat="show('Chat')"
         ><CallActivity v-if="active && phoneMode" v-bind="activityProps" phone

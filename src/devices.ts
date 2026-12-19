@@ -185,6 +185,14 @@ export function useDevices(
     /iPhone|iPad|Android|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1
 
   const version = { audio: 0, video: 0 }
+  const interrupted: Record<MediaKind, boolean> = { audio: false, video: false }
+  const interruptedDevice: Partial<Record<MediaKind, string>> = {}
+  const unmuteTimers: Partial<Record<MediaKind, number>> = {}
+  let backgrounded = document.hidden
+  function clearUnmuteTimer(kind: MediaKind) {
+    clearTimeout(unmuteTimers[kind])
+    delete unmuteTimers[kind]
+  }
   const watchers: PermissionStatus[] = []
   let disposed = false
   const secure = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
@@ -214,6 +222,11 @@ export function useDevices(
   }
   function stop(kind: MediaKind, next: DeviceState = 'off', replacing = false) {
     version[kind]++
+    clearUnmuteTimer(kind)
+    if (!replacing) {
+      interrupted[kind] = false
+      delete interruptedDevice[kind]
+    }
     if (kind === 'video') {
       listing++
       readRate()
@@ -247,10 +260,21 @@ export function useDevices(
     raw.video = t
     t.onended = () => {
       if (raw.video !== t) return
+      if (document.hidden) {
+        const saved = chosenCamera.value || t.getSettings().deviceId
+        stop('video', 'paused')
+        interrupted.video = true
+        interruptedDevice.video = saved
+        return
+      }
       stop('video', 'unavailable')
       notify('The camera stopped. Check access or reconnect the device.')
     }
-    t.onmute = t.onunmute = () => {
+    t.onmute = () => {
+      if (raw.video === t) publish('video')
+    }
+    t.onunmute = () => {
+      clearUnmuteTimer('video')
       if (raw.video === t) publish('video')
     }
   }
@@ -353,9 +377,11 @@ export function useDevices(
     deviceId?: string,
     swap = false,
     opposite?: 'user' | 'environment',
+    restoring = false,
   ) {
     if (
       !swap &&
+      !restoring &&
       (raw[kind] ||
         ['starting', 'on', 'paused'].includes(state[kind]) ||
         (kind === 'video' && switching.value))
@@ -368,6 +394,8 @@ export function useDevices(
       return
     }
     const id = ++version[kind]
+    clearUnmuteTimer(kind)
+    interrupted[kind] = false
     if (!swap) {
       state[kind] = 'starting'
       changed(kind)
@@ -379,6 +407,10 @@ export function useDevices(
     if (deviceId && kind === 'video') {
       video.deviceId = { exact: deviceId }
       delete video.facingMode
+    } else if (!opposite && kind === 'video' && mobile()) {
+      // Force the requested lens (front/inside by default) on mobile browsers so iOS Safari
+      // does not opportunistically pick the rear wide camera to satisfy resolution ideals.
+      video.facingMode = { exact: facing.value }
     }
     if (opposite) {
       delete video.deviceId
@@ -403,6 +435,23 @@ export function useDevices(
           micId.value = ''
           stream = await navigator.mediaDevices.getUserMedia({ audio })
           routes.error.value = 'Saved microphone unavailable. Using the system default.'
+        } else if (
+          kind === 'video' &&
+          restoring &&
+          video.deviceId &&
+          id === version.video &&
+          ['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
+        ) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: constraints() })
+        } else if (
+          kind === 'video' &&
+          !deviceId &&
+          !opposite &&
+          id === version.video &&
+          ['NotFoundError', 'OverconstrainedError'].includes((e as Error).name)
+        ) {
+          video.facingMode = { ideal: facing.value }
+          stream = await navigator.mediaDevices.getUserMedia({ video })
         } else {
           if (
             !opposite ||
@@ -423,6 +472,14 @@ export function useDevices(
       const t = stream.getTracks()[0]
       t.onended = () => {
         if (t !== raw[kind] && t !== adjusting) return
+        if (document.hidden) {
+          const saved =
+            kind === 'video' ? chosenCamera.value || t.getSettings().deviceId : micId.value || undefined
+          stop(kind, 'paused')
+          interrupted[kind] = true
+          interruptedDevice[kind] = saved
+          return
+        }
         stop(kind, 'unavailable')
         notify('The ' + permissions[kind] + ' stopped. Check access or reconnect the device.')
       }
@@ -461,7 +518,11 @@ export function useDevices(
         if (swap) routes.selectMic(input ?? '')
         routes.actual.value = t.getSettings()
         previous?.stop()
-        t.onmute = t.onunmute = () => {
+        t.onmute = () => {
+          if (raw.audio === t) publish('audio')
+        }
+        t.onunmute = () => {
+          clearUnmuteTimer('audio')
           if (raw.audio === t) publish('audio')
         }
         void listCameras()
@@ -476,6 +537,12 @@ export function useDevices(
       }
       const blocked =
         error instanceof DOMException && ['SecurityError', 'NotAllowedError'].includes(error.name)
+      if (restoring && document.hidden && !blocked) {
+        stop(kind, 'paused')
+        interrupted[kind] = true
+        interruptedDevice[kind] = deviceId
+        return
+      }
       if (blocked) grants[kind] = 'Blocked'
       stop(kind, blocked ? 'blocked' : 'unavailable')
       const label = kind === 'audio' ? 'Microphone' : 'Camera'
@@ -529,6 +596,20 @@ export function useDevices(
     const opposite = direction && mobile() ? (direction === 'user' ? 'environment' : 'user') : undefined
     chosenCamera.value = ''
     await switchTo(nextCamera?.deviceId, opposite)
+  }
+  async function setFacing(next: 'user' | 'environment') {
+    if (switching.value) return
+    chosenCamera.value = ''
+    if (!raw.video) {
+      facing.value = next
+      cameraLabel.value = next === 'user' ? 'Front' : 'Back'
+      flipLabel.value = next === 'user' ? 'Back' : 'Front'
+      return
+    }
+    if (direction === next || (!direction && facing.value === next)) return
+    const currentId = raw.video.getSettings().deviceId
+    const match = cameras.find((c) => c.deviceId !== currentId && lens(c.label) === next)
+    await switchTo(match?.deviceId ?? nextCamera?.deviceId, next)
   }
   async function switchTo(id?: string, opposite?: 'user' | 'environment') {
     switching.value = true
@@ -592,10 +673,64 @@ export function useDevices(
       /* Some browsers expose permission state only through capture. */
     }
   }
+  function reacquire(kind: MediaKind) {
+    if (disposed || document.hidden || (kind === 'video' && switching.value)) return
+    const saved =
+      interruptedDevice[kind] ?? (kind === 'video' ? raw.video?.getSettings().deviceId : undefined)
+    interrupted[kind] = false
+    delete interruptedDevice[kind]
+    if (raw[kind]) stop(kind, 'paused', true)
+    const preferred =
+      kind === 'video' && saved && (!cameras.length || cameras.some((d) => d.deviceId === saved))
+        ? saved
+        : undefined
+    void toggle(kind, preferred, false, undefined, true)
+  }
+  function handleVisibility() {
+    if (disposed) return
+    if (document.hidden) {
+      backgrounded = true
+      for (const kind of kinds) clearUnmuteTimer(kind)
+      return
+    }
+    const fromBackground = backgrounded
+    backgrounded = false
+    for (const kind of kinds) {
+      const current = raw[kind]
+      if (
+        interrupted[kind] ||
+        (fromBackground &&
+          current?.readyState === 'ended' &&
+          ['on', 'paused', 'starting'].includes(state[kind]))
+      ) {
+        reacquire(kind)
+      } else if (
+        fromBackground &&
+        current?.readyState === 'live' &&
+        current.muted &&
+        !(kind === 'video' && switching.value)
+      ) {
+        clearUnmuteTimer(kind)
+        unmuteTimers[kind] = window.setTimeout(() => {
+          delete unmuteTimers[kind]
+          if (
+            !disposed &&
+            !document.hidden &&
+            raw[kind] === current &&
+            current.readyState === 'live' &&
+            current.muted &&
+            !(kind === 'video' && switching.value)
+          )
+            reacquire(kind)
+        }, 1800)
+      }
+    }
+  }
   function close() {
     for (const kind of kinds) stop(kind)
     resizeCall(0)
     facing.value = 'user'
+    chosenCamera.value = ''
     direction = nextCamera = undefined
     cameras = []
   }
@@ -619,11 +754,18 @@ export function useDevices(
       })
       if (speakerId.value || micId.value) void listCameras()
       navigator.mediaDevices.addEventListener?.('devicechange', listCameras)
+      document.addEventListener('visibilitychange', handleVisibility)
+      window.addEventListener('pageshow', handleVisibility)
+      window.addEventListener('focus', handleVisibility)
     }
   })
   onUnmounted(() => {
     disposed = true
+    for (const kind of kinds) clearUnmuteTimer(kind)
     navigator.mediaDevices?.removeEventListener?.('devicechange', listCameras)
+    document.removeEventListener('visibilitychange', handleVisibility)
+    window.removeEventListener('pageshow', handleVisibility)
+    window.removeEventListener('focus', handleVisibility)
     watchers.forEach((s) => (s.onchange = null))
     close()
   })
@@ -675,6 +817,7 @@ export function useDevices(
       photo = undefined
     },
     flip,
+    setFacing,
     facing,
     effect,
     blur,

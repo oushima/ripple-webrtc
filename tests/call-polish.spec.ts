@@ -752,16 +752,33 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   const declineBtn = (await p.locator('.phone-screen .decline-phone').boundingBox())!
   expect(declineBtn.height).toBeGreaterThanOrEqual(54)
 
-  // Phone avatar never presses against the camera notice even on iOS Safari heights (390x660)
+  // Dial screen exposes Front/Back lens switcher defaulting to Front, and avatar never presses against it even at 390x660
+  const lensSwitch = p.locator('.phone-screen .phone-lens-switch')
+  await expect(lensSwitch).toBeVisible()
+  await expect(lensSwitch.locator('button', { hasText: 'Front' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await lensSwitch.locator('button', { hasText: 'Back' }).click()
+  await expect(lensSwitch.locator('button', { hasText: 'Back' })).toHaveAttribute('aria-pressed', 'true')
+  await lensSwitch.locator('button', { hasText: 'Front' }).click()
+  await expect(lensSwitch.locator('button', { hasText: 'Front' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
   await p.setViewportSize({ width: 390, height: 660 })
-  const safariCameraBox = (await p.locator('.phone-screen .phone-camera').boundingBox())!
+  const safariLensBox = (await lensSwitch.boundingBox())!
   const safariAvatarBox = (await avatar.boundingBox())!
-  expect(safariAvatarBox.y - (safariCameraBox.y + safariCameraBox.height)).toBeGreaterThanOrEqual(12)
+  expect(safariAvatarBox.y - (safariLensBox.y + safariLensBox.height)).toBeGreaterThanOrEqual(12)
   await p.setViewportSize({ width: 390, height: 844 })
 
-  // Answer -> mobile call puts Chat in the bottom dock (not top header) and centers the two tiles vertically
+  // Answer -> mobile call keeps navbar clean (no flip or sparkle in navbar), puts Effects on local tile, and centers the two tiles vertically
   await button(p, 'Answer').click()
   await expect(p.locator('.stage .controls .chat-open')).toBeVisible()
+  await expect(p.locator('.stage .controls .flip-button')).toHaveCount(0)
+  await expect(p.locator('.stage .controls button[aria-label="Background"]')).toHaveCount(0)
+  await expect(p.locator('.tile.local .tile-effects')).toBeVisible()
   await expect(p.locator('header .tools .chat-open')).toHaveCount(0)
   await expect(p.locator('.board .tile')).toHaveCount(2)
   const headerBox = (await p.locator('.shell.compact-call > header').boundingBox())!

@@ -32,6 +32,8 @@ import {
   ImagePlus,
   Trash2,
   Hand,
+  SwitchCamera,
+  Sparkles,
 } from 'lucide'
 import Aura from './Aura.vue'
 import { hue, type AuraBands } from './aura'
@@ -73,6 +75,9 @@ const props = defineProps<{
   sink?: string
   editablePhoto?: boolean
   hideStatus?: boolean
+  flipLabel?: string
+  showEffects?: boolean
+  effectsActive?: boolean
   reactions?: Reaction[]
   reactionMotion?: boolean
 }>()
@@ -87,6 +92,8 @@ const emit = defineEmits<{
   mute: []
   retry: []
   swapped: []
+  flip: []
+  effects: []
   routeError: []
   playbackBlocked: [blocked: boolean]
   statusChange: [value: { audio: string; video: string; text: string }]
@@ -97,11 +104,9 @@ const sound = ref<HTMLAudioElement>()
 const surface = ref<HTMLCanvasElement>()
 const voiceBands = reactive<AuraBands>({ bass: 0, mid: 0, high: 0, beat: 0 })
 const voiceActive = ref(false)
-// KEEP: iOS Safari showed a blank native layer despite advancing decoded
-// frames. The simulator preview test checks actual portrait and landscape pixels.
-// KEEP: test calls have a second, independent decoder. Safari can show
-// its native layer as a blank tile even with live frames (focus.spec.ts).
-const projectPreview = (props.local || props.testCall) && appleMobile
+// KEEP: iOS Safari can show a blank black native video layer inside isolated
+// rounded tiles despite advancing decoded frames (local, test, and remote).
+const projectPreview = appleMobile
 watchEffect(
   (cleanup) => {
     // KEEP: route one decoded player to the visible surface. Opening
@@ -113,47 +118,79 @@ watchEffect(
     if (!ctx) return
     let frame = 0,
       last = -1,
+      lastW = 0,
+      lastH = 0,
       visible = true,
       cancelled = false
-    const paint = () => {
+    const maxEdge = props.local ? 768 : 1280
+    const paint = (fromFrame = false) => {
       if (
         cancelled ||
         !visible ||
         document.hidden ||
         video.readyState < 2 ||
         !video.videoWidth ||
-        !video.videoHeight ||
-        video.currentTime === last
+        !video.videoHeight
       )
         return
-      const factor = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight))
+      const factor = Math.min(1, maxEdge / Math.max(video.videoWidth, video.videoHeight))
       const w = Math.round(video.videoWidth * factor),
         h = Math.round(video.videoHeight * factor)
-      if (canvas.width !== w || canvas.height !== h) {
+      const resized = canvas.width !== w || canvas.height !== h
+      if (!fromFrame && !resized && video.currentTime === last && lastW === w && lastH === h) return
+      if (resized) {
         canvas.width = w
         canvas.height = h
       }
       ctx.drawImage(video, 0, 0, w, h)
       canvas.classList.add('ready')
       last = video.currentTime
+      lastW = w
+      lastH = h
     }
     const next = () => {
+      frame = 0
       if (cancelled) return
-      paint()
-      if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(next)
+      paint(true)
+      if (!document.hidden && video.requestVideoFrameCallback)
+        frame = video.requestVideoFrameCallback(next)
+    }
+    const kick = () => {
+      if (cancelled || document.hidden) return
+      last = -1
+      if (frame && video.cancelVideoFrameCallback) {
+        video.cancelVideoFrameCallback(frame)
+        frame = 0
+      }
+      next()
+    }
+    const onTimeUpdate = () => {
+      paint(false)
+      if (!frame && !document.hidden && video.requestVideoFrameCallback)
+        frame = video.requestVideoFrameCallback(next)
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
-      if (visible) paint()
+      if (visible) kick()
     })
     observer.observe(canvas)
-    video.addEventListener('timeupdate', paint)
+    video.addEventListener('timeupdate', onTimeUpdate)
+    video.addEventListener('playing', kick)
+    video.addEventListener('loadeddata', kick)
+    video.addEventListener('resize', kick)
+    document.addEventListener('visibilitychange', kick)
+    window.addEventListener('pageshow', kick)
     next()
     cleanup(() => {
       cancelled = true
       observer.disconnect()
-      if (frame) video.cancelVideoFrameCallback(frame)
-      video.removeEventListener('timeupdate', paint)
+      if (frame && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('timeupdate', onTimeUpdate)
+      video.removeEventListener('playing', kick)
+      video.removeEventListener('loadeddata', kick)
+      video.removeEventListener('resize', kick)
+      document.removeEventListener('visibilitychange', kick)
+      window.removeEventListener('pageshow', kick)
       canvas.classList.remove('ready')
       ctx.clearRect(0, 0, canvas.width, canvas.height)
     })
@@ -477,6 +514,7 @@ watch(
 function bind(kind: 'audio' | 'video') {
   const output = kind === 'video' ? player : sound
   const blocked = kind === 'video' ? blockedVideo : blockedAudio
+  let deferredCheck = false
   async function play() {
     const el = output.value
     const stream = el?.srcObject
@@ -484,12 +522,15 @@ function bind(kind: 'audio' | 'video') {
     try {
       await el.play()
       if (el.srcObject === stream) {
+        deferredCheck = false
         blocked.value = false
         if (kind === 'video') ready()
       }
     } catch (e) {
-      if (el.srcObject === stream && ((e as Error).name !== 'AbortError' || el.paused))
-        blocked.value = true
+      if (el.srcObject === stream) {
+        if (document.hidden) deferredCheck = true
+        else if ((e as Error).name !== 'AbortError' || el.paused) blocked.value = true
+      }
     }
   }
   // KEEP: watch the media identity, not the entire presence object. Updating
@@ -510,6 +551,7 @@ function bind(kind: 'audio' | 'video') {
       let timer = 0,
         frame = 0,
         attachedTrack: MediaStreamTrack | undefined
+      deferredCheck = false
       blocked.value = false
       if (kind === 'video') {
         playing.value = false
@@ -519,9 +561,22 @@ function bind(kind: 'audio' | 'video') {
         ;(el as HTMLVideoElement).playsInline = true
       }
       if (!stream || !on) return
+      function scheduleCheck(delay = 3500) {
+        if (kind !== 'video') return
+        clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          if (playing.value) return
+          if (document.hidden) {
+            deferredCheck = true
+            return
+          }
+          ready()
+          if (!playing.value) blocked.value = true
+        }, delay)
+      }
       function onTrackUnmute() {
         if (kind === 'video') ready()
-        if (!document.hidden && el?.paused && el.srcObject && props.user[kind] === 'on') void play()
+        if (!document.hidden && el?.paused && el.srcObject && enabled.value) void play()
       }
       function detachTrack() {
         if (attachedTrack) {
@@ -547,13 +602,7 @@ function bind(kind: 'audio' | 'video') {
           const video = el as HTMLVideoElement
           if (frame) video.cancelVideoFrameCallback(frame)
           if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(ready)
-          clearTimeout(timer)
-          timer = window.setTimeout(() => {
-            if (!playing.value) {
-              ready()
-              if (!playing.value) blocked.value = true
-            }
-          }, 3500)
+          scheduleCheck(3500)
         }
         void play()
       }
@@ -567,6 +616,19 @@ function bind(kind: 'audio' | 'video') {
         )
           void play()
       }
+      function onForeground() {
+        if (document.hidden || !el?.srcObject) return
+        if (kind === 'video') ready()
+        const shouldPlay =
+          props.user[kind] === 'on' ||
+          props.user[kind] === 'paused' ||
+          (kind === 'audio' && !!heard && heard === props.stream)
+        if (el.paused && shouldPlay && (!blocked.value || deferredCheck)) void play()
+        if (kind === 'video' && deferredCheck && !playing.value) {
+          deferredCheck = false
+          scheduleCheck(2500)
+        }
+      }
       const stopWatching = watch(
         () => props.user[kind],
         (state, old) => {
@@ -575,7 +637,9 @@ function bind(kind: 'audio' | 'video') {
       )
       attach()
       el.addEventListener('pause', resumeInterrupted)
-      document.addEventListener('visibilitychange', resumeInterrupted)
+      document.addEventListener('visibilitychange', onForeground)
+      window.addEventListener('pageshow', onForeground)
+      window.addEventListener('focus', onForeground)
       stream.addEventListener('addtrack', attach)
       cleanup(() => {
         clearTimeout(timer)
@@ -584,7 +648,9 @@ function bind(kind: 'audio' | 'video') {
         stream.removeEventListener('addtrack', attach)
         stopWatching()
         el.removeEventListener('pause', resumeInterrupted)
-        document.removeEventListener('visibilitychange', resumeInterrupted)
+        document.removeEventListener('visibilitychange', onForeground)
+        window.removeEventListener('pageshow', onForeground)
+        window.removeEventListener('focus', onForeground)
         heard = undefined
         el.pause()
         el.srcObject = null
@@ -701,6 +767,58 @@ function resume() {
       </Transition>
     </div>
     <SelfViewHandle v-if="inset && !tap" :view="inset" @dock="(r, b, l) => emit('dock', r, b, l)" />
+    <template v-if="local && inset && !tap">
+      <button
+        v-if="showEffects"
+        type="button"
+        class="tile-pill tile-effects"
+        :class="{ active: effectsActive }"
+        aria-label="Background"
+        title="Background"
+        @pointerdown.stop
+        @click.stop="emit('effects')"
+      >
+        <Icon :icon="Sparkles" />
+      </button>
+      <button
+        v-if="flipLabel"
+        type="button"
+        class="tile-pill tile-flip"
+        :aria-label="'Switch camera to ' + flipLabel"
+        :title="'Switch camera to ' + flipLabel"
+        :disabled="swapping"
+        @pointerdown.stop
+        @click.stop="emit('flip')"
+      >
+        <Icon :icon="SwitchCamera" />
+      </button>
+    </template>
+    <div v-else-if="local && !inset && (showEffects || flipLabel)" class="tile-local-tools">
+      <button
+        v-if="showEffects"
+        type="button"
+        class="tile-pill tile-effects"
+        :class="{ active: effectsActive }"
+        aria-label="Background"
+        title="Background"
+        @pointerdown.stop
+        @click.stop="emit('effects')"
+      >
+        <Icon :icon="Sparkles" />
+      </button>
+      <button
+        v-if="flipLabel"
+        type="button"
+        class="tile-pill tile-flip"
+        :aria-label="'Switch camera to ' + flipLabel"
+        :title="'Switch camera to ' + flipLabel"
+        :disabled="swapping"
+        @pointerdown.stop
+        @click.stop="emit('flip')"
+      >
+        <Icon :icon="SwitchCamera" />
+      </button>
+    </div>
     <Transition name="pop">
       <button
         v-if="local && user.hand && !inset"

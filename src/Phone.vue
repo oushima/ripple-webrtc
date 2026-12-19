@@ -23,6 +23,7 @@ const props = defineProps<{
   blocked: boolean
   audio: boolean
   lens: string
+  facing?: 'user' | 'environment'
   flip: string
   switching: boolean
   warning: string
@@ -42,11 +43,19 @@ const emit = defineEmits<{
   options: []
   route: [button: HTMLElement]
   flip: []
+  chooseLens: [lens: 'user' | 'environment']
   retry: []
   invite: []
   chat: []
 }>()
 const live = computed(() => props.stage === 'connected' || props.stage === 'connecting')
+const isBackLens = computed(() => props.facing === 'environment')
+const showLensPicker = computed(
+  () =>
+    !live.value &&
+    !(props.video && props.blocked) &&
+    (!desktop.value || props.flip === 'Front' || props.flip === 'Back'),
+)
 const avatarInitials = computed(() => {
   const raw = (props.label || '').trim()
   if (!raw || /^\d+$/.test(raw)) return ''
@@ -191,6 +200,35 @@ function click(e: MouseEvent) {
               ? 'Your camera isn’t visible to others'
               : 'Your camera won’t be visible to others when you connect'
       }}</span>
+      <div
+        v-if="showLensPicker"
+        class="phone-lens-switch"
+        :class="{ back: isBackLens }"
+        role="group"
+        aria-label="Camera lens"
+      >
+        <span class="phone-lens-thumb" aria-hidden="true"></span>
+        <button
+          type="button"
+          :class="{ active: !isBackLens }"
+          :aria-pressed="!isBackLens"
+          :aria-label="!isBackLens ? 'Front camera' : 'Switch camera to Front'"
+          :disabled="switching"
+          @click="emit('chooseLens', 'user')"
+        >
+          Front
+        </button>
+        <button
+          type="button"
+          :class="{ active: isBackLens }"
+          :aria-pressed="isBackLens"
+          :aria-label="isBackLens ? 'Back camera' : 'Switch camera to Back'"
+          :disabled="switching"
+          @click="emit('chooseLens', 'environment')"
+        >
+          Back
+        </button>
+      </div>
       <Transition name="pop"
         ><p v-if="warning" :key="warning" role="status" class="phone-warning">
           {{ warning }}
@@ -212,7 +250,7 @@ function click(e: MouseEvent) {
           Retry camera
         </button>
         <button
-          v-else-if="!live && video && flip"
+          v-else-if="!live && video && flip && !showLensPicker"
           type="button"
           class="phone-flip"
           :aria-label="'Switch camera to ' + flip"
