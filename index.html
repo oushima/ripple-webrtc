@@ -35,9 +35,70 @@
         document.documentElement.dataset.themeMode = m
       } catch {}
     </script>
+    <script>
+      ;(function () {
+        var recovering = false
+        function recoverStaleBuild() {
+          if (recovering || navigator.onLine === false) return
+          var now = Date.now()
+          try {
+            var last = Number(sessionStorage.getItem('ripple-boot-recover') || '0')
+            if (last && now - last < 15000) return
+            sessionStorage.setItem('ripple-boot-recover', String(now))
+          } catch {}
+          recovering = true
+          try {
+            if ('serviceWorker' in navigator) {
+              if (navigator.serviceWorker.controller) {
+                navigator.serviceWorker.controller.postMessage({ type: 'ripple-purge-cache' })
+              }
+              navigator.serviceWorker
+                .getRegistration()
+                .then(function (r) {
+                  if (r) r.update().catch(function () {})
+                })
+                .catch(function () {})
+            }
+          } catch {}
+          try {
+            var next = new URL(location.href)
+            next.searchParams.set('_v', String(now))
+            location.replace(next.href)
+          } catch {
+            location.reload()
+          }
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e && e.target
+            if (!t || (t.tagName !== 'SCRIPT' && (t.tagName !== 'LINK' || t.rel !== 'stylesheet')))
+              return
+            var u = t.src || t.href || ''
+            if (u.indexOf('/assets/') !== -1) recoverStaleBuild()
+          },
+          true,
+        )
+        window.addEventListener('load', function () {
+          if (window.__rippleBooted || navigator.onLine === false) return
+          var hasProdBundle = false
+          for (var i = 0; i < document.scripts.length; i++) {
+            var s = document.scripts[i].getAttribute('src') || ''
+            if (s.indexOf('assets/index-') !== -1) {
+              hasProdBundle = true
+              break
+            }
+          }
+          if (!hasProdBundle) return
+          setTimeout(function () {
+            if (!window.__rippleBooted && navigator.onLine !== false) recoverStaleBuild()
+          }, 6000)
+        })
+      })()
+    </script>
     <style>html,body{background:radial-gradient(62% 58% at 26% 28%,#108c6070,#0000 68%),radial-gradient(58% 54% at 76% 70%,#0a705e5c,#0000 68%),radial-gradient(48% 46% at 62% 24%,#2eb8863d,#0000 64%),#0a1511;min-height:100%;margin:0}html[data-theme=light],html[data-theme=light] body{background:radial-gradient(62% 58% at 26% 28%,#9adcc285,#0000 68%),radial-gradient(58% 54% at 76% 70%,#a6e2cc75,#0000 68%),#e8f4ee}</style>
-    <script type="module" crossorigin src="./assets/index-BftiEw3K.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DXnePCMy.css">
+    <script type="module" crossorigin src="./assets/index-yAGu-Mox.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-8xaRs2pN.css">
   </head>
   <body>
     <div id="app"></div>
