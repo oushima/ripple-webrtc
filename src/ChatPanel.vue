@@ -160,8 +160,20 @@ async function toggleVoiceNote() {
 
 function onDraftInput() {
   resizeInput()
-  if (draft.value.trim()) props.messages.notifyTyping(dmTargetId.value || undefined)
+  props.messages.notifyTyping(draft.value.trim().length > 0, dmTargetId.value || undefined)
 }
+
+watch(dmTargetId, (next) => {
+  props.messages.notifyTyping(draft.value.trim().length > 0, next || undefined)
+})
+
+watch(draft, (val) => {
+  if (!val.trim()) props.messages.notifyTyping(false)
+})
+
+onUnmounted(() => {
+  props.messages.notifyTyping(false)
+})
 
 const tray = ref(false)
 const pollOpen = ref(false)

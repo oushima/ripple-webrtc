@@ -498,6 +498,7 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
     function detach() {
       discard()
+      clearTyping(person.name)
       if (channels.get(person.id)?.dc === dc) channels.delete(person.id)
       dc.onmessage = null
       dc.onclose = null
@@ -543,6 +544,10 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
           const msg = JSON.parse(data)
           if (msg?.typing === true) {
             noteTyping(person.name)
+            return
+          }
+          if (msg?.typing === false) {
+            clearTyping(person.name)
             return
           }
           if (typeof msg?.readId === 'string') {
@@ -919,7 +924,12 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
               }
             : { ...content, id: msgId, dmTo: targetId, dmToName: dmPerson?.name },
         )
-        if (content.text !== undefined) draft.value = ''
+        if (content.text !== undefined) {
+          draft.value = ''
+          typingActive = false
+          typingTarget = undefined
+          lastTyping = 0
+        }
       }
       if (skipped || results.includes(false))
         error.value = 'Some people disconnected or could not receive this message.'
@@ -978,9 +988,26 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
   }
 
   let lastTyping = 0
-  function notifyTyping(targetId?: string) {
+  let typingActive = false
+  let typingTarget: string | undefined
+  function notifyTyping(active: boolean, targetId?: string) {
+    if (!active) {
+      if (!typingActive) return
+      typingActive = false
+      lastTyping = 0
+      const prev = typingTarget
+      typingTarget = undefined
+      broadcastPacket(JSON.stringify({ typing: false }), prev)
+      return
+    }
+    if (typingActive && typingTarget !== targetId) {
+      broadcastPacket(JSON.stringify({ typing: false }), typingTarget)
+      lastTyping = 0
+    }
     const now = performance.now()
-    if (now - lastTyping < 1800) return
+    if (typingActive && typingTarget === targetId && now - lastTyping < 1800) return
+    typingActive = true
+    typingTarget = targetId
     lastTyping = now
     broadcastPacket(JSON.stringify({ typing: true }), targetId)
   }
@@ -1044,6 +1071,9 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     sending.value = open.value = false
     unread.value = 0
     typingPeers.value = []
+    typingActive = false
+    typingTarget = undefined
+    lastTyping = 0
     for (const t of typingTimers.values()) clearTimeout(t)
     typingTimers.clear()
     attempts.length = 0
