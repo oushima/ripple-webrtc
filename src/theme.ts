@@ -5,6 +5,17 @@ export type ThemeMode = 'dark' | 'light' | 'auto'
 const STORAGE_KEY = 'ripple-theme'
 const SIDEBAR_KEY = 'ripple-sidebar'
 
+function defaultTheme(): ThemeMode {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 800px), (pointer: coarse)').matches
+  ) {
+    return 'auto'
+  }
+  return 'dark'
+}
+
 function readStored(): ThemeMode {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -12,7 +23,7 @@ function readStored(): ThemeMode {
   } catch {
     /* Storage may be unavailable in restricted contexts. */
   }
-  return 'dark'
+  return defaultTheme()
 }
 
 function readSidebar(): boolean {

@@ -24,6 +24,7 @@ import {
   Monitor,
   Check,
   PanelLeft,
+  Settings,
 } from 'lucide'
 import { themeMode, setTheme, sidebarCollapsed, toggleSidebar, type ThemeMode } from './theme'
 import type { Nearby, Neighbour } from './nearby'
@@ -274,7 +275,7 @@ function focusSearch(e: PointerEvent) {
           :tabindex="page !== 'calls' ? undefined : -1"
           @click="page !== 'calls' && tab('calls')"
         >
-          <img src="/ripple.svg" width="40" height="40" alt="" />Ripple
+          <img src="/ripple.svg" width="64" height="64" alt="" />Ripple
         </button>
       </div>
       <div class="home-actions">
@@ -309,6 +310,15 @@ function focusSearch(e: PointerEvent) {
           @click="emit('settings')"
         >
           <AvatarBadge :photo="photo" :name="name" />
+        </button>
+        <button
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+          class="home-settings"
+          @click="emit('settings')"
+        >
+          <Icon :icon="Settings" />
         </button>
       </div>
     </header>

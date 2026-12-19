@@ -499,15 +499,14 @@ test('self-call identity, camera notice, SVG sticker reactions, hand badge, morp
   await button(p, 'End call').click()
 })
 
-test('mobile Settings fixes: Profile surname width, subtext alignment, swipe-back, and Theme popover', async ({
+test('mobile Settings fixes: default auto theme persistence, hidden header theme/profile, Profile surname width, swipe-back, and desktop Theme popover', async ({
   page: p,
 }) => {
   await setup(p)
-  await p.setViewportSize({ width: 390, height: 844 })
+  // Desktop Theme popover keeps frozen checkmark while closing (no Light flicker during fold)
+  await p.setViewportSize({ width: 1280, height: 820 })
   await p.goto('/?view=calls')
   await p.locator('.home-actions button[aria-label="Theme"]').waitFor()
-
-  // Theme popover keeps frozen checkmark while closing (no Light flicker during fold)
   await p.locator('.home-actions button[aria-label="Theme"]').click()
   await expect(p.locator('.menu-list')).toBeVisible()
   await p.locator('.menu-list button', { hasText: 'Light' }).click()
@@ -519,14 +518,29 @@ test('mobile Settings fixes: Profile surname width, subtext alignment, swipe-bac
   await expect(p.locator('.menu-list')).toHaveCount(0)
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'light')
 
-  // Open mobile Settings -> verify shared wide slide indicator + Profile surname width + no Remember me
-  await button(p, 'Profile and settings').click()
+  // Fresh mobile visit defaults to Automatic theme, hides Theme & Profile icons, and persists theme changes from Settings
+  await p.evaluate(() => localStorage.removeItem('ripple-theme'))
+  await p.setViewportSize({ width: 390, height: 844 })
+  await p.goto('/?view=calls')
+  await expect(p.locator('html')).toHaveAttribute('data-theme-mode', 'auto')
+  await expect(p.locator('.home-actions button[aria-label="Theme"]')).toBeHidden()
+  await expect(p.locator('.home-actions .home-profile')).toBeHidden()
+
+  // Open mobile Settings from Calls More menu -> change theme to Light and verify persistence across reload
+  await button(p, 'Preview options').click()
+  await p.locator('.more-tray button', { hasText: 'Settings' }).click()
   const grabber = await p.locator('dialog.settings-frame').evaluate((el) => {
     const s = getComputedStyle(el, '::before')
     return { content: s.content, width: parseFloat(s.width) }
   })
   expect(grabber.content).not.toBe('none')
   expect(grabber.width).toBeGreaterThanOrEqual(56)
+  await p.locator('.mobile-settings-row', { hasText: 'General' }).click()
+  await p.getByRole('radio', { name: 'Light' }).click()
+  await expect(p.locator('html')).toHaveAttribute('data-theme-mode', 'light')
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light')
+  await p.locator('.sheet-head button[aria-label="Back"]').click()
+
   await p.locator('.mobile-profile-card').click()
   const surname = p.getByRole('textbox', { name: 'Surname' })
   await expect(surname).toBeVisible()
@@ -568,6 +582,11 @@ test('mobile Settings fixes: Profile surname width, subtext alignment, swipe-bac
   })
   await expect(p.locator('.mobile-profile-card')).toBeVisible()
   await expect(p.locator('dialog[open]')).toHaveCount(1)
+
+  // Reloading preserves the explicitly chosen Light theme on mobile
+  await p.reload()
+  await expect(p.locator('html')).toHaveAttribute('data-theme-mode', 'light')
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
 test('People panel can dial another person by 6-digit code into the active call and join via invite URL', async ({
@@ -679,7 +698,7 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   await p.locator('.home-empty').waitFor()
   if (await button(p, 'Not now').isVisible()) await button(p, 'Not now').click()
 
-  await button(p, 'Profile and settings').click()
+  await button(p, 'Settings').click()
   await p.locator('.mobile-profile-card').click()
   await p.getByLabel('Display name', { exact: true }).fill('Dennis Jordan')
   await p.locator('.sheet-head button[aria-label="Back"]').click()
@@ -693,13 +712,14 @@ test('mobile call dock Chat, full-height Chat sheet, bubble contrast, Phone avat
   const codeEl = p.locator('.call-shortcuts b').first()
   await expect(codeEl).toHaveText(/^\d{6}$/)
 
-  // Mobile Calls preview centers the larger Ripple logo above the PFP and the name pill below it
+  // Mobile Calls preview centers the larger Ripple logo above the PFP, name pill below it, and hides top-right Theme/Profile
+  await expect(p.locator('.home-actions')).toBeHidden()
   const brandBox = (await p.locator('.home-brand').boundingBox())!
   const pfpBox = (await p.locator('.tile.local .avatar').boundingBox())!
   const nameTagBox = (await p.locator('.tile.local .tag').boundingBox())!
   expect(brandBox.y + brandBox.height).toBeLessThan(pfpBox.y)
   expect(nameTagBox.y).toBeGreaterThan(pfpBox.y + pfpBox.height)
-  expect(brandBox.height).toBeGreaterThanOrEqual(32)
+  expect(brandBox.height).toBeGreaterThanOrEqual(40)
   const midX = (b: { x: number; width: number }) => b.x + b.width / 2
   expect(Math.abs(midX(brandBox) - midX(pfpBox))).toBeLessThanOrEqual(2)
   expect(Math.abs(midX(nameTagBox) - midX(pfpBox))).toBeLessThanOrEqual(2)

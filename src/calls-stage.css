@@ -15,7 +15,8 @@ body {
 /* ==========================================================================
    1. Shared Desktop Side Menu & Inward-Rounded Shell (Home: all 3 tabs)
    ========================================================================== */
-.sidebar-toggle {
+.sidebar-toggle,
+.home-actions .home-settings {
   display: none;
 }
 .home-tabs .nav-label {
@@ -2491,6 +2492,16 @@ dialog.entry-form:not(#_):not(#_),
     align-items: center;
     gap: 8px;
   }
+  /* On mobile, Theme and Profile live inside Settings (reached from More -> Settings on Calls
+     or the compact Settings gear on Meetings and Contacts). */
+  .shell.workspace:not(#_):not(#_) .home-actions > .menu-anchor,
+  .shell.workspace:not(#_):not(#_) .home-actions .home-profile,
+  .shell.workspace.with-preview:not(#_):not(#_) .home-actions {
+    display: none;
+  }
+  .shell.workspace:not(.with-preview):not(#_):not(#_) .home-actions .home-settings {
+    display: inline-flex;
+  }
   .shell.workspace:not(#_):not(#_) .home-actions > button,
   .shell.workspace:not(#_):not(#_) .home-actions > .menu-anchor > button {
     width: 38px;
@@ -2656,9 +2667,12 @@ dialog.entry-form:not(#_):not(#_),
     .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
     .home-brand {
     position: fixed;
-    left: 50%;
-    top: calc(var(--preview-center-y) + var(--preview-center-shift) - var(--preview-avatar) / 2 - 22px);
-    transform: translate(-50%, -100%);
+    left: 0;
+    right: 0;
+    width: max-content;
+    margin-inline: auto;
+    top: calc(var(--preview-center-y) + var(--preview-center-shift) - var(--preview-avatar) / 2 - 26px);
+    transform: translateY(-100%);
     height: auto;
     padding: 0;
     background: transparent;
@@ -2673,15 +2687,14 @@ dialog.entry-form:not(#_):not(#_),
     .home-brand
     .brand-home {
     color: #ffffff;
-    font: 660 28px/34px var(--font);
-    letter-spacing: -0.03em;
-    gap: 10px;
+    font: 680 clamp(32px, 5svh, 38px) / 1.15 var(--font);
+    letter-spacing: -0.035em;
+    gap: 12px;
     text-shadow: 0 2px 16px rgb(0 0 0 / 0.28);
   }
   .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand img {
-    width: 34px;
-    height: 34px;
-    filter: drop-shadow(0 3px 10px rgb(0 0 0 / 0.26));
+    width: clamp(38px, 6svh, 46px);
+    height: clamp(38px, 6svh, 46px);
   }
   .shell.workspace.with-preview:not(#_):not(#_) .tile.local:not(.live) .tag {
     top: calc(var(--preview-center-y) + var(--preview-center-shift) + var(--preview-avatar) / 2 + 16px);
