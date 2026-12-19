@@ -115,6 +115,7 @@ import { useSheetSwipe } from './sheetSwipe'
 import { useCallPip, pipSupported } from './pip'
 import { takeCall, rememberCall, type ReturnCall } from './rejoin'
 import { compact, token, decode, iceConfig, defaultStunUrls, type Invitation } from './invites'
+import { watchBuildUpdates } from './version'
 
 const mirrorForOthers = ref(false)
 const name = ref(''),
@@ -2129,8 +2130,13 @@ function returned(event: PageTransitionEvent) {
     refreshLine()
   } else dial.wake()
 }
+let buildUpdater: ReturnType<typeof watchBuildUpdates> | undefined
+watch([active, ringing, answering], ([inCall, isRinging, isAnswering]) => {
+  if (!inCall && !isRinging && !isAnswering) buildUpdater?.notifyIdle()
+})
 onMounted(() => {
   running = true
+  buildUpdater = watchBuildUpdates(() => active.value || ringing.value || answering.value)
   watchClipboard()
   rejoin.value = takeCall()
   if (rejoin.value) show(rejoin.value.room ? 'Rejoin call?' : 'Call interrupted')
@@ -2141,15 +2147,24 @@ onMounted(() => {
   window.addEventListener('pagehide', leavePage)
   window.addEventListener('pageshow', returned)
   window.addEventListener('online', dial.wake)
+  ;(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener?.(
+    'change',
+    dial.wake,
+  )
   document.addEventListener('visibilitychange', visibility)
 })
 onUnmounted(() => {
+  buildUpdater?.stop()
   if (backdrop.value) URL.revokeObjectURL(backdrop.value)
   window.removeEventListener('popstate', restoreScreen)
   window.removeEventListener('hashchange', loadInvite)
   window.removeEventListener('pagehide', leavePage)
   window.removeEventListener('pageshow', returned)
   window.removeEventListener('online', dial.wake)
+  ;(navigator as Navigator & { connection?: EventTarget }).connection?.removeEventListener?.(
+    'change',
+    dial.wake,
+  )
   document.removeEventListener('visibilitychange', visibility)
   running = false
   end()
@@ -2995,6 +3010,7 @@ function mobileRaise() {
         :switching="switching"
         :warning="warning || phoneWarning"
         :recording="recordingLive"
+        :unread="unread"
         @answer="answerPhone"
         @end="stopRing"
         @audio="toggle('audio')"

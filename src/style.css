@@ -3062,7 +3062,8 @@ button.tag {
 .filter-slider input {
   height: 36px;
 }
-.chat-open {
+.chat-open,
+.phone-chat {
   position: relative;
 }
 .unread {

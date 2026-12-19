@@ -28,6 +28,7 @@ const props = defineProps<{
   switching: boolean
   warning: string
   recording: boolean
+  unread?: number
   ringAction: string
   ringingAudio?: boolean
   test?: boolean
@@ -300,7 +301,9 @@ function click(e: MouseEvent) {
           </template>
         </div>
         <button v-if="live" type="button" class="phone-chat" @click="emit('chat')">
-          <Icon :icon="MessageCircle" /> Chat
+          <Icon :icon="MessageCircle" /> Chat<Transition name="pop"
+            ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
+          >
         </button>
         <template v-else-if="desktop && stage === 'incoming'">
           <div class="ring-primary">
