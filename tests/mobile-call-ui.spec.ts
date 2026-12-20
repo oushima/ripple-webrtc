@@ -572,6 +572,10 @@ test('mobile effects tray hides Ripple logo without overlap, and call-access, le
   expect(accessGeo.aboveBoard).toBe(true)
   await page.screenshot({ path: 'test-results/verify-mobile-call-access.png' })
 
+  // Turn camera ON before leaving so we can verify Rejoin restores prior media config directly
+  await page.locator('.compact-side-rail button[aria-label="Start video"]').click()
+  await expect(page.locator('.tile.local.live')).toBeVisible()
+
   // 3) Leave the meeting -> centered left-call screen with matching button widths & heights
   await page.locator('.compact-side-rail button[aria-label="End call"]').click()
   await expect(page.locator('.left-call')).toBeVisible()
@@ -594,8 +598,22 @@ test('mobile effects tray hides Ripple logo without overlap, and call-access, le
   expect(leftGeo.heights[0]).toBe(48)
   await page.screenshot({ path: 'test-results/verify-mobile-left-meeting.png' })
 
-  // 4) Click Rejoin -> standalone portrait pre-join ("Ready to join?")
+  // 4) Click Rejoin -> jumps straight back into the call (skips Ready to join?) and restores camera!
   await button(page, 'Rejoin').click()
+  await expect(page.locator('.shell.compact-call')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ready to join?' })).toHaveCount(0)
+  await expect(page.locator('.tile.local.live')).toBeVisible()
+
+  // Leave again -> Return to home screen, then open a room invite hash to verify portrait pre-join screen
+  await page.locator('.compact-side-rail button[aria-label="End call"]').click()
+  await expect(page.locator('.left-call')).toBeVisible()
+  await button(page, 'Return to home screen').click()
+  await expect(page.locator('.preview-dock')).toBeVisible()
+
+  const inviteHash = '#AAAAAAAAAAAAAAAAAAAAAA'
+  await page.evaluate((h) => {
+    location.hash = h
+  }, inviteHash)
   await expect(page.locator('.shell.prejoin:not(.workspace)')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Ready to join?' })).toBeVisible()
   await page.waitForTimeout(460)

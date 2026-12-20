@@ -1713,6 +1713,7 @@ const activityProps = computed(() => ({
 }))
 const clock = ref('')
 const lastRoom = ref('')
+let lastMedia = { audio: false, video: false }
 function size() {
   desktop.value = desktopQuery.matches
   if (!desktop.value) panel.value = ''
@@ -1829,12 +1830,23 @@ async function copyMeeting() {
 }
 function reenter() {
   const room = lastRoom.value
+  const restore = { ...lastMedia }
+  if (!room) {
+    leavingMeeting.value = false
+    return
+  }
+  const task = join({ type: 'room', room })
   leavingMeeting.value = false
-  if (room) incoming.value = { type: 'room', room }
+  void task.then(() => {
+    if (!active.value) return
+    if (restore.audio && !enabled('audio')) void devices.toggle('audio')
+    if (restore.video && !enabled('video') && !cameraLocked.value) void devices.toggle('video')
+  })
 }
 function endMeeting() {
   if (atHome.value && assisted.value && !phoneSession) {
     lastRoom.value = call.rejoinRoom()
+    lastMedia = { audio: enabled('audio'), video: enabled('video') }
     leavingMeeting.value = !!lastRoom.value
   }
   end()
