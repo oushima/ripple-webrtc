@@ -186,10 +186,37 @@ function positionStatusPill() {
   statusStyle.value = { left: `${x}px`, bottom: `${y}px` }
 }
 
+function syncBrandOcclusion() {
+  const dockEl = root.value
+  const shell = dockEl?.closest('.shell')
+  if (!dockEl || !shell) return
+  if (!tray.value || window.innerWidth > 800) {
+    shell.classList.remove('brand-occluded')
+    return
+  }
+  if (tray.value === 'effects') {
+    shell.classList.add('brand-occluded')
+    return
+  }
+  const brand = shell.querySelector<HTMLElement>('.home-brand')
+  if (!brand || getComputedStyle(brand).display === 'none') {
+    shell.classList.remove('brand-occluded')
+    return
+  }
+  const dockRect = dockEl.getBoundingClientRect()
+  const brandRect = brand.getBoundingClientRect()
+  const currentTrayH = trayWrap.value ? trayWrap.value.getBoundingClientRect().height : 0
+  const targetTrayH = trayContent.value ? trayContent.value.getBoundingClientRect().height : 0
+  const extraH = Math.max(0, targetTrayH - currentTrayH)
+  const projectedTop = dockRect.top - extraH
+  shell.classList.toggle('brand-occluded', projectedTop <= brandRect.bottom + 14)
+}
+
 function measureTray() {
   if (!tray.value || !trayContent.value || morphPending) return
   const h = Math.ceil(trayContent.value.getBoundingClientRect().height)
   if (h > 0) trayHeight.value = `${h}px`
+  syncBrandOcclusion()
 }
 
 function measureCopyTrack() {
@@ -308,6 +335,7 @@ function onWindowResize() {
   clearConnectLock()
   positionStatusPill()
   updateEffectsOverflow()
+  syncBrandOcclusion()
 }
 
 watch(tray, async (next, prev) => {
@@ -318,6 +346,7 @@ watch(tray, async (next, prev) => {
   if (next) {
     // Hold starting pixel height across the DOM swap so CSS transitions smoothly on the next frame.
     morphPending = true
+    if (next === 'effects') syncBrandOcclusion()
     const startH = prev && trayWrap.value ? Math.ceil(trayWrap.value.getBoundingClientRect().height) : 0
     trayHeight.value = `${startH}px`
     renderedTray.value = next
@@ -335,6 +364,7 @@ watch(tray, async (next, prev) => {
       void trayWrap.value.offsetHeight
     }
     trayHeight.value = '0px'
+    syncBrandOcclusion()
     unmountTimer = window.setTimeout(() => {
       if (!tray.value) renderedTray.value = ''
     }, 280)
@@ -533,6 +563,7 @@ onMounted(() => {
     dockResizeObserver = new ResizeObserver(() => {
       positionStatusPill()
       updateEffectsOverflow()
+      syncBrandOcclusion()
     })
     if (root.value) dockResizeObserver.observe(root.value)
   }
@@ -546,6 +577,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  root.value?.closest('.shell')?.classList.remove('brand-occluded')
   clearTimeout(unmountTimer)
   clearTimeout(unlockConnectTimer)
   clearTimeout(connectErrorTimer)
@@ -616,7 +648,12 @@ function runAction(fn: () => void) {
 
 <template>
   <div class="preview-dock-slot">
-    <div ref="root" class="call-dock preview-dock" :class="{ morphed: !!tray }">
+    <div
+      ref="root"
+      class="call-dock preview-dock"
+      :class="{ morphed: !!tray }"
+      :data-tray="tray || undefined"
+    >
       <Transition name="pop" mode="out-in">
         <div
           v-if="statusBadge"

@@ -518,3 +518,134 @@ test('desktop conference top bar has no overlap, InviteCard uses Liquid Glass, a
   expect(colsWithRail).toBe(4) // 2 columns * 2 subtracks = 4 tracks (2x3 grid!)
   await page.screenshot({ path: 'test-results/verify-mobile-6grid-rail-hidden.png' })
 })
+
+test('mobile effects tray hides Ripple logo without overlap, and call-access, left-meeting, and portrait pre-join align cleanly', async ({
+  page,
+}) => {
+  await setup(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/calls')
+  await expect(page.locator('.preview-dock')).toBeVisible()
+
+  // 1) Opening Effects tray hides the centered Ripple logo so it never overlaps Background/Filters/Appearance
+  await page.locator('.preview-dock button[aria-label="Background"]').click()
+  await expect(page.locator('.preview-dock .effects-tray')).toBeVisible()
+  await page.waitForTimeout(320)
+  const brandOpacityDuringEffects = await page.evaluate(() => {
+    const brand = document.querySelector<HTMLElement>('.home-brand')!
+    return parseFloat(getComputedStyle(brand).opacity)
+  })
+  expect(brandOpacityDuringEffects).toBeLessThan(0.05)
+  await page.screenshot({ path: 'test-results/verify-mobile-effects-no-logo-overlap.png' })
+  await page.locator('.preview-dock button[aria-label="Background"]').click()
+  await page.waitForTimeout(280)
+
+  // Enable signaling and enter a room on mobile to test call-access, left-meeting, and Rejoin -> pre-join
+  await page.locator('.preview-dock button[aria-label="Get dial code"]').click()
+  await button(page, 'Enable signaling').click()
+  await expect(page.locator('.preview-dock button[aria-label="Copy your code"]')).toContainText(/\d{6}/)
+  await page.locator('.preview-dock button[aria-label="Share link"]').click()
+  await page.locator('.preview-dock button', { hasText: 'Enter' }).click()
+  await expect(page.locator('.shell.compact-call')).toBeVisible()
+  await expect(page.locator('.call-access')).toBeVisible()
+  await page.waitForTimeout(320)
+
+  // 2) Active compact-call .call-access pills share exact single-row height and alignment
+  const accessGeo = await page.evaluate(() => {
+    const code = document.querySelector<HTMLElement>('.call-access .call-code')!.getBoundingClientRect()
+    const share = document
+      .querySelector<HTMLElement>('.call-access .call-share')!
+      .getBoundingClientRect()
+    const board = document.querySelector<HTMLElement>('.board')!.getBoundingClientRect()
+    return {
+      codeH: Math.round(code.height),
+      shareH: Math.round(share.height),
+      topDiff: Math.abs(Math.round(code.top) - Math.round(share.top)),
+      rightEdge: Math.round(share.right),
+      aboveBoard: Math.round(share.bottom) <= Math.round(board.top) + 2,
+    }
+  })
+  expect(Math.abs(accessGeo.codeH - accessGeo.shareH)).toBeLessThanOrEqual(1)
+  expect(accessGeo.codeH).toBe(36)
+  expect(accessGeo.topDiff).toBeLessThanOrEqual(1)
+  expect(accessGeo.rightEdge).toBeLessThanOrEqual(390)
+  expect(accessGeo.aboveBoard).toBe(true)
+  await page.screenshot({ path: 'test-results/verify-mobile-call-access.png' })
+
+  // 3) Leave the meeting -> centered left-call screen with matching button widths & heights
+  await page.locator('.compact-side-rail button[aria-label="End call"]').click()
+  await expect(page.locator('.left-call')).toBeVisible()
+  await page.waitForTimeout(420)
+  const leftGeo = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('.left-call')!.getBoundingClientRect()
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('.left-call-actions button')).map(
+      (b) => b.getBoundingClientRect(),
+    )
+    const centerY = card.top + card.height / 2
+    return {
+      centerOffset: Math.abs(centerY - window.innerHeight / 2),
+      widths: buttons.map((b) => Math.round(b.width)),
+      heights: buttons.map((b) => Math.round(b.height)),
+    }
+  })
+  expect(leftGeo.centerOffset).toBeLessThanOrEqual(24)
+  expect(leftGeo.widths[0]).toBe(leftGeo.widths[1])
+  expect(leftGeo.heights[0]).toBe(leftGeo.heights[1])
+  expect(leftGeo.heights[0]).toBe(48)
+  await page.screenshot({ path: 'test-results/verify-mobile-left-meeting.png' })
+
+  // 4) Click Rejoin -> standalone portrait pre-join ("Ready to join?")
+  await button(page, 'Rejoin').click()
+  await expect(page.locator('.shell.prejoin:not(.workspace)')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ready to join?' })).toBeVisible()
+  await page.waitForTimeout(460)
+
+  const prejoinGeo = await page.evaluate(() => {
+    const board = document.querySelector<HTMLElement>('.stage > .board')!.getBoundingClientRect()
+    const avatar = document.querySelector<HTMLElement>('.tile.local .avatar')!.getBoundingClientRect()
+    const controls = document.querySelector<HTMLElement>('.stage > .controls')!.getBoundingClientRect()
+    const opts = document
+      .querySelector<HTMLElement>('.stage > .preview-options')!
+      .getBoundingClientRect()
+    const pickers = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.stage > .device-bar .choice-trigger, .stage > .device-bar .effects-link',
+      ),
+    ).map((el) => el.getBoundingClientRect())
+    const enter = document.querySelector<HTMLElement>('.setup.invited .primary')!.getBoundingClientRect()
+    const cancel = document
+      .querySelector<HTMLElement>('.setup.invited .secondary')!
+      .getBoundingClientRect()
+    return {
+      boardW: Math.round(board.width),
+      boardH: Math.round(board.height),
+      aspect: +(board.width / board.height).toFixed(2),
+      controlsBelowAvatar: controls.top >= avatar.bottom + 8,
+      controlsInsideBoard: controls.bottom <= board.bottom && controls.top >= board.top,
+      optsInsideBoard: opts.right <= board.right + 1 && opts.top >= board.top,
+      pickerRows: new Set(pickers.map((r) => Math.round(r.top))).size,
+      pickerHeights: pickers.map((r) => Math.round(r.height)),
+      enterW: Math.round(enter.width),
+      cancelW: Math.round(cancel.width),
+      enterH: Math.round(enter.height),
+      cancelH: Math.round(cancel.height),
+      centerDiff: Math.abs(enter.left + enter.width / 2 - (cancel.left + cancel.width / 2)),
+    }
+  })
+  expect(prejoinGeo.boardH).toBeGreaterThan(prejoinGeo.boardW)
+  expect(prejoinGeo.aspect).toBeGreaterThanOrEqual(0.75)
+  expect(prejoinGeo.aspect).toBeLessThanOrEqual(0.85)
+  expect(prejoinGeo.controlsBelowAvatar).toBe(true)
+  expect(prejoinGeo.controlsInsideBoard).toBe(true)
+  expect(prejoinGeo.optsInsideBoard).toBe(true)
+  expect(prejoinGeo.pickerRows).toBe(2)
+  expect(prejoinGeo.pickerHeights).toEqual([40, 40, 40, 40])
+  expect(prejoinGeo.enterW).toBe(prejoinGeo.cancelW)
+  expect(prejoinGeo.enterH).toBe(prejoinGeo.cancelH)
+  expect(prejoinGeo.centerDiff).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: 'test-results/verify-mobile-prejoin-ready.png' })
+
+  // Clicking Cancel animates out cleanly back to Home preview dock
+  await button(page, 'Cancel').click()
+  await expect(page.locator('.preview-dock')).toBeVisible()
+})

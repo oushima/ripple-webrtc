@@ -99,7 +99,7 @@ import {
 import TakePhoto from './TakePhoto.vue'
 import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
-import { useMotion, usePageTheme } from './motion'
+import { reducedMotion, useMotion, usePageTheme } from './motion'
 import { resolvedTheme, themeMode } from './theme'
 import { applyLocale, t } from './i18n'
 import { useLayout, type LayoutMode } from './layout'
@@ -1093,6 +1093,46 @@ const homeVisible = computed(
     !rejoin.value,
 )
 const inlinePreview = computed(() => homeVisible.value && expanded.value)
+const standalonePrejoin = computed(
+  () => !homeVisible.value && !active.value && !leavingMeeting.value && !phoneMode.value,
+)
+const prejoinEntering = ref(false)
+const prejoinLeaving = ref(false)
+let prejoinEnterTimer = 0
+let prejoinExitTimer = 0
+watch(
+  standalonePrejoin,
+  (isPrejoin) => {
+    clearTimeout(prejoinEnterTimer)
+    if (isPrejoin) {
+      prejoinLeaving.value = false
+      if (!reducedMotion.matches) {
+        prejoinEntering.value = true
+        prejoinEnterTimer = window.setTimeout(() => {
+          prejoinEntering.value = false
+        }, 460)
+      }
+    } else {
+      prejoinEntering.value = false
+    }
+  },
+  { immediate: true },
+)
+function leavePrejoin(finish: () => void) {
+  clearTimeout(prejoinExitTimer)
+  if (!standalonePrejoin.value || reducedMotion.matches) {
+    prejoinLeaving.value = false
+    finish()
+    return
+  }
+  if (prejoinLeaving.value) return
+  prejoinEntering.value = false
+  prejoinLeaving.value = true
+  prejoinExitTimer = window.setTimeout(() => {
+    prejoinLeaving.value = false
+    finish()
+  }, 190)
+}
 const localDeviceStatus = ref({ audio: '', video: '', text: '' })
 usePageTheme(
   computed(() =>
@@ -1100,7 +1140,7 @@ usePageTheme(
       ? enabled('video') && !previewBlocked.value
         ? 'call'
         : 'phone'
-      : active.value || (homeVisible.value && resolvedTheme.value === 'dark')
+      : active.value || resolvedTheme.value === 'dark'
         ? 'call'
         : 'home',
   ),
@@ -1199,12 +1239,22 @@ function restoreScreen() {
   if (expanded.value) void devices.listAudio()
 }
 function openHome() {
+  if (!active.value) devices.close()
   if (history.state?.ripplePreview === true) {
-    history.back()
+    leavePrejoin(() => {
+      incoming.value = undefined
+      input.value = ''
+      history.back()
+    })
     return
   }
-  history.replaceState(null, '', tabPath('calls'))
-  restoreScreen()
+  leavePrejoin(() => {
+    operation++
+    incoming.value = undefined
+    input.value = ''
+    history.replaceState(null, '', tabPath('calls'))
+    restoreScreen()
+  })
 }
 function previewCall() {
   if (!atHome.value || incoming.value) return
@@ -2118,9 +2168,11 @@ function retry(k: MediaKind) {
 }
 function cancelInvite() {
   if (atHome.value && !active.value) devices.close()
-  operation++
-  incoming.value = undefined
-  input.value = ''
+  leavePrejoin(() => {
+    operation++
+    incoming.value = undefined
+    input.value = ''
+  })
 }
 function replaceInvite() {
   operation++
@@ -2708,6 +2760,8 @@ onUnmounted(() => {
   clearTimeout(numberTimer)
   clearTimeout(homeMessageTimer)
   clearTimeout(compactRailTimer)
+  clearTimeout(prejoinEnterTimer)
+  clearTimeout(prejoinExitTimer)
   clearCompactRailAutoHide()
 })
 function mobileReaction(face: number) {
@@ -2736,7 +2790,9 @@ function mobileRaise() {
       'compact-call': active && !conference && !phoneMode,
       'has-rail': rightRail && !closing,
       'has-left-rail': leftRail,
-      prejoin: inlinePreview || (!homeVisible && !active && !phoneMode),
+      prejoin: inlinePreview || (!homeVisible && !active && !phoneMode && !leavingMeeting),
+      'prejoin-entering': prejoinEntering,
+      'prejoin-leaving': prejoinLeaving,
     }"
   >
     <!-- Only the hash-pinned local sprite is inserted. Peer text is interpolated. -->
@@ -2777,97 +2833,112 @@ function mobileRaise() {
       @copy="copyNumber"
       @alerts="notifyChoice"
     />
-    <section class="left-call" v-else-if="leavingMeeting">
-      <h1>You left the meeting</h1>
-      <div>
-        <button type="button" @click="reenter">Rejoin</button
-        ><button type="button" @click="leavingMeeting = false">Return to home screen</button>
+    <Transition name="screen-fade" appear>
+      <div v-if="leavingMeeting" class="left-call-screen">
+        <section class="left-call">
+          <div class="left-call-badge" aria-hidden="true">
+            <Icon :icon="PhoneOff" />
+          </div>
+          <h1>You left the meeting</h1>
+          <p class="left-call-sub">Rejoin anytime, or return to Calls.</p>
+          <div class="left-call-actions">
+            <button type="button" class="pill secondary" @click="reenter">Rejoin</button
+            ><button type="button" class="pill primary" @click="leavingMeeting = false">
+              Return to home screen
+            </button>
+          </div>
+        </section>
       </div>
-    </section>
-    <header v-else-if="!(active && !conference && !phoneMode)" :inert="phoneMode">
-      <button
-        type="button"
-        class="wordmark"
-        v-if="!active"
-        aria-label="Return to home screen"
-        @click="openHome"
+    </Transition>
+    <Transition name="prejoin-bar">
+      <header
+        v-if="!homeVisible && !leavingMeeting && !(active && !conference && !phoneMode)"
+        :inert="phoneMode"
       >
-        <Icon :icon="ChevronLeft" />Back
-      </button>
-      <div class="tools">
-        <Transition name="pop" @before-leave="freezeControl">
+        <button
+          type="button"
+          class="wordmark"
+          v-if="!active"
+          aria-label="Return to home screen"
+          @click="openHome"
+        >
+          <Icon :icon="ChevronLeft" />Back
+        </button>
+        <div class="tools">
+          <Transition name="pop" @before-leave="freezeControl">
+            <button
+              v-if="active && !conference"
+              type="button"
+              class="layout-button"
+              title="Call layout"
+              :aria-label="'Call layout ' + count"
+              @click="show('Call layout')"
+            >
+              <Icon :icon="mode === 'Grid' && !pins.length ? LayoutGrid : GalleryVerticalEnd" /><span
+                class="layout-label"
+                >Call layout</span
+              ><span>{{ count }}</span>
+            </button>
+          </Transition>
+          <Transition name="pop" @before-leave="freezeControl"
+            ><button
+              v-if="active && conference"
+              type="button"
+              class="round chat-open"
+              aria-label="Chat"
+              :aria-pressed="conference ? pane === 'Chat' && !closing : undefined"
+              @click="toggleChat"
+            >
+              <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
+              ><Transition name="pop"
+                ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
+              >
+            </button></Transition
+          >
+          <button
+            v-if="!active && showInstall"
+            type="button"
+            class="round install-tool"
+            aria-label="Install app"
+            :title="t.installApp"
+            @click="triggerInstall"
+          >
+            <Icon :icon="Download" /><span class="desktop-label">{{ t.installApp }}</span>
+          </button>
           <button
             v-if="active && !conference"
             type="button"
-            class="layout-button"
-            title="Call layout"
-            :aria-label="'Call layout ' + count"
-            @click="show('Call layout')"
+            class="round options"
+            :class="{ recording: recordingLive }"
+            :aria-label="phase === 'idle' ? 'Call options' : 'Recording'"
+            @click="show(phase === 'idle' ? 'Call options' : 'Recording')"
           >
-            <Icon :icon="mode === 'Grid' && !pins.length ? LayoutGrid : GalleryVerticalEnd" /><span
-              class="layout-label"
-              >Call layout</span
-            ><span>{{ count }}</span>
+            <Icon :icon="recordingLive ? CircleDot : Ellipsis" /><span class="desktop-label">{{
+              recordingLive ? 'Recording' : 'More'
+            }}</span>
           </button>
-        </Transition>
-        <Transition name="pop" @before-leave="freezeControl"
-          ><button
-            v-if="active && conference"
+          <button
+            v-else-if="!active"
             type="button"
-            class="round chat-open"
-            aria-label="Chat"
-            :aria-pressed="conference ? pane === 'Chat' && !closing : undefined"
-            @click="toggleChat"
+            class="round"
+            aria-label="Help and permissions"
+            title="Help and permissions"
+            @click="show('Device access')"
           >
-            <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
-            ><Transition name="pop"
-              ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
-            >
-          </button></Transition
-        >
-        <button
-          v-if="!active && showInstall"
-          type="button"
-          class="round install-tool"
-          aria-label="Install app"
-          :title="t.installApp"
-          @click="triggerInstall"
-        >
-          <Icon :icon="Download" /><span class="desktop-label">{{ t.installApp }}</span>
-        </button>
-        <button
-          v-if="active && !conference"
-          type="button"
-          class="round options"
-          :class="{ recording: recordingLive }"
-          :aria-label="phase === 'idle' ? 'Call options' : 'Recording'"
-          @click="show(phase === 'idle' ? 'Call options' : 'Recording')"
-        >
-          <Icon :icon="recordingLive ? CircleDot : Ellipsis" /><span class="desktop-label">{{
-            recordingLive ? 'Recording' : 'More'
-          }}</span>
-        </button>
-        <button
-          v-else-if="!active"
-          type="button"
-          class="round"
-          aria-label="Help and permissions"
-          title="Help and permissions"
-          @click="show('Device access')"
-        >
-          <Icon :icon="CircleHelp" /><span class="desktop-label">Help</span>
-        </button>
-        <button
-          type="button"
-          class="round"
-          aria-label="Settings"
-          title="Settings"
-          @click="openSettings()"
-        >
-          <Icon :icon="Settings" /><span class="desktop-label">Settings</span>
-        </button>
-      </div>
-    </header>
+            <Icon :icon="CircleHelp" /><span class="desktop-label">Help</span>
+          </button>
+          <button
+            type="button"
+            class="round"
+            aria-label="Settings"
+            title="Settings"
+            @click="openSettings()"
+          >
+            <Icon :icon="Settings" /><span class="desktop-label">Settings</span>
+          </button>
+        </div>
+      </header>
+    </Transition>
     <transition name="pop"
       ><button
         v-if="phase === 'ready' && !active"

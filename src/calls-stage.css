@@ -2442,9 +2442,11 @@ dialog.entry-form:not(#_):not(#_),
   .shell.workspace.with-preview:not(#_):not(#_) .home-head,
   :root[data-theme='light'] .shell.workspace.with-preview:not(#_):not(#_) .home-head {
     background: transparent;
+    z-index: 4;
   }
   :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-head {
     background: linear-gradient(180deg, rgb(0 0 0 / 0.32), transparent);
+    z-index: 4;
   }
   .shell.workspace:not(#_):not(#_) .home-head > * {
     pointer-events: auto;
@@ -2693,6 +2695,17 @@ dialog.entry-form:not(#_):not(#_),
     backdrop-filter: none;
     box-shadow: none;
     color: #ffffff;
+    transition:
+      opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .shell.workspace.with-preview.brand-occluded:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand,
+  :root[data-theme='dark']
+    .shell.workspace.with-preview.brand-occluded:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand {
+    opacity: 0;
+    transform: translateY(calc(-100% - 14px)) scale(0.95);
+    pointer-events: none;
   }
   .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand .brand-home,
   :root[data-theme='dark']
@@ -8379,5 +8392,730 @@ dialog.chat-sheet .conversation-wrap {
   .mac-scrollbar,
   .mac-scrollbar-thumb {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+   Standalone Pre-Join ("Ready to join?"), Left-Meeting Screen, Transitions,
+   and Active Compact-Call Access Bar
+   ========================================================================== */
+
+/* Dark theme tokens for standalone pre-join and left-meeting screens */
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_),
+:root[data-theme='dark'] .shell:has(.left-call):not(#_):not(#_),
+:root[data-theme='dark'] .left-call-screen {
+  --page: #000000;
+  --paper: #000000;
+  --ink: #f5f5f7;
+  --charcoal: #f5f5f7;
+  --white: #ffffff;
+  --muted: #aeaeb2;
+  --sub: #aeaeb2;
+  --surface: #16181d;
+  --field: rgb(255 255 255 / 0.08);
+  --soft: rgb(255 255 255 / 0.08);
+  --accent: rgb(255 255 255 / 0.1);
+  --hover: rgb(255 255 255 / 0.14);
+  --control: rgb(255 255 255 / 0.1);
+  --action: var(--brand-light);
+  --pine: var(--brand-light);
+  --menu-bg: #1c1e24;
+  --menu-hover: #2a2d35;
+  color-scheme: dark;
+  background: #000000;
+  color: #f5f5f7;
+}
+
+/* ---------- Screen Enter / Exit Transitions ---------- */
+.screen-fade-enter-active {
+  transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.screen-fade-leave-active {
+  transition: opacity 210ms cubic-bezier(0.4, 0, 1, 1);
+  pointer-events: none;
+}
+.screen-fade-enter-from,
+.screen-fade-leave-to {
+  opacity: 0;
+}
+.screen-fade-enter-active .left-call {
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.screen-fade-leave-active .left-call {
+  transition:
+    opacity 190ms cubic-bezier(0.4, 0, 1, 1),
+    transform 210ms cubic-bezier(0.4, 0, 1, 1);
+}
+.screen-fade-enter-from .left-call {
+  opacity: 0;
+  transform: translateY(18px) scale(0.96);
+}
+.screen-fade-leave-to .left-call {
+  opacity: 0;
+  transform: translateY(10px) scale(0.975);
+}
+
+.prejoin-bar-enter-active {
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.prejoin-bar-leave-active {
+  transition:
+    opacity 180ms cubic-bezier(0.4, 0, 1, 1),
+    transform 180ms cubic-bezier(0.4, 0, 1, 1);
+  pointer-events: none;
+}
+.prejoin-bar-enter-from,
+.prejoin-bar-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+@keyframes prejoin-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes prejoin-surface-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage,
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup {
+  animation: none;
+}
+.shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > header {
+  animation: prejoin-surface-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > main > .stage {
+  animation: prejoin-surface-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > main > .setup {
+  animation: prejoin-surface-in 380ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+}
+.shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > header,
+.shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > main > .stage,
+.shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > main > .setup {
+  animation: prejoin-surface-out 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+/* ---------- Standalone Pre-Join ("Ready to join?") ---------- */
+.shell.prejoin:not(.workspace):not(#_):not(#_) > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 10px;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > header .wordmark {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  gap: 4px;
+  font: 500 15px/20px var(--font);
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  box-shadow: none;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > header .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > header .tools > button {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  box-shadow: none;
+}
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) > header .wordmark,
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) > header .tools > button {
+  background: rgb(255 255 255 / 0.09);
+  color: #f5f5f7;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.11);
+}
+@media (max-width: 760px) {
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > header .tools > button {
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+  }
+}
+
+/* Anchor .controls and .preview-options directly to the .board grid track so they
+   never collide with the avatar regardless of device-bar row count or viewport height. */
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  justify-items: center;
+  align-items: stretch;
+  gap: 14px;
+  border-radius: 0;
+  overflow: visible;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .board {
+  grid-area: 1 / 1;
+  position: relative;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgb(17 24 39 / 0.08),
+    0 14px 36px rgb(0 0 0 / 0.14);
+}
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .board {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.12),
+    0 18px 44px rgb(0 0 0 / 0.5);
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .board > .tile.local {
+  border-radius: 0;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .preview-options {
+  grid-area: 1 / 1;
+  position: relative;
+  inset: auto;
+  align-self: start;
+  justify-self: end;
+  margin-top: 12px;
+  margin-inline-end: 12px;
+  z-index: 4;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .controls {
+  grid-area: 1 / 1;
+  position: relative;
+  inset: auto;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: 14px;
+  gap: 14px;
+  z-index: 4;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .device-bar {
+  grid-area: 2 / 1;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Unified obsidian-glass preview control buttons (Mic, Camera, Effects) */
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round:not(.end) {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(20 22 26 / 0.72);
+  color: #ffffff;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.18),
+    0 6px 18px rgb(0 0 0 / 0.28);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    scale 140ms ease;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round:not(.end) .icon {
+  width: 21px;
+  height: 21px;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round.off {
+  background: rgb(32 18 20 / 0.84);
+  color: #ff5247;
+  box-shadow:
+    0 0 0 1px rgb(255 82 71 / 0.36),
+    0 6px 18px rgb(0 0 0 / 0.3);
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round.selected {
+  background: rgb(14 44 33 / 0.86);
+  color: #34d399;
+  box-shadow:
+    0 0 0 1px rgb(52 211 153 / 0.48),
+    0 6px 18px rgb(0 0 0 / 0.3);
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round:not(.end):active {
+  scale: 0.94;
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .tile.local .tag,
+.shell.prejoin:not(.workspace):not(#_):not(#_) .preview-options > button {
+  background: rgb(20 22 26 / 0.68);
+  color: #ffffff;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.16),
+    0 4px 14px rgb(0 0 0 / 0.22);
+}
+
+/* Uniform Device Bar styling on pre-join (Dark + Light) */
+:root[data-theme='dark']
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+  .stage
+  > .device-bar
+  :is(.choice-trigger, .effects-link) {
+  background: rgb(255 255 255 / 0.08);
+  color: #f5f5f7;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.11);
+}
+:root[data-theme='dark']
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+  .stage
+  > .device-bar
+  :is(.choice-trigger, .effects-link)
+  .icon {
+  color: var(--brand-light);
+}
+:root[data-theme='dark']
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+  .stage
+  > .device-bar
+  .choice-trigger
+  .icon:last-child {
+  color: rgb(255 255 255 / 0.56);
+}
+.shell.prejoin:not(.workspace):not(#_):not(#_) .stage > .device-bar .effects-link {
+  border: 0;
+  justify-content: flex-start;
+  gap: 7px;
+}
+
+/* Dark-mode uniform styling for pre-join form field and buttons */
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) .setup .field {
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.11);
+}
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) .setup .field > .icon {
+  color: rgb(255 255 255 / 0.5);
+}
+:root[data-theme='dark']
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+  .setup
+  .field
+  input:not([type='range'], [hidden]) {
+  color: #f5f5f7;
+}
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) .setup .pill.primary {
+  background: var(--green);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    0 8px 22px rgb(12 135 92 / 0.28);
+}
+:root[data-theme='dark'] .shell.prejoin:not(.workspace):not(#_):not(#_) .setup .pill.secondary {
+  background: rgb(255 255 255 / 0.09);
+  color: #f5f5f7;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+
+/* Mobile Portrait Pre-Join: 4:5 portrait video canvas, zero avatar/control overlap,
+   symmetrical 2x2 device pickers, uniform full-width form buttons */
+@media (max-width: 760px) {
+  .shell.prejoin:not(.workspace):not(#_):not(#_) {
+    padding: calc(var(--safe-top) + 10px) max(16px, env(safe-area-inset-right))
+      max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    width: 100%;
+    max-width: 400px;
+    margin-inline: auto;
+    padding-block: 10px 4px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .device-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 8px;
+    height: auto;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+    > main
+    > .stage
+    > .device-bar
+    :is(.choice-trigger, .effects-link) {
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 14px;
+    font: 500 13px/18px var(--font);
+    justify-content: flex-start;
+    gap: 7px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+    > main
+    > .stage
+    > .device-bar
+    :is(.choice-trigger, .effects-link)
+    .icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+    > main
+    > .stage
+    > .device-bar
+    .choice-trigger
+    > span:not(.icon),
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+    > main
+    > .stage
+    > .device-bar
+    .effects-link
+    > span:not(.icon) {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup {
+    width: 100%;
+    max-width: 400px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup h1:not(.number-title) {
+    font: 700 24px/30px var(--font);
+    letter-spacing: -0.025em;
+    margin: 0;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup.invited form {
+    width: 100%;
+    max-width: 400px;
+    margin: 14px auto 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup.invited form > .field {
+    width: 100%;
+    border-radius: 14px;
+    margin: 0;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_)
+    > main
+    > .setup.invited
+    form
+    > .field
+    input:not([type='range'], [hidden]) {
+    height: 48px;
+    font-size: 16px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup.invited form > .pill {
+    width: 100%;
+    height: 48px;
+    min-height: 48px;
+    margin: 0;
+    border-radius: 24px;
+    font: 600 15.5px/20px var(--font);
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup .preflight,
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup .security {
+    margin: 0;
+    min-height: 28px;
+    font: 500 12.5px/18px var(--font);
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage {
+    --prejoin-canvas-w: min(100%, clamp(220px, 66vw, 272px));
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .board {
+    width: var(--prejoin-canvas-w);
+    aspect-ratio: 4 / 5;
+    max-height: none;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage > .preview-options {
+    margin-inline-end: calc((100% - var(--prejoin-canvas-w)) / 2 + 12px);
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage .tile.local .tag {
+    max-width: calc(100% - 66px);
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage .tile.local > .avatar,
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage .tile.local > .avatar-popover {
+    width: clamp(76px, 24vw, 96px);
+    height: clamp(76px, 24vw, 96px);
+    translate: 0 -18px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage .tile.local .status {
+    inset: auto 0 74px;
+    margin-inline: auto;
+    max-width: calc(100% - 24px);
+    text-align: center;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 700px) and (orientation: portrait) {
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main {
+    gap: 12px;
+    padding-block: 6px 2px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .stage {
+    --prejoin-canvas-w: min(100%, clamp(204px, 58vw, 232px));
+    gap: 10px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls {
+    margin-bottom: 10px;
+    gap: 10px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) .stage .controls .round:not(.end) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup.invited form {
+    margin: 10px auto 6px;
+    gap: 8px;
+  }
+  .shell.prejoin:not(.workspace):not(#_):not(#_) > main > .setup.invited form > .pill {
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ---------- Centered Left-Meeting Screen (.left-call-screen) ---------- */
+.left-call-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  padding: max(24px, var(--safe-top)) max(20px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--page, #ffffff);
+  color: var(--ink, #121a17);
+}
+:root[data-theme='light'] .left-call-screen {
+  background: #f5f6f8;
+}
+.left-call-screen .left-call {
+  width: min(100%, 380px);
+  margin: 0;
+  padding: 32px 24px 24px;
+  border-radius: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(17 24 39 / 0.08),
+    0 20px 50px rgb(0 0 0 / 0.1);
+}
+:root[data-theme='dark'] .left-call-screen .left-call {
+  background: #14161b;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 24px 60px rgb(0 0 0 / 0.58);
+}
+.left-call-screen .left-call-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+  background: rgb(12 135 92 / 0.12);
+  color: var(--brand, #0c875c);
+  box-shadow: inset 0 0 0 1px rgb(12 135 92 / 0.18);
+}
+:root[data-theme='dark'] .left-call-screen .left-call-badge {
+  background: rgb(52 211 153 / 0.14);
+  color: var(--brand-light, #34d399);
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.24);
+}
+.left-call-screen .left-call-badge .icon {
+  width: 24px;
+  height: 24px;
+}
+.left-call-screen .left-call h1 {
+  margin: 0;
+  font: 700 24px/30px var(--font);
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.left-call-screen .left-call .left-call-sub {
+  margin: 8px 0 0;
+  font: 400 15px/21px var(--font);
+  color: var(--muted);
+}
+.left-call-screen .left-call .left-call-actions {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  width: 100%;
+  margin-top: 24px;
+}
+.left-call-screen .left-call .left-call-actions button {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 24px;
+  font: 600 15.5px/20px var(--font);
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    scale 140ms ease;
+}
+.left-call-screen .left-call .left-call-actions button:active {
+  scale: 0.97;
+}
+.left-call-screen .left-call .left-call-actions button.primary {
+  background: var(--green);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    0 8px 22px rgb(12 135 92 / 0.28);
+}
+.left-call-screen .left-call .left-call-actions button.secondary {
+  background: rgb(118 118 128 / 0.12);
+  color: var(--ink);
+  box-shadow: none;
+}
+:root[data-theme='dark'] .left-call-screen .left-call .left-call-actions button.secondary {
+  background: rgb(255 255 255 / 0.09);
+  color: #f5f5f7;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+@media (hover: hover) {
+  .left-call-screen .left-call .left-call-actions button.primary:hover {
+    background: var(--pressed);
+  }
+  .left-call-screen .left-call .left-call-actions button.secondary:hover {
+    background: rgb(118 118 128 / 0.18);
+  }
+  :root[data-theme='dark'] .left-call-screen .left-call .left-call-actions button.secondary:hover {
+    background: rgb(255 255 255 / 0.15);
+  }
+}
+
+/* ---------- Compact Active-Call Code & Share Bar (.call-access) ---------- */
+.shell.compact-call:not(.telephone):not(#_):not(#_) > main > .stage > .call-access {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 4px 6px;
+  min-height: 44px;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-code,
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  gap: 7px;
+  white-space: nowrap;
+  line-height: 1;
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    scale 140ms ease;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-code {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13);
+  color: #f5f5f7;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-code > span:not(.icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-code strong {
+  font: 600 14px/18px var(--font);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-share {
+  background: rgb(16 185 129 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.32);
+  color: #34d399;
+  font: 600 13.5px/18px var(--font);
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access :is(.call-code, .call-share) .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: #34d399;
+}
+.shell.compact-call:not(.telephone):not(#_):not(#_) .call-access button:active {
+  scale: 0.96;
+}
+@media (hover: hover) {
+  .shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-code:hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+  .shell.compact-call:not(.telephone):not(#_):not(#_) .call-access .call-share:hover {
+    background: rgb(16 185 129 / 0.24);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-fade-enter-active,
+  .screen-fade-leave-active,
+  .screen-fade-enter-active .left-call,
+  .screen-fade-leave-active .left-call,
+  .prejoin-bar-enter-active,
+  .prejoin-bar-leave-active,
+  .shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > header,
+  .shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > main > .stage,
+  .shell.prejoin:not(.workspace).prejoin-entering:not(#_):not(#_) > main > .setup,
+  .shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > header,
+  .shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > main > .stage,
+  .shell.prejoin:not(.workspace).prejoin-leaving:not(#_):not(#_) > main > .setup {
+    animation: none !important;
+    transition: none !important;
   }
 }

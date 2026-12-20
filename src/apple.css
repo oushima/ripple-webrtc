@@ -2983,7 +2983,7 @@ dialog.entry-form:not(#_) input:focus {
 }
 
 /* Preview device pickers: two per row, so names are not cut short. */
-.shell.prejoin:not(#_) .stage ~ .device-bar,
+.shell.prejoin:not(#_) .stage > .device-bar,
 .shell.with-preview:not(#_) .device-bar:not(.stacked) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2994,7 +2994,7 @@ dialog.entry-form:not(#_) input:focus {
   width: 100%;
   min-width: 0;
 }
-.shell.prejoin:not(#_) .stage ~ .device-bar,
+.shell.prejoin:not(#_) .stage > .device-bar,
 .shell.with-preview:not(#_) .device-bar:not(.stacked) {
   grid-auto-flow: row;
 }
@@ -4074,7 +4074,7 @@ dialog.entry-form .date-time > .menu-anchor {
    phones keep two per row so names fit. With one 32px row plus the 20px stage gap, the preview's
    buttons need 32 + 20 + 16 px from the stage bottom to stay 16px inside the tile. */
 @media (min-width: 761px) {
-  .shell.prejoin:not(#_):not(#_) .stage ~ .device-bar,
+  .shell.prejoin:not(#_):not(#_) .stage > .device-bar,
   .shell.with-preview:not(#_):not(#_) .device-bar:not(.stacked) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
