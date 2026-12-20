@@ -2,13 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowUpRight,
-  BookUser,
-  CalendarDays,
   Check,
   ChevronUp,
   CircleHelp,
   Clipboard,
   Copy,
+  Download,
   EllipsisVertical,
   Grid3x3,
   Grip,
@@ -29,7 +28,7 @@ import {
 import type { useDevices } from './devices'
 import type { Nearby, Neighbour } from './nearby'
 import { clampCodeOrLink, normalizeNumber } from './dial'
-import { clipboardTarget, watchClipboard } from './clipboardTarget'
+import { t } from './i18n'
 import { reducedMotion } from './motion'
 import Icon from './Icon.vue'
 import MicIcon from './MicIcon.vue'
@@ -39,10 +38,8 @@ import NearbyPanel from './NearbyPanel.vue'
 import EffectsTray from './EffectsTray.vue'
 
 type Tray = 'audio' | 'video' | 'effects' | 'share' | 'nearby' | 'signal' | 'more' | ''
-type Page = 'meetings' | 'calls' | 'contacts'
 
 const props = defineProps<{
-  page: Page
   sheetOpen?: boolean
   devices: ReturnType<typeof useDevices>
   nearby: Nearby
@@ -74,6 +71,7 @@ const props = defineProps<{
   cameraTone: 'good' | 'bad' | 'neutral'
   micTone: 'good' | 'bad' | 'neutral'
   needsRingTap?: boolean
+  showInstall?: boolean
   deviceStatus?: { audio: string; video: string; text: string }
 }>()
 
@@ -103,7 +101,7 @@ const emit = defineEmits<{
   near: [person: Neighbour]
   access: []
   checkRing: []
-  page: [value: Page]
+  install: []
 }>()
 
 const tray = ref<Tray>('')
@@ -112,7 +110,13 @@ const trayHeight = ref('0px')
 const trayWrap = ref<HTMLElement>()
 const trayContent = ref<HTMLElement>()
 const root = ref<HTMLElement>()
+const controlsRow = ref<HTMLElement>()
 const mediaGroup = ref<HTMLElement>()
+const midSepEl = ref<HTMLElement>()
+const shareBtn = ref<HTMLButtonElement>()
+const nearbyBtn = ref<HTMLButtonElement>()
+const moreBtn = ref<HTMLButtonElement>()
+const effectsInMore = ref(false)
 const audioBtn = ref<HTMLButtonElement>()
 const videoBtn = ref<HTMLButtonElement>()
 const statusPillEl = ref<HTMLElement>()
@@ -245,9 +249,65 @@ function onCopyTrackTransitionEnd(e: TransitionEvent) {
   if (!props.copied) clearConnectLock()
 }
 
+function updateEffectsOverflow() {
+  const row = controlsRow.value
+  const media = mediaGroup.value
+  const more = moreBtn.value
+  if (!row || !media || !more || getComputedStyle(more).display === 'none') {
+    effectsInMore.value = false
+    return
+  }
+
+  const midSep = midSepEl.value
+  const isMobileStacked = !!midSep && getComputedStyle(midSep).display !== 'none'
+  const rowStyle = getComputedStyle(row)
+  const colGap = parseFloat(rowStyle.columnGap) || 0
+  const mediaStyle = getComputedStyle(media)
+  const mediaGap = parseFloat(mediaStyle.columnGap || mediaStyle.gap) || 0
+  const shareW = shareBtn.value?.getBoundingClientRect().width || 0
+  const effectsW = shareW || 38
+
+  let fixedMediaW = 0
+  let fixedMediaCount = 0
+  for (const child of Array.from(media.children)) {
+    if (child.classList.contains('dock-effects')) continue
+    const w = child.getBoundingClientRect().width
+    if (w > 0) {
+      fixedMediaW += w
+      fixedMediaCount += 1
+    }
+  }
+  const mediaWithEffectsW = fixedMediaW + effectsW + fixedMediaCount * mediaGap
+
+  if (isMobileStacked) {
+    const available = row.clientWidth
+    if (available <= 0) return
+    const sepW = midSep.getBoundingClientRect().width || 1
+    const nearbyW = nearbyBtn.value?.getBoundingClientRect().width || 0
+    const moreW = more.getBoundingClientRect().width || 0
+    // Row 2 has 5 flex items (media, midSep, share, nearby, more) -> 4 column gaps + breathing room
+    const needed = mediaWithEffectsW + sepW + shareW + nearbyW + moreW + 4 * colGap + 8
+    effectsInMore.value = needed > available
+    return
+  }
+
+  // Short landscape single-row layout: hide effects if the dock would exceed available slot width.
+  const dockEl = root.value
+  const slotWidth = dockEl?.parentElement?.clientWidth || window.innerWidth
+  const dockStyle = dockEl ? getComputedStyle(dockEl) : null
+  const dockPadX = dockStyle
+    ? (parseFloat(dockStyle.paddingLeft) || 0) + (parseFloat(dockStyle.paddingRight) || 0)
+    : 0
+  const available = slotWidth - dockPadX
+  if (available <= 0) return
+  const extraIfHidden = effectsInMore.value ? effectsW + mediaGap : 0
+  effectsInMore.value = row.scrollWidth + extraIfHidden > available
+}
+
 function onWindowResize() {
   clearConnectLock()
   positionStatusPill()
+  updateEffectsOverflow()
 }
 
 watch(tray, async (next, prev) => {
@@ -307,12 +367,29 @@ watch(
   { immediate: true },
 )
 
-watch(
-  () => props.page,
-  () => {
-    returnTray = ''
-  },
-)
+function isValidInviteUrl(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  try {
+    const url = new URL(trimmed)
+    if (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.hostname &&
+      (url.hostname.includes('.') || url.hostname === 'localhost' || url.hostname.startsWith('['))
+    ) {
+      return true
+    }
+  } catch {
+    /* Not a full URL; check Ripple invite fragment/token formats below. */
+  }
+  const raw = trimmed
+    .split('#')
+    .pop()!
+    .replace(/^ripple=/, '')
+  if (/^[a-zA-Z0-9_-]{21}[AQgw]$/.test(raw)) return true
+  if (/^H4sI[a-zA-Z0-9_-]{20,}$/.test(raw)) return true
+  return false
+}
 
 const dialDigits = computed(() => {
   const trimmed = query.value.trim()
@@ -322,35 +399,19 @@ const dialDigits = computed(() => {
 
 const looksLikeLink = computed(() => {
   const trimmed = query.value.trim()
-  return !!trimmed && !dialDigits.value && /[#:/?.a-z_]/i.test(trimmed)
+  return !!trimmed && !dialDigits.value && isValidInviteUrl(trimmed)
 })
 
-const clipboardAction = computed(() => (query.value.trim() ? null : clipboardTarget.value))
-
-const effectiveIsLink = computed(() =>
-  query.value.trim() ? looksLikeLink.value : clipboardAction.value?.kind === 'link',
-)
+const effectiveIsLink = computed(() => looksLikeLink.value)
 
 const canSubmitConnect = computed(() => {
-  if (query.value.trim()) {
-    if (looksLikeLink.value) return !props.inviteBusy
-    if (dialDigits.value) return props.signal ? props.lineReady : true
-    return false
-  }
-  const clip = clipboardAction.value
-  if (!clip) return false
-  return clip.kind === 'code' ? (props.signal ? props.lineReady : true) : !props.inviteBusy
+  if (!query.value.trim()) return false
+  if (looksLikeLink.value) return !props.inviteBusy
+  if (dialDigits.value) return props.signal ? props.lineReady : true
+  return false
 })
 
-const connectTitle = computed(() => {
-  const clip = clipboardAction.value
-  if (clip?.kind === 'code') {
-    const formatted = clip.value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
-    return `Dial ${formatted} from clipboard`
-  }
-  if (clip?.kind === 'link') return 'Join invite link from clipboard'
-  return effectiveIsLink.value ? 'Join call' : 'Dial'
-})
+const connectTitle = computed(() => (effectiveIsLink.value ? 'Join call' : 'Dial'))
 
 watch(
   () => props.code,
@@ -452,21 +513,34 @@ watch(
   { flush: 'post', immediate: true },
 )
 
+watch(
+  [() => props.canFlip, () => props.video, () => props.signal, () => props.address],
+  async () => {
+    await nextTick()
+    updateEffectsOverflow()
+  },
+  { flush: 'post' },
+)
+
 onMounted(() => {
-  watchClipboard()
   document.addEventListener('pointerdown', outside)
   document.addEventListener('keydown', onEscape)
   window.addEventListener('resize', onWindowResize)
+  updateEffectsOverflow()
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => measureTray())
     if (trayContent.value) resizeObserver.observe(trayContent.value)
-    dockResizeObserver = new ResizeObserver(() => positionStatusPill())
+    dockResizeObserver = new ResizeObserver(() => {
+      positionStatusPill()
+      updateEffectsOverflow()
+    })
     if (root.value) dockResizeObserver.observe(root.value)
   }
   if (typeof document !== 'undefined' && 'fonts' in document) {
     void document.fonts.ready.then(() => {
       measureCopyTrack()
       positionStatusPill()
+      updateEffectsOverflow()
     })
   }
 })
@@ -496,29 +570,7 @@ function updateQuery(event: Event) {
 
 function submitConnect() {
   const q = query.value.trim()
-  if (!q) {
-    const clip = clipboardAction.value
-    if (!clip) return
-    if (clip.kind === 'code') {
-      if (!props.signal) {
-        query.value = clip.value
-        emit('digits', clip.value)
-        tray.value = 'signal'
-        return
-      }
-      if (!props.lineReady) return
-      returnTray = ''
-      closeTray()
-      emit('dial', clip.value)
-      return
-    }
-    if (!props.inviteBusy) {
-      returnTray = ''
-      closeTray()
-      emit('submitInvite', clip.value)
-    }
-    return
-  }
+  if (!q) return
   if (dialDigits.value) {
     if (!props.signal) {
       tray.value = 'signal'
@@ -602,6 +654,8 @@ function runAction(fn: () => void) {
               :key="renderedTray"
               :view="renderedTray"
               :devices="devices"
+              inline
+              :camera-on="video"
               @test="$emit('test')"
               @background="tray = 'effects'"
               @speaker="$emit('speaker', $event)"
@@ -804,11 +858,19 @@ function runAction(fn: () => void) {
                 <button type="button" class="dock-more-mobile" @click="tray = 'video'">
                   <Icon :icon="Video" /><span>Video options</span>
                 </button>
-                <button type="button" @click="tray = 'effects'">
+                <button type="button" :aria-pressed="effectsActive" @click="tray = 'effects'">
                   <Icon :icon="Sparkles" /><span>Backgrounds & effects</span>
                 </button>
                 <button type="button" @click="openSheetFromTray(() => $emit('access'))">
                   <Icon :icon="CircleHelp" /><span>Help & permissions</span>
+                </button>
+                <button
+                  v-if="showInstall"
+                  type="button"
+                  class="dock-more-mobile"
+                  @click="openSheetFromTray(() => $emit('install'))"
+                >
+                  <Icon :icon="Download" /><span>{{ t.installApp }}</span>
                 </button>
                 <button type="button" @click="openSheetFromTray(() => $emit('settings'))">
                   <Icon :icon="Settings" /><span>Settings</span>
@@ -819,7 +881,7 @@ function runAction(fn: () => void) {
         </div>
       </div>
 
-      <div class="dock-row controls">
+      <div ref="controlsRow" class="dock-row controls">
         <div ref="mediaGroup" class="dock-group dock-media">
           <div
             class="split-control"
@@ -863,7 +925,9 @@ function runAction(fn: () => void) {
           </button>
 
           <button
+            v-if="!effectsInMore"
             type="button"
+            class="dock-effects"
             :aria-pressed="effectsActive"
             :aria-expanded="tray === 'effects'"
             aria-label="Background"
@@ -875,7 +939,7 @@ function runAction(fn: () => void) {
         </div>
 
         <span class="dock-sep" aria-hidden="true"></span>
-        <span class="dock-mid-sep" aria-hidden="true"></span>
+        <span ref="midSepEl" class="dock-mid-sep" aria-hidden="true"></span>
 
         <div
           ref="connectGroup"
@@ -905,7 +969,6 @@ function runAction(fn: () => void) {
               <button
                 type="submit"
                 class="dock-dial"
-                :class="{ 'from-clipboard': !!clipboardAction && canSubmitConnect }"
                 :disabled="!canSubmitConnect"
                 :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
                 :title="connectTitle"
@@ -954,6 +1017,7 @@ function runAction(fn: () => void) {
               <span class="signal-off-dot" aria-hidden="true"></span><b>Get code</b>
             </button>
             <button
+              ref="shareBtn"
               type="button"
               aria-label="Share link"
               :title="signal ? 'Share link' : 'Direct invite'"
@@ -963,6 +1027,7 @@ function runAction(fn: () => void) {
               <Icon :icon="Share2" />
             </button>
             <button
+              ref="nearbyBtn"
               type="button"
               aria-label="Nearby"
               title="Nearby"
@@ -975,6 +1040,7 @@ function runAction(fn: () => void) {
         </div>
 
         <button
+          ref="moreBtn"
           type="button"
           class="dock-more"
           aria-label="Preview options"
@@ -998,33 +1064,6 @@ function runAction(fn: () => void) {
           </p>
         </div>
       </div>
-
-      <nav class="dock-nav" aria-label="Navigation">
-        <button
-          type="button"
-          :aria-pressed="page === 'calls'"
-          title="Calls"
-          @click="runAction(() => $emit('page', 'calls'))"
-        >
-          <Icon :icon="Phone" /><span>Calls</span>
-        </button>
-        <button
-          type="button"
-          :aria-pressed="page === 'meetings'"
-          title="Meetings"
-          @click="runAction(() => $emit('page', 'meetings'))"
-        >
-          <Icon :icon="CalendarDays" /><span>Meetings</span>
-        </button>
-        <button
-          type="button"
-          :aria-pressed="page === 'contacts'"
-          title="Contacts"
-          @click="runAction(() => $emit('page', 'contacts'))"
-        >
-          <Icon :icon="BookUser" /><span>Contacts</span>
-        </button>
-      </nav>
     </div>
   </div>
 </template>

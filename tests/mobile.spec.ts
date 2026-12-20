@@ -328,3 +328,65 @@ test('permission clearance returns to the same share link', async ({ page }) => 
   await expect(page.getByLabel('Share code')).toHaveValue(link)
   expect(await page.evaluate(() => window.pcs.length)).toBe(0)
 })
+
+test('mobile preview dock aligns split controls, moves effects to more when tight, and shares nav dock style', async ({
+  page,
+}) => {
+  await setup(page)
+  await page.setViewportSize({ width: 390, height: 760 })
+  await page.goto('/')
+  await expect(page.locator('.preview-dock')).toBeVisible()
+
+  const measureRow = () =>
+    page.evaluate(() => {
+      const splits = Array.from(document.querySelectorAll<HTMLElement>('.preview-dock .split-control'))
+      const share = document.querySelector<HTMLElement>('.preview-dock button[aria-label="Share link"]')!
+      const nearby = document.querySelector<HTMLElement>('.preview-dock button[aria-label="Nearby"]')!
+      const more = document.querySelector<HTMLElement>('.preview-dock .dock-more')!
+      const effects = document.querySelector<HTMLElement>('.preview-dock .dock-effects')
+      const items = [...splits, ...(effects ? [effects] : []), share, nearby, more]
+      const rects = items.map((el) => el.getBoundingClientRect())
+      const centers = rects.map((r) => r.top + r.height / 2)
+      const spread = Math.max(...centers) - Math.min(...centers)
+      return {
+        splitHeights: splits.map((s) => Math.round(s.getBoundingClientRect().height)),
+        shareHeight: Math.round(share.getBoundingClientRect().height),
+        spread,
+        hasEffectsInRow: !!effects,
+      }
+    })
+
+  // At 390px without flip button, split controls match round buttons (36px) and stay aligned
+  const wide = await measureRow()
+  expect(wide.splitHeights).toEqual([wide.shareHeight, wide.shareHeight])
+  expect(wide.shareHeight).toBe(36)
+  expect(wide.spread).toBeLessThan(1.5)
+  expect(wide.hasEffectsInRow).toBe(true)
+  await expect(page.locator('.preview-dock .dock-nav')).toHaveCount(0)
+
+  // On a tight mobile width (280px), effects moves into the 3-dotted menu and row 2 stays aligned
+  await page.setViewportSize({ width: 280, height: 640 })
+  await expect(page.locator('.preview-dock .dock-effects')).toHaveCount(0)
+  const tight = await measureRow()
+  expect(tight.splitHeights).toEqual([tight.shareHeight, tight.shareHeight])
+  expect(tight.shareHeight).toBe(32)
+  expect(tight.spread).toBeLessThan(1.5)
+  expect(tight.hasEffectsInRow).toBe(false)
+
+  // Effects is accessible from the 3-dotted menu
+  await page.locator('.preview-dock .dock-more').click()
+  const moreEffects = page.locator('.preview-dock .dock-more-grid button', {
+    hasText: 'Backgrounds & effects',
+  })
+  await expect(moreEffects).toBeVisible()
+  await moreEffects.click()
+  await expect(page.locator('.preview-dock .effects-tray')).toBeVisible()
+
+  // Widening back restores Effects in the dock row
+  await page.setViewportSize({ width: 412, height: 760 })
+  await expect(page.locator('.preview-dock .dock-effects')).toBeVisible()
+  const restored = await measureRow()
+  expect(restored.splitHeights).toEqual([restored.shareHeight, restored.shareHeight])
+  expect(restored.shareHeight).toBe(38)
+  expect(restored.spread).toBeLessThan(1.5)
+})

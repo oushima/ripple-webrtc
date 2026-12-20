@@ -24,6 +24,7 @@ const props = defineProps<{
   canNotify: boolean
   needsHomeScreen?: boolean
   canInstall?: boolean
+  isInstalled?: boolean
   alertsHelp?: string
 }>()
 const emit = defineEmits<{
@@ -38,6 +39,20 @@ const emit = defineEmits<{
   tab: [name: string]
 }>()
 const current = ref(props.start)
+const showUninstallHelp = ref(false)
+const uninstallGuide = (() => {
+  if (typeof navigator === 'undefined') return 'Remove Ripple from your browser apps menu.'
+  const ua = navigator.userAgent
+  if (/iPhone|iPad|iPod/i.test(ua))
+    return 'Touch and hold the Ripple icon on your Home Screen, then tap Remove App.'
+  if (/Android/i.test(ua)) return 'Touch and hold the Ripple app icon, then tap Uninstall.'
+  if (/Edg\//i.test(ua))
+    return 'Open the Ripple app window, click ⋯ in the title bar, then choose Uninstall Ripple.'
+  if (/Chrome\//i.test(ua))
+    return 'Open the Ripple app window, click ⋮ in the title bar, then choose Uninstall Ripple (or visit chrome://apps).'
+  if (/Safari\//i.test(ua)) return 'Drag Ripple from your Dock or Applications folder to the Trash.'
+  return 'Remove Ripple from your browser’s installed apps menu.'
+})()
 // The tab follows the side rail outside this component and reports its own changes back.
 watch(
   () => props.start,
@@ -145,14 +160,34 @@ const themes: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
               >
             </div>
           </div>
-          <div v-if="canInstall" class="setting-row install-app-row">
+          <div v-if="canInstall || isInstalled" class="setting-row install-app-row">
             <img src="/ripple.svg" width="38" height="38" alt="" class="install-app-icon" />
             <div class="setting-row-copy">
-              <span>Install Ripple app</span>
-              <small>Add Ripple to your device for quick launch and lock-screen call alerts.</small>
+              <span>{{ canInstall ? 'Install Ripple app' : 'Ripple app installed' }}</span>
+              <small v-if="canInstall">
+                Add Ripple to your device for quick launch and lock-screen call alerts.
+              </small>
+              <small v-else-if="showUninstallHelp">{{ uninstallGuide }}</small>
+              <small v-else>Installed for quick launch and call notifications.</small>
             </div>
             <div class="setting-row-control">
-              <button type="button" class="pill secondary" @click="emit('install')">Install</button>
+              <button
+                v-if="canInstall"
+                type="button"
+                class="pill secondary install-app-btn"
+                @click="emit('install')"
+              >
+                Install
+              </button>
+              <button
+                v-else
+                type="button"
+                class="pill secondary uninstall-app-btn"
+                :aria-expanded="showUninstallHelp"
+                @click="showUninstallHelp = !showUninstallHelp"
+              >
+                {{ showUninstallHelp ? 'Done' : 'Uninstall' }}
+              </button>
             </div>
           </div>
           <div class="setting-row">

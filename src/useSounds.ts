@@ -604,6 +604,12 @@ export function useSounds(line: Ref<string>, speaker: Ref<string>, inCall: () =>
       line.value === 'ringing'
     )
       return
+    if (
+      !ctx &&
+      (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation
+        ?.hasBeenActive === false
+    )
+      return
     if (current && current.purpose !== 'cue') return
     if (sound === 'sent' || sound === 'receive') {
       const now = performance.now()

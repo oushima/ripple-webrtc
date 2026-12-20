@@ -58,7 +58,124 @@ import { noteCopied } from './clipboardTarget'
 
 const props = defineProps<{ messages: Messages; disabled?: boolean }>()
 const { log, draft, error, sending, unread, open, typingPeers } = props.messages
-const dmTargetId = ref('')
+const dmTargetIds = ref<string[]>([])
+const dmQuery = ref('')
+const dmMenuOpen = ref(false)
+const dmMenuIndex = ref(0)
+const dmInputEl = ref<HTMLInputElement>()
+
+const activeDmTargets = computed(() => {
+  const connected = props.messages.connectedPeers()
+  const byId = new Map(connected.map((p) => [p.id, p]))
+  return dmTargetIds.value.map((id) => byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p)
+})
+
+const dmSuggestions = computed(() => {
+  const q = dmQuery.value.trim().toLowerCase()
+  const chosen = new Set(dmTargetIds.value)
+  const peers = props.messages
+    .connectedPeers()
+    .filter((p) => !chosen.has(p.id) && (!q || p.name.toLowerCase().includes(q)))
+  const items: Array<{ id: string; label: string; isAll?: boolean }> = []
+  if (!q || 'everyone'.includes(q)) {
+    items.push({ id: '__all__', label: 'Everyone', isAll: true })
+  }
+  for (const p of peers) items.push({ id: p.id, label: p.name })
+  return items
+})
+
+function currentDmTarget(): string[] | undefined {
+  const ids = activeDmTargets.value.map((p) => p.id)
+  return ids.length ? ids : undefined
+}
+
+function addDmRecipient(id: string) {
+  if (id === '__all__') {
+    dmTargetIds.value = []
+    dmQuery.value = ''
+    dmMenuOpen.value = false
+    dmMenuIndex.value = 0
+    return
+  }
+  if (!dmTargetIds.value.includes(id)) {
+    dmTargetIds.value = [...dmTargetIds.value, id]
+  }
+  dmQuery.value = ''
+  dmMenuIndex.value = 0
+  const remainingPeers = props.messages.connectedPeers().filter((p) => !dmTargetIds.value.includes(p.id))
+  if (!remainingPeers.length) {
+    dmMenuOpen.value = false
+    void nextTick(() => inputEl.value?.focus())
+  } else {
+    void nextTick(() => dmInputEl.value?.focus())
+  }
+}
+
+function onDmInputBlur(e: FocusEvent) {
+  const next = e.relatedTarget as Element | null
+  if (next?.closest('.chat-dm-field, .chat-dm-menu')) return
+  dmMenuOpen.value = false
+}
+
+function removeDmRecipient(id: string) {
+  dmTargetIds.value = dmTargetIds.value.filter((x) => x !== id)
+}
+
+function toggleDmMenu() {
+  dmMenuOpen.value = !dmMenuOpen.value
+  dmMenuIndex.value = 0
+  if (dmMenuOpen.value) void nextTick(() => dmInputEl.value?.focus())
+}
+
+function onDmInputFocus() {
+  dmMenuOpen.value = true
+  dmMenuIndex.value = 0
+}
+
+function onDmInputKeydown(e: KeyboardEvent) {
+  const list = dmSuggestions.value
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    dmMenuOpen.value = true
+    if (list.length) dmMenuIndex.value = (dmMenuIndex.value + 1) % list.length
+    return
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    dmMenuOpen.value = true
+    if (list.length) dmMenuIndex.value = (dmMenuIndex.value - 1 + list.length) % list.length
+    return
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    dmMenuOpen.value = false
+    dmQuery.value = ''
+    dmInputEl.value?.blur()
+    return
+  }
+  if (e.key === 'Backspace' && !dmQuery.value && dmTargetIds.value.length) {
+    e.preventDefault()
+    dmTargetIds.value = dmTargetIds.value.slice(0, -1)
+    return
+  }
+  if (e.key === 'Tab' || e.key === 'Enter') {
+    const hasQuery = dmQuery.value.trim().length > 0
+    if (e.key === 'Tab' && !hasQuery && !dmMenuOpen.value) return
+    if (e.key === 'Tab' && !hasQuery) {
+      dmMenuOpen.value = false
+      return
+    }
+    const candidate =
+      list.find((item) => !item.isAll && item === list[dmMenuIndex.value]) ??
+      list[dmMenuIndex.value] ??
+      list.find((item) => !item.isAll) ??
+      list[0]
+    if (candidate) {
+      e.preventDefault()
+      addDmRecipient(candidate.id)
+    }
+  }
+}
 const replyingTo = ref<ReplyRef | null>(null)
 const editingMsg = ref<{ id: string; text: string } | null>(null)
 const quickFaces = quickStickers.slice(0, 5)
@@ -393,7 +510,7 @@ async function startVoiceNote() {
       if (blob.size > 128) {
         const ext = type.includes('mp4') ? 'm4a' : 'webm'
         const fileObj = new File([blob], `voice-note.${ext}`, { type })
-        void props.messages.send({ duration: durationSec }, fileObj, dmTargetId.value || undefined)
+        void props.messages.send({ duration: durationSec }, fileObj, currentDmTarget())
       }
     }
     rec.start()
@@ -439,12 +556,16 @@ async function startVoiceNote() {
 
 function onDraftInput() {
   resizeInput()
-  props.messages.notifyTyping(draft.value.trim().length > 0, dmTargetId.value || undefined)
+  props.messages.notifyTyping(draft.value.trim().length > 0, currentDmTarget())
 }
 
-watch(dmTargetId, (next) => {
-  props.messages.notifyTyping(draft.value.trim().length > 0, next || undefined)
-})
+watch(
+  activeDmTargets,
+  () => {
+    props.messages.notifyTyping(draft.value.trim().length > 0, currentDmTarget())
+  },
+  { deep: false },
+)
 
 watch(draft, (val) => {
   if (!val.trim()) props.messages.notifyTyping(false)
@@ -721,6 +842,10 @@ function onDocumentPointerDown(e: PointerEvent) {
     const insideMention = el?.closest('.mention-menu, .compose-pill')
     if (!insideMention) mentionDismissed.value = true
   }
+  if (dmMenuOpen.value) {
+    const insideDm = el?.closest('.chat-dm-field, .chat-dm-menu')
+    if (!insideDm) dmMenuOpen.value = false
+  }
   if (activeToolMsgId.value || reactPickerMsgId.value) {
     const insideTools = el?.closest('.chat-msg-tools, .chat-react-picker, .message.tools-open')
     if (!insideTools) clearMessageTools()
@@ -902,7 +1027,7 @@ async function sendGif(gif: GifResult) {
     const gifFile = await fetchGifFile(gif)
     draft.value = ''
     tray.value = false
-    await props.messages.send({}, gifFile)
+    await props.messages.send({}, gifFile, currentDmTarget())
     inputEl.value?.focus()
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Could not send that GIF. Try another one.'
@@ -1135,13 +1260,13 @@ async function sendAttachment(f: File) {
   if (kind === 'image' && !(f.type === 'image/gif' || /\.gif$/i.test(f.name))) {
     try {
       const prepared = await prepareChatImage(f)
-      await props.messages.send({}, prepared)
+      await props.messages.send({}, prepared, currentDmTarget())
     } catch {
       error.value = 'Choose or paste a valid PNG, JPEG, WebP, or GIF image up to 2 MB.'
     }
     return
   }
-  await props.messages.send({}, f)
+  await props.messages.send({}, f, currentDmTarget())
 }
 
 async function submit() {
@@ -1158,7 +1283,7 @@ async function submit() {
     return
   }
 
-  const target = dmTargetId.value || undefined
+  const target = currentDmTarget()
   const reply = replyingTo.value ?? undefined
 
   if (attachment) {
@@ -1246,7 +1371,7 @@ async function choose() {
 }
 
 function face(index: number) {
-  void props.messages.send({ face: index })
+  void props.messages.send({ face: index }, undefined, currentDmTarget())
   tray.value = false
 }
 </script>
@@ -1260,18 +1385,83 @@ function face(index: number) {
     @drop.prevent="onDrop"
   >
     <div v-if="props.messages.connectedPeers().length || log.length" class="chat-top-bar">
-      <label class="chat-dm-select">
+      <div class="chat-dm-field" :class="{ open: dmMenuOpen }">
         <span class="chat-dm-label">To:</span>
-        <span class="chat-dm-select-wrap">
-          <select v-model="dmTargetId" aria-label="Message recipient">
-            <option value="">Everyone</option>
-            <option v-for="p in props.messages.connectedPeers()" :key="p.id" :value="p.id">
-              {{ p.name }} (Direct)
-            </option>
-          </select>
-          <Icon :icon="ChevronDown" class="chat-dm-chevron" aria-hidden="true" />
-        </span>
-      </label>
+        <div class="chat-dm-box" @click="dmInputEl?.focus()">
+          <span v-if="!activeDmTargets.length && !dmQuery && !dmMenuOpen" class="chat-dm-everyone">
+            Everyone
+          </span>
+          <span v-for="p in activeDmTargets" :key="p.id" class="chat-dm-chip">
+            <span class="chat-dm-chip-name">{{ p.name }}</span>
+            <button
+              type="button"
+              class="chat-dm-chip-x"
+              :aria-label="'Remove ' + p.name"
+              @click.stop="removeDmRecipient(p.id)"
+            >
+              <Icon :icon="X" />
+            </button>
+          </span>
+          <input
+            ref="dmInputEl"
+            v-model="dmQuery"
+            type="text"
+            class="chat-dm-input"
+            aria-label="Message recipients"
+            autocomplete="off"
+            :placeholder="activeDmTargets.length ? 'Add...' : dmMenuOpen ? 'Everyone or name...' : ''"
+            @focus="onDmInputFocus"
+            @blur="onDmInputBlur"
+            @input="
+              () => {
+                dmMenuOpen = true
+                dmMenuIndex = 0
+              }
+            "
+            @keydown="onDmInputKeydown"
+          />
+          <button
+            type="button"
+            class="chat-dm-toggle"
+            aria-label="Choose recipients"
+            aria-haspopup="listbox"
+            :aria-expanded="dmMenuOpen"
+            @click.stop="toggleDmMenu"
+          >
+            <Icon :icon="ChevronDown" class="chat-dm-chevron" aria-hidden="true" />
+          </button>
+        </div>
+        <Transition name="menu">
+          <div
+            v-if="dmMenuOpen && dmSuggestions.length"
+            class="chat-dm-menu"
+            role="listbox"
+            aria-label="Recipients"
+          >
+            <button
+              v-for="(item, idx) in dmSuggestions"
+              :key="item.id"
+              type="button"
+              role="option"
+              class="chat-dm-option"
+              :class="{ active: idx === dmMenuIndex }"
+              :aria-selected="item.isAll ? !activeDmTargets.length : false"
+              @mousedown.prevent="addDmRecipient(item.id)"
+              @mouseenter="dmMenuIndex = idx"
+            >
+              <Icon
+                :icon="Check"
+                class="chat-dm-check"
+                :style="{ visibility: item.isAll && !activeDmTargets.length ? 'visible' : 'hidden' }"
+              />
+              <span class="chat-dm-opt-name">{{ item.label }}</span>
+              <span v-if="!item.isAll" class="chat-dm-opt-hint">
+                {{ idx === dmMenuIndex && dmQuery.trim() ? 'Tab to add' : 'Direct' }}
+              </span>
+            </button>
+          </div>
+        </Transition>
+      </div>
       <button
         v-if="log.length"
         type="button"
@@ -2271,8 +2461,10 @@ function face(index: number) {
               :placeholder="
                 disabled
                   ? 'Chat disabled by host'
-                  : dmTargetId
-                    ? 'Private message...'
+                  : activeDmTargets.length
+                    ? activeDmTargets.length === 1
+                      ? `Private to ${activeDmTargets[0].name}...`
+                      : `Private to ${activeDmTargets.length} people...`
                     : 'Message, @mention, or /'
               "
               v-model="draft"

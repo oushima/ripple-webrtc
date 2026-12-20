@@ -340,9 +340,17 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     epoch = 0,
     buffered = 0
 
-  function broadcastPacket(packet: string, targetId?: string) {
+  function normalizeTargets(targetId?: string | string[]): string[] {
+    if (!targetId) return []
+    const list = Array.isArray(targetId) ? targetId : [targetId]
+    return [...new Set(list.filter(Boolean))]
+  }
+
+  function broadcastPacket(packet: string, targetId?: string | string[]) {
+    const targets = normalizeTargets(targetId)
+    const targetSet = targets.length ? new Set(targets) : null
     for (const [pid, { dc, person }] of channels) {
-      if (targetId && pid !== targetId) continue
+      if (targetSet && !targetSet.has(pid)) continue
       if (person.connected && dc.readyState === 'open') {
         try {
           dc.send(packet)
@@ -833,17 +841,24 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     }
   }
 
-  async function send(content: Content, file?: File, targetId?: string) {
+  async function send(content: Content, file?: File, targetId?: string | string[]) {
     if (sending.value) return
+    const targetIds = normalizeTargets(targetId)
+    const targetSet = targetIds.length ? new Set(targetIds) : null
+    const isDm = targetIds.length > 0
     const recipients = [...channels.values()].filter(
       ({ dc, person }) =>
-        (!targetId || person.id === targetId) && person.connected && dc.readyState === 'open',
+        (!targetSet || targetSet.has(person.id)) && person.connected && dc.readyState === 'open',
     )
     const loopbackLocal = !recipients.length && Boolean(selfTest?.())
     const skipped =
-      !targetId && !loopbackLocal && recipients.length !== (participants?.().length ?? channels.size)
+      !isDm && !loopbackLocal && recipients.length !== (participants?.().length ?? channels.size)
     if (!recipients.length && !loopbackLocal) {
-      error.value = targetId ? 'That participant is not connected.' : 'Wait for someone to connect.'
+      error.value = isDm
+        ? targetIds.length > 1
+          ? 'Selected participants are not connected.'
+          : 'That participant is not connected.'
+        : 'Wait for someone to connect.'
       return
     }
     const now = performance.now()
@@ -857,7 +872,11 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
     error.value = ''
     sending.value = true
     const msgId = content.id || makeMsgId()
-    const dmPerson = targetId ? channels.get(targetId)?.person : undefined
+    const dmToKey = isDm ? targetIds.join(',') : undefined
+    const dmNames = isDm
+      ? targetIds.map((tid) => channels.get(tid)?.person.name).filter((n): n is string => Boolean(n))
+      : []
+    const dmToLabel = dmNames.length ? dmNames.join(', ') : undefined
     const isAudioAttempt = !!file && file.type.startsWith('audio/')
     const isGifAttempt = !!file && (file.type === 'image/gif' || /\.gif$/i.test(file.name))
     const isVideoAttempt =
@@ -920,19 +939,19 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
         }
       }
 
-      const wireContent = targetId ? { ...content, id: msgId, dm: true } : { ...content, id: msgId }
+      const wireContent = isDm ? { ...content, id: msgId, dm: true } : { ...content, id: msgId }
       const packet = JSON.stringify(
         data
           ? kind === 'image'
             ? mime === 'image/gif'
-              ? { size: data.length, ...(targetId ? { dm: true } : {}) }
-              : { size: data.length, mime, ...(targetId ? { dm: true } : {}) }
+              ? { size: data.length, ...(isDm ? { dm: true } : {}) }
+              : { size: data.length, mime, ...(isDm ? { dm: true } : {}) }
             : {
                 size: data.length,
                 mime,
                 kind,
                 filename,
-                ...(targetId ? { dm: true } : {}),
+                ...(isDm ? { dm: true } : {}),
                 ...(content.duration !== undefined ? { duration: content.duration } : {}),
               }
           : wireContent,
@@ -950,8 +969,8 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
           duration: content.duration,
           delivery: 'sending',
           progress: 0.12,
-          dmTo: targetId,
-          dmToName: dmPerson?.name,
+          dmTo: dmToKey,
+          dmToName: dmToLabel,
         })
       }
       const perPeerProgress = new Array<number>(Math.max(1, recipients.length)).fill(0)
@@ -992,10 +1011,10 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
                   filename,
                   duration: content.duration,
                   delivery: 'sent',
-                  dmTo: targetId,
-                  dmToName: dmPerson?.name,
+                  dmTo: dmToKey,
+                  dmToName: dmToLabel,
                 }
-              : { ...content, id: msgId, delivery: 'sent', dmTo: targetId, dmToName: dmPerson?.name },
+              : { ...content, id: msgId, delivery: 'sent', dmTo: dmToKey, dmToName: dmToLabel },
           )
         }
         if (content.text !== undefined) {
@@ -1065,8 +1084,11 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
 
   let lastTyping = 0
   let typingActive = false
-  let typingTarget: string | undefined
-  function notifyTyping(active: boolean, targetId?: string) {
+  let typingTarget: string[] | undefined
+  function notifyTyping(active: boolean, targetId?: string | string[]) {
+    const targets = normalizeTargets(targetId)
+    const targetKey = targets.join(',')
+    const prevKey = typingTarget?.join(',') ?? ''
     if (!active) {
       if (!typingActive) return
       typingActive = false
@@ -1076,16 +1098,16 @@ export function useMessages(participants?: () => Person[], selfTest?: () => bool
       broadcastPacket(JSON.stringify({ typing: false }), prev)
       return
     }
-    if (typingActive && typingTarget !== targetId) {
+    if (typingActive && prevKey !== targetKey) {
       broadcastPacket(JSON.stringify({ typing: false }), typingTarget)
       lastTyping = 0
     }
     const now = performance.now()
-    if (typingActive && typingTarget === targetId && now - lastTyping < 1800) return
+    if (typingActive && prevKey === targetKey && now - lastTyping < 1800) return
     typingActive = true
-    typingTarget = targetId
+    typingTarget = targets.length ? targets : undefined
     lastTyping = now
-    broadcastPacket(JSON.stringify({ typing: true }), targetId)
+    broadcastPacket(JSON.stringify({ typing: true }), typingTarget)
   }
 
   function markRead() {

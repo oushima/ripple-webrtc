@@ -112,10 +112,18 @@ function toggle() {
     }
   })
 }
+function onDocKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && opened.value) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    close(true)
+  }
+}
 let observer: ResizeObserver | undefined
 function clear() {
   document.removeEventListener('pointerdown', outside, true)
   document.removeEventListener('focusin', outside, true)
+  document.removeEventListener('keydown', onDocKeydown, true)
   window.removeEventListener('resize', place)
   window.visualViewport?.removeEventListener('resize', place)
   window.visualViewport?.removeEventListener('scroll', place)
@@ -130,6 +138,7 @@ watch(opened, async (visible) => {
   if (!visible) return
   document.addEventListener('pointerdown', outside, true)
   document.addEventListener('focusin', outside, true)
+  document.addEventListener('keydown', onDocKeydown, true)
   window.addEventListener('resize', place)
   window.visualViewport?.addEventListener('resize', place)
   window.visualViewport?.addEventListener('scroll', place)

@@ -162,6 +162,7 @@ export type SelfView = typeof initialDock & {
   maxX: number
   minY: number
   maxY: number
+  tuckRightOnly: boolean
   size: number
   style: Record<string, string>
 }
@@ -172,6 +173,7 @@ export function useLayout(
   hidden: Ref<boolean>,
   board: Ref<HTMLElement | undefined>,
   chrome?: Ref<boolean>,
+  suppressMotion?: Ref<boolean>,
 ) {
   const mode = ref<LayoutMode>('Auto')
   const pins = ref<string[]>([])
@@ -189,12 +191,65 @@ export function useLayout(
   }
   const previousSpeaker = ref('')
   const viewport = ref({ width: 0, height: 0 })
+  const boardBox = ref({
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+    stageWidth: 0,
+    rightGapTop: null as number | null,
+    rightGapBottom: null as number | null,
+  })
   const screen = ref({
     width: typeof window !== 'undefined' ? window.innerWidth : 0,
     height: typeof window !== 'undefined' ? window.innerHeight : 0,
   })
+  const measureBoard = () => {
+    const el = board.value
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    let rightGapTop: number | null = null
+    let rightGapBottom: number | null = null
+    const sideRail = el.parentElement?.querySelector<HTMLElement>(':scope > .compact-side-rail')
+    const stageWidth =
+      sideRail && el.parentElement ? Math.round(el.parentElement.clientWidth) : Math.round(rect.width)
+    if (sideRail) {
+      const topTools = sideRail.querySelector<HTMLElement>(':scope > .compact-top-tools')
+      const controls = sideRail.querySelector<HTMLElement>(':scope > .controls')
+      if (topTools && controls) {
+        const topH = topTools.offsetHeight
+        const bottomH = controls.offsetHeight
+        if (topH > 0 && bottomH > 0) {
+          rightGapTop = Math.round(rect.top + topH + 8)
+          rightGapBottom = Math.round(rect.bottom - bottomH - 8)
+        }
+      }
+    }
+    const prev = boardBox.value
+    if (
+      Math.abs(prev.left - rect.left) >= 0.5 ||
+      Math.abs(prev.top - rect.top) >= 0.5 ||
+      Math.abs(prev.width - rect.width) >= 0.5 ||
+      Math.abs(prev.height - rect.height) >= 0.5 ||
+      prev.stageWidth !== stageWidth ||
+      prev.rightGapTop !== rightGapTop ||
+      prev.rightGapBottom !== rightGapBottom
+    ) {
+      boardBox.value = {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        stageWidth,
+        rightGapTop,
+        rightGapBottom,
+      }
+    }
+  }
   const updateScreen = () => {
     screen.value = { width: window.innerWidth, height: window.innerHeight }
+    measureBoard()
   }
   onMounted(() => window.addEventListener('resize', updateScreen, { passive: true }))
   onUnmounted(() => window.removeEventListener('resize', updateScreen))
@@ -244,48 +299,66 @@ export function useLayout(
   // the board from its viewport and keep the same players (focus.spec.ts).
   const inset = computed<SelfView | undefined>(() => {
     const { width, height } = viewport.value
+    const bx = boardBox.value
+    const layoutWidth = bx.stageWidth || width
     const peers = people.value
     if (
       mode.value !== 'Auto' ||
       pins.value.length ||
       !active.value ||
-      width < 240 ||
+      layoutWidth < 240 ||
       height < 152 ||
       peers.length > 4 ||
-      (peers.length > 1 && height < 332 && width < 530) ||
+      (peers.length > 1 && height < 332 && layoutWidth < 530) ||
       (peers.length > 2 && height < 240) ||
       !peers.some((p) => p.video === 'on' || p.video === 'paused')
     )
       return
     const { right, bottom, large, tucked, freeX, freeY } = corner.value
     const sw = screen.value.width || width
-    const sh = screen.value.height || height
-    const margin = sw < 520 ? 10 : 16
+    const bLeft = bx.width > 0 ? bx.left : 0
+    const bTop = bx.height > 0 ? bx.top : 0
+    const bWidth = bx.width > 0 ? bx.width : width
+    const bHeight = bx.height > 0 ? bx.height : height
+    const margin = sw < 520 ? 10 : 14
     const group = peers.length > 1
-    const minY = margin
-    const bottomClear = sw < 768 ? 92 : 84
-    const ratio = peers.length > 1 ? 1 : width > height ? 1.32 : 0.78
+    const ratio = peers.length > 1 ? 1 : bWidth > bHeight ? 1.32 : 0.78
     const w = Math.round(
       Math.min(
-        width * (large ? 0.5 : 0.31),
-        group ? Math.max(width, height) * (large ? 0.36 : 0.265) : Infinity,
-        height * (large ? 0.54 : 0.38) * ratio,
-        (height - minY - margin) * ratio,
+        bWidth * (large ? 0.5 : 0.31),
+        group ? Math.max(bWidth, bHeight) * (large ? 0.36 : 0.265) : Infinity,
+        bHeight * (large ? 0.54 : 0.38) * ratio,
+        Math.max(72, (bHeight - margin * 2) * ratio),
         large ? 272 : 176,
       ),
     )
     const h = Math.round(w / ratio)
-    const minX = margin
-    const maxX = Math.max(minX, sw - w - margin)
-    const maxY = Math.max(minY, sh - h - Math.min(bottomClear, Math.max(margin, sh - h - minY)))
+    const minX = Math.round(bLeft + margin)
+    const maxX = Math.max(minX, Math.round(bLeft + bWidth - w - margin))
+    const minY = Math.round(bTop + margin)
+    const maxY = Math.max(minY, Math.round(bTop + bHeight - h - margin))
     const clampX = (v: number) => Math.max(minX, Math.min(maxX, Math.round(v)))
     const clampY = (v: number) => Math.max(minY, Math.min(maxY, Math.round(v)))
     const untuckedLeft = freeX !== null ? clampX(freeX) : right ? maxX : minX
-    const top = freeY !== null ? clampY(freeY) : bottom ? maxY : Math.max(minY, 58)
+    let top = freeY !== null ? clampY(freeY) : bottom ? maxY : minY
     const peek = 30
-    const left = tucked ? (right ? sw - peek : -(w - peek)) : untuckedLeft
+    const tuckRightOnly = bx.rightGapTop !== null && bx.rightGapBottom !== null
+    // On mobile compact-call, PiP can ONLY be minimized into the right-side gap
+    // between the top tools pill and the bottom vertical dock so it never overlaps either.
+    const effectiveRight = tuckRightOnly && tucked ? true : right
+    let finalH = h
+    if (tucked && tuckRightOnly && bx.rightGapTop !== null && bx.rightGapBottom !== null) {
+      const gapAvail = Math.max(54, bx.rightGapBottom - bx.rightGapTop)
+      finalH = Math.min(h, gapAvail)
+      if (gapAvail <= finalH + 16) {
+        top = Math.round(bx.rightGapTop + (gapAvail - finalH) / 2)
+      } else {
+        top = Math.max(bx.rightGapTop, Math.min(bx.rightGapBottom - finalH, top))
+      }
+    }
+    const left = tucked ? (effectiveRight ? sw - peek : -(w - peek)) : untuckedLeft
     return {
-      right,
+      right: effectiveRight,
       bottom,
       large,
       tucked,
@@ -294,7 +367,8 @@ export function useLayout(
       left,
       top,
       width: w,
-      height: h,
+      height: finalH,
+      tuckRightOnly,
       size: w + 2 * margin,
       minX,
       minY,
@@ -304,12 +378,15 @@ export function useLayout(
         left: left + 'px',
         top: top + 'px',
         width: w + 'px',
-        height: h + 'px',
+        height: finalH + 'px',
       },
     }
   })
   const grid = computed(() => {
     const { width, height } = viewport.value
+    // Use the stable stage width for column/layout decisions so toggling the mobile
+    // right-side vertical capsule never reflows a 2x3 grid into 1x6.
+    const layoutWidth = boardBox.value.stageWidth || width
     const head = featured.value.length
     // Keep four remote players stationary while only the bottom row scrolls.
     // All videos stay in the same board so moving a tile never reopens a stream.
@@ -317,9 +394,9 @@ export function useLayout(
       mode.value === 'Auto' &&
       !head &&
       ids.value.length > 4 &&
-      width >= 260 &&
+      layoutWidth >= 260 &&
       height >= 360 &&
-      width < height * 1.35 &&
+      layoutWidth < height * 1.35 &&
       people.value.some((p) => p.video === 'on' || p.video === 'paused')
     ) {
       const overflow = ['self', ...ids.value.slice(4)]
@@ -351,19 +428,19 @@ export function useLayout(
     const floating = inset.value
     const members = floating ? ids.value : ['self', ...ids.value]
     const rest = members.length - head
-    const wide = width >= height * 1.22
+    const wide = layoutWidth >= height * 1.22
     const side = wide && head === 1 && rest <= 3
-    const focusRows = head === 2 && width >= 400 ? 1 : head
+    const focusRows = head === 2 && layoutWidth >= 400 ? 1 : head
     // Reserve room beside the group, so even an expanded preview cannot
     // cover the controls of a participant in the next row (grid.spec.ts).
     const group = floating && rest > 1 ? floating : undefined
-    const horizontal = width > height
+    const horizontal = layoutWidth > height
     const rowInset = group && !horizontal ? group.size + 'px ' : ''
     const colInset = group && horizontal ? group.size + 'px ' : ''
-    const cols = group && rest >= 3 ? 2 : columns(rest, width, head ? height * 0.48 : height)
+    const cols = group && rest >= 3 ? 2 : columns(rest, layoutWidth, head ? height * 0.48 : height)
     const rows = Math.ceil(rest / cols)
     const tracks = side ? 'minmax(0, 2fr) minmax(0, 1fr)' : 'repeat(' + cols * 2 + ',minmax(0,1fr))'
-    const min = floating || members.length === 1 ? 0 : width < 600 ? 100 : 128
+    const min = floating || members.length === 1 ? 0 : layoutWidth < 600 ? 100 : 128
     const main = focusRows
       ? 'repeat(' +
         focusRows +
@@ -410,13 +487,25 @@ export function useLayout(
   onMounted(() => {
     observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
-      if (width && height) viewport.value = { width, height }
+      if (width && height) {
+        viewport.value = { width, height }
+        measureBoard()
+      }
     })
-    if (board.value) observer.observe(board.value)
+    if (board.value) {
+      observer.observe(board.value)
+      measureBoard()
+    }
     watch(board, (node) => {
       observer?.disconnect()
-      if (node) observer?.observe(node)
+      if (node) {
+        observer?.observe(node)
+        measureBoard()
+      }
     })
+  })
+  watch([active, () => chrome?.value], () => {
+    void nextTick(measureBoard)
   })
   onUnmounted(() => observer?.disconnect())
   // KEEP: move existing video elements, never remount or reorder streams when
@@ -471,8 +560,10 @@ export function useLayout(
       const el = board.value
       if (!el || pending) return
       const local = el.querySelector<HTMLElement>('.tile.local')
-      if (reducedMotion.matches) {
+      if (reducedMotion.matches || suppressMotion?.value) {
+        local?.classList.remove('dragging-pip')
         local?.style.removeProperty('translate')
+        stopMotion()
         return
       }
       pending = true
@@ -488,8 +579,9 @@ export function useLayout(
         })
         before.set(tile, rect)
       }
-      // Capture the released drag position before transferring motion to
-      // the same spring used for grid changes.
+      // Capture the released drag position (while translate is still applied)
+      // before transferring motion cleanly to the single layout spring.
+      local?.classList.remove('dragging-pip')
       local?.style.removeProperty('translate')
       stopMotion()
       void nextTick(() => {

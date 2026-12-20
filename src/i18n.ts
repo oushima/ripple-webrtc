@@ -35,6 +35,7 @@ type Dict = {
   notes: string
   watch: string
   endCall: string
+  installApp: string
   language: string
   languageDesc: string
 }
@@ -53,6 +54,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Shared notes',
     watch: 'Watch together',
     endCall: 'End call',
+    installApp: 'Install app',
     language: 'Language',
     languageDesc: 'Choose interface language (supports right-to-left layouts).',
   },
@@ -69,6 +71,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Notas',
     watch: 'Ver juntos',
     endCall: 'Finalizar',
+    installApp: 'Instalar app',
     language: 'Idioma',
     languageDesc: 'Elige el idioma de la interfaz.',
   },
@@ -85,6 +88,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Notes',
     watch: 'Regarder ensemble',
     endCall: 'Raccrocher',
+    installApp: "Installer l'app",
     language: 'Langue',
     languageDesc: "Choisissez la langue de l'interface.",
   },
@@ -101,6 +105,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Notizen',
     watch: 'Zusammen ansehen',
     endCall: 'Beenden',
+    installApp: 'App installieren',
     language: 'Sprache',
     languageDesc: 'Sprache der Benutzeroberfläche wählen.',
   },
@@ -117,6 +122,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Notities',
     watch: 'Samen kijken',
     endCall: 'Ophangen',
+    installApp: 'App installeren',
     language: 'Taal',
     languageDesc: 'Kies de taal van de interface.',
   },
@@ -133,6 +139,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'Notas',
     watch: 'Assistir juntos',
     endCall: 'Encerrar',
+    installApp: 'Instalar app',
     language: 'Idioma',
     languageDesc: 'Escolha o idioma da interface.',
   },
@@ -149,6 +156,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: '共有メモ',
     watch: '一緒に見る',
     endCall: '通話を終了',
+    installApp: 'アプリを追加',
     language: '言語',
     languageDesc: 'インターフェースの表示言語を選択します。',
   },
@@ -165,6 +173,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: '공유 메모',
     watch: '함께 보기',
     endCall: '통화 종료',
+    installApp: '앱 설치',
     language: '언어',
     languageDesc: '인터페이스 언어를 선택하세요.',
   },
@@ -181,6 +190,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: '共享笔记',
     watch: '一起观看',
     endCall: '结束通话',
+    installApp: '安装应用',
     language: '语言',
     languageDesc: '选择界面语言。',
   },
@@ -197,6 +207,7 @@ const MESSAGES: Record<LocaleId, Dict> = {
     notes: 'ملاحظات مشتركة',
     watch: 'مشاهدة معاً',
     endCall: 'إنهاء',
+    installApp: 'تثبيت التطبيق',
     language: 'اللغة',
     languageDesc: 'اختر لغة الواجهة (يدعم الاتجاه من اليمين إلى اليسار).',
   },

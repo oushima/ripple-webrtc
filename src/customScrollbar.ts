@@ -1,4 +1,5 @@
 // Global macOS-style overlay scrollbar for all scrollable panels across Ripple.
+// - Automatically discovers ANY scrollable container (modals, sheets, sidebars, lists, timelines)
 // - Never overlaps content (sits in outer right margin with clean content inset)
 // - Respects container & ancestor rounded corners (never scrolls past the curve)
 // - Elastic rubber-band thumb compression when top/bottom boundary is overscrolled
@@ -10,6 +11,8 @@ const SCROLL_SELECTOR = [
   '.sheet-scroll',
   '.settings-rail-list',
   '.reaction-grid',
+  '.dock-inline-list',
+  '.chat-dm-menu',
   '.slash-menu',
   '.mention-menu',
   '.slash-gif-tray',
@@ -23,6 +26,28 @@ const SCROLL_SELECTOR = [
   '.stage.has-stage-pane > .board',
 ].join(',')
 
+const CANDIDATE_SELECTOR = 'div, section, aside, main, ul, ol, nav, dialog'
+const SKIP_TAGS = new Set([
+  'HTML',
+  'BODY',
+  'INPUT',
+  'TEXTAREA',
+  'SELECT',
+  'SVG',
+  'CANVAS',
+  'VIDEO',
+  'IFRAME',
+])
+
+function isScrollableCandidate(el: HTMLElement): boolean {
+  if (SKIP_TAGS.has(el.tagName)) return false
+  if (el.classList.contains('mac-scrollbar') || el.classList.contains('mac-scrollbar-thumb'))
+    return false
+  if (el.matches(SCROLL_SELECTOR)) return true
+  const ov = getComputedStyle(el).overflowY
+  return ov === 'auto' || ov === 'scroll'
+}
+
 interface ManagedScroller {
   el: HTMLElement
   host: HTMLElement
@@ -34,7 +59,7 @@ interface ManagedScroller {
   updateRaf: number
   overTop: number
   overBottom: number
-  lastWheelAt: number
+  lastDecayAt: number
   dragging: boolean
   hovered: boolean
   dragStartY: number
@@ -128,7 +153,7 @@ function attachScroller(el: HTMLElement) {
     updateRaf: 0,
     overTop: 0,
     overBottom: 0,
-    lastWheelAt: 0,
+    lastDecayAt: 0,
     dragging: false,
     hovered: false,
     dragStartY: 0,
@@ -149,7 +174,7 @@ function attachScroller(el: HTMLElement) {
         if (!state.dragging && !state.hovered && state.overTop < 0.5 && state.overBottom < 0.5) {
           track.classList.remove('visible')
         }
-      }, 950)
+      }, 700)
     }
   }
 
@@ -166,6 +191,7 @@ function attachScroller(el: HTMLElement) {
 
     if (elRect.width < 12 || elRect.height < 28 || maxScroll <= 2) {
       track.classList.remove('scrollable', 'visible')
+      el.classList.remove('has-mac-scroll')
       track.style.height = '0px'
       return
     }
@@ -174,16 +200,18 @@ function attachScroller(el: HTMLElement) {
     const trackH = Math.max(0, elRect.height - topInset - bottomInset)
     if (trackH < 18) {
       track.classList.remove('scrollable', 'visible')
+      el.classList.remove('has-mac-scroll')
       return
     }
 
+    el.classList.add('has-mac-scroll')
     if (state.fixedInSelf) {
       track.style.top = `${Math.round(elRect.top + topInset)}px`
-      track.style.left = `${Math.round(elRect.right - 11)}px`
+      track.style.left = `${Math.round(elRect.right - 12)}px`
     } else {
       const hostRect = host.getBoundingClientRect()
       const trackTop = elRect.top - hostRect.top - host.clientTop + topInset
-      const trackLeft = elRect.right - hostRect.left - host.clientLeft - 11
+      const trackLeft = elRect.right - hostRect.left - host.clientLeft - 12
       track.style.top = `${Math.round(trackTop)}px`
       track.style.left = `${Math.round(trackLeft)}px`
     }
@@ -226,25 +254,30 @@ function attachScroller(el: HTMLElement) {
     }
   }
 
-  function stepDecay() {
+  function stepDecay(now: number) {
     state.decayRaf = 0
-    const sinceWheel = performance.now() - state.lastWheelAt
-    if (sinceWheel > 55) {
-      state.overTop *= 0.82
-      state.overBottom *= 0.82
-      if (state.overTop < 0.4) state.overTop = 0
-      if (state.overBottom < 0.4) state.overBottom = 0
-    }
+    const dt = state.lastDecayAt
+      ? Math.min(0.05, Math.max(0.004, (now - state.lastDecayAt) / 1000))
+      : 0.016
+    state.lastDecayAt = now
+    // Smooth, frame-rate independent macOS elastic rebound with zero stall delay.
+    const factor = Math.exp(-15 * dt)
+    state.overTop *= factor
+    state.overBottom *= factor
+    if (state.overTop < 0.35) state.overTop = 0
+    if (state.overBottom < 0.35) state.overBottom = 0
     update()
     if (state.overTop > 0 || state.overBottom > 0) {
       state.decayRaf = requestAnimationFrame(stepDecay)
     } else {
+      state.lastDecayAt = 0
       reveal(false)
     }
   }
 
   function startDecay() {
     if (!state.decayRaf) {
+      state.lastDecayAt = performance.now()
       state.decayRaf = requestAnimationFrame(stepDecay)
     }
   }
@@ -262,17 +295,18 @@ function attachScroller(el: HTMLElement) {
     if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
     const atTop = el.scrollTop <= 0.5
     const atBottom = el.scrollTop >= maxScroll - 0.5
+    // Soft rubber-band resistance curve: immediate compression + instant spring expansion when eased.
     if (atTop && e.deltaY < 0) {
       state.overBottom = 0
-      state.overTop = Math.min(240, state.overTop + Math.abs(e.deltaY) * 0.55)
-      state.lastWheelAt = performance.now()
+      const step = (Math.abs(e.deltaY) * 0.48) / (1 + state.overTop / 70)
+      state.overTop = Math.min(180, state.overTop + step)
       reveal(true)
       update()
       startDecay()
     } else if (atBottom && e.deltaY > 0) {
       state.overTop = 0
-      state.overBottom = Math.min(240, state.overBottom + Math.abs(e.deltaY) * 0.55)
-      state.lastWheelAt = performance.now()
+      const step = (Math.abs(e.deltaY) * 0.48) / (1 + state.overBottom / 70)
+      state.overBottom = Math.min(180, state.overBottom + step)
       reveal(true)
       update()
       startDecay()
@@ -369,7 +403,7 @@ function attachScroller(el: HTMLElement) {
     track.removeEventListener('pointerup', onTrackPointerUp)
     track.removeEventListener('pointercancel', onTrackPointerUp)
     track.remove()
-    el.classList.remove('mac-scroll-host')
+    el.classList.remove('mac-scroll-host', 'has-mac-scroll')
   }
 
   managed.set(el, state)
@@ -386,11 +420,23 @@ function detachScroller(el: HTMLElement) {
 }
 
 function scanTree(root: ParentNode) {
-  if (root instanceof HTMLElement && root.matches(SCROLL_SELECTOR)) {
+  if (root instanceof HTMLElement && isScrollableCandidate(root)) {
     attachScroller(root)
   }
-  const nodes = root.querySelectorAll<HTMLElement>(SCROLL_SELECTOR)
-  for (const node of nodes) attachScroller(node)
+  const nodes = root.querySelectorAll<HTMLElement>(CANDIDATE_SELECTOR)
+  for (const node of nodes) {
+    if (isScrollableCandidate(node)) attachScroller(node)
+  }
+}
+
+function attachAncestorsOnInteract(target: EventTarget | null) {
+  let cur = target instanceof HTMLElement ? target : null
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (!managed.has(cur) && isScrollableCandidate(cur)) {
+      attachScroller(cur)
+    }
+    cur = cur.parentElement
+  }
 }
 
 function pruneDisconnected() {
@@ -464,6 +510,22 @@ export function installCustomScrollbars() {
       for (const state of activeSet) state.sync()
     },
     { passive: true },
+  )
+
+  document.addEventListener(
+    'scroll',
+    (e) => {
+      attachAncestorsOnInteract(e.target)
+    },
+    { capture: true, passive: true },
+  )
+
+  document.addEventListener(
+    'wheel',
+    (e) => {
+      attachAncestorsOnInteract(e.target)
+    },
+    { capture: true, passive: true },
   )
 
   scanTree(document)

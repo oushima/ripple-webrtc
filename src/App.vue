@@ -8,6 +8,8 @@ import {
   Info,
   Maximize,
   Maximize2,
+  Minimize2,
+  SwitchCamera,
   EllipsisVertical,
   MessageCircle,
   Ellipsis,
@@ -77,7 +79,7 @@ import { usePresentation, useTimer, useShortcuts } from './session'
 import { useCaptions } from './captions'
 import Home from './Home.vue'
 import { useNotifications } from './notifications'
-import { useLibrary, type Entry } from './library'
+import { useLibrary } from './library'
 import SwitchRow from './SwitchRow.vue'
 import MicIcon from './MicIcon.vue'
 import CamIcon from './CamIcon.vue'
@@ -97,9 +99,9 @@ import {
 import TakePhoto from './TakePhoto.vue'
 import PhotoEditor, { type Crop } from './PhotoEditor.vue'
 import { defaultQuality, type Quality } from './quality'
-import { reducedMotion, useMotion, usePageTheme } from './motion'
+import { useMotion, usePageTheme } from './motion'
 import { resolvedTheme, themeMode } from './theme'
-import { applyLocale } from './i18n'
+import { applyLocale, t } from './i18n'
 import { useLayout, type LayoutMode } from './layout'
 import { useDevices } from './devices'
 import { supported, appleMobile, type Effect } from './effects'
@@ -461,12 +463,62 @@ watch(() => people.value.length, devices.resizeCall)
 watch(shade, (value) => devices.setShade(value))
 const board = ref<HTMLElement>()
 const railOpen = ref(false)
+const compactRailHidden = ref(false)
+const compactRailAnimating = ref(false)
+const COMPACT_RAIL_AUTOHIDE_MS = 4000
+let compactRailTimer = 0
+let compactRailAutoHideTimer = 0
+function setCompactRailHidden(next: boolean) {
+  if (compactRailHidden.value === next) return
+  compactRailHidden.value = next
+  compactRailAnimating.value = true
+  clearTimeout(compactRailTimer)
+  compactRailTimer = window.setTimeout(() => {
+    compactRailAnimating.value = false
+  }, 440)
+}
+function clearCompactRailAutoHide() {
+  clearTimeout(compactRailAutoHideTimer)
+  compactRailAutoHideTimer = 0
+}
+function scheduleCompactRailAutoHide() {
+  clearCompactRailAutoHide()
+  if (
+    !active.value ||
+    conference.value ||
+    phoneMode.value ||
+    compactRailHidden.value ||
+    (pane.value && !closing.value)
+  )
+    return
+  compactRailAutoHideTimer = window.setTimeout(() => {
+    compactRailAutoHideTimer = 0
+    if (active.value && !conference.value && !phoneMode.value && !(pane.value && !closing.value)) {
+      setCompactRailHidden(true)
+    }
+  }, COMPACT_RAIL_AUTOHIDE_MS)
+}
+function toggleCompactRail() {
+  if (compactRailHidden.value) {
+    setCompactRailHidden(false)
+    scheduleCompactRailAutoHide()
+  } else {
+    clearCompactRailAutoHide()
+    setCompactRailHidden(true)
+  }
+}
+function keepCompactRailAwake() {
+  if (!active.value || conference.value || phoneMode.value) return
+  if (compactRailHidden.value) setCompactRailHidden(false)
+  scheduleCompactRailAutoHide()
+}
 const { mode, pins, featured, talking, inset, dock, grid, count, pin, select, freezeExit } = useLayout(
   people,
   active,
   hidden,
   board,
   railOpen,
+  compactRailAnimating,
 )
 const darkTile = ref(false)
 const mirrorPreference = ref<boolean>()
@@ -605,142 +657,6 @@ async function resumeHeldCall() {
     prevRoom && prevRoom !== held.room ? { room: prevRoom, peer: prevPeer, label: prevLabel } : null
   if (held.peer) destination.value = held.peer
   await switchToInvite({ type: 'room', room: held.room })
-}
-
-// Viewport-free draggable + edge-tucking Preview PiP state (mobile-first)
-const pipViewport = ref({
-  w: typeof window === 'undefined' ? 1280 : window.innerWidth,
-  h: typeof window === 'undefined' ? 800 : window.innerHeight,
-})
-const pipPos = ref({ x: null as number | null, y: null as number | null, right: true, tucked: false })
-let pipDrag:
-  | {
-      id: number
-      el: HTMLElement
-      x: number
-      y: number
-      dx: number
-      dy: number
-      lastX: number
-      lastT: number
-      vx: number
-      moved: boolean
-    }
-  | undefined
-let pipSuppressClick = false
-
-const pipStyle = computed(() => {
-  if (!previewPip.value) return undefined
-  const vw = pipViewport.value.w
-  const vh = pipViewport.value.h
-  const w = vw < 801 ? 136 : 272
-  const h = vw < 801 ? 188 : 170
-  const m = vw < 801 ? 12 : 24
-  const maxX = Math.max(m, vw - w - m)
-  const maxY = Math.max(m, vh - h - (vw < 801 ? 86 : m))
-  const untuckedX =
-    pipPos.value.x !== null ? Math.max(m, Math.min(maxX, pipPos.value.x)) : pipPos.value.right ? maxX : m
-  const top = pipPos.value.y !== null ? Math.max(m, Math.min(maxY, pipPos.value.y)) : maxY
-  const left = pipPos.value.tucked ? (pipPos.value.right ? vw - 30 : -(w - 30)) : untuckedX
-  return {
-    left: left + 'px',
-    top: top + 'px',
-    right: 'auto',
-    bottom: 'auto',
-    width: w + 'px',
-    height: h + 'px',
-  }
-})
-
-function pipPointerDown(e: PointerEvent) {
-  if (!previewPip.value || e.button !== 0 || !e.isPrimary || pipDrag) return
-  if ((e.target as Element)?.closest('.pip-actions, .pip-expand, .pip-tuck-btn')) return
-  const el = stageMain.value
-  if (!el) return
-  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  pipSuppressClick = false
-  el.classList.add('dragging-pip')
-  pipDrag = {
-    id: e.pointerId,
-    el,
-    x: e.clientX,
-    y: e.clientY,
-    dx: 0,
-    dy: 0,
-    lastX: e.clientX,
-    lastT: e.timeStamp,
-    vx: 0,
-    moved: false,
-  }
-}
-
-function pipPointerMove(e: PointerEvent) {
-  if (!pipDrag || pipDrag.id !== e.pointerId) return
-  const dx = e.clientX - pipDrag.x
-  const dy = e.clientY - pipDrag.y
-  if (!pipDrag.moved && Math.hypot(dx, dy) < 5) return
-  pipDrag.moved = true
-  const dt = Math.max(1, e.timeStamp - pipDrag.lastT)
-  pipDrag.vx = (e.clientX - pipDrag.lastX) / dt
-  pipDrag.lastX = e.clientX
-  pipDrag.lastT = e.timeStamp
-  pipDrag.dx = dx
-  pipDrag.dy = dy
-  pipDrag.el.style.translate = dx + 'px ' + dy + 'px'
-}
-
-function pipPointerUp(e: PointerEvent) {
-  if (!pipDrag || pipDrag.id !== e.pointerId) return
-  if (e.type === 'pointerup') pipPointerMove(e)
-  const { el, dx, dy, vx, moved } = pipDrag
-  pipDrag = undefined
-  el.classList.remove('dragging-pip')
-  el.style.removeProperty('translate')
-  if (!moved) return
-  pipSuppressClick = true
-  const rect = el.getBoundingClientRect()
-  const w = rect.width || 136
-  const h = rect.height || 188
-  const m = window.innerWidth < 801 ? 12 : 24
-  const maxX = Math.max(m, window.innerWidth - w - m)
-  const maxY = Math.max(m, window.innerHeight - h - (window.innerWidth < 801 ? 86 : m))
-  const nextX = rect.left + dx
-  const nextY = Math.max(m, Math.min(maxY, rect.top + dy))
-  if (pipPos.value.tucked) {
-    const pulledIn = pipPos.value.right ? dx < -28 || vx < -0.35 : dx > 28 || vx > 0.35
-    pipPos.value = {
-      ...pipPos.value,
-      y: Math.round(nextY),
-      tucked: !pulledIn,
-      x: pulledIn ? (pipPos.value.right ? maxX : m) : pipPos.value.x,
-    }
-    return
-  }
-  const tuckLeft = nextX < m - w * 0.28 || (nextX <= m + 12 && vx < -0.55)
-  const tuckRight = nextX > maxX + w * 0.28 || (nextX >= maxX - 12 && vx > 0.55)
-  if (tuckLeft || tuckRight) {
-    pipPos.value = { x: null, y: Math.round(nextY), right: tuckRight, tucked: true }
-    return
-  }
-  const isRight = nextX > (m + maxX) / 2
-  pipPos.value = {
-    x: Math.round(Math.max(m, Math.min(maxX, nextX))),
-    y: Math.round(nextY),
-    right: isRight,
-    tucked: false,
-  }
-}
-
-function pipChromeClick() {
-  if (pipSuppressClick) {
-    pipSuppressClick = false
-    return
-  }
-  if (pipPos.value.tucked) {
-    pipPos.value = { ...pipPos.value, tucked: false }
-    return
-  }
-  changePage('calls')
 }
 
 const dial = useDial(
@@ -936,9 +852,17 @@ function validConnection() {
     return false
   }
 }
-function answerPhone() {
+async function answerPhone() {
   if (line.value === 'incoming' && address.value && peer.value === address.value) {
     dial.listen(true)
+    if (settings.signal && validConnection()) {
+      const servers = config()
+      await join({ type: 'room', room: token() })
+      if (active.value) {
+        void call.addSelfPeer(servers)
+        return
+      }
+    }
     try {
       void call.testCall(config())
     } catch {
@@ -1083,9 +1007,6 @@ const pane = ref<
   | 'Camera devices'
   | 'Sounds'
   | 'Share link'
-  | 'Copy meeting link'
-  | 'Delete meeting?'
-  | 'Delete contact?'
   | 'Connection required'
   | 'Rejoin call?'
   | 'Call interrupted'
@@ -1105,6 +1026,7 @@ const pane = ref<
   | 'Invite someone'
   | 'Join a call'
   | 'Send your reply'
+  | 'Install app'
   | ''
 >('')
 const recording = useRecording(
@@ -1137,10 +1059,8 @@ const { tab: initialTab, legacy: initialView } = readTab()
 // media setup. Normal navigation always keeps the preview inside Calls.
 const compactView = window.self !== window.top || (!settings.signal && initialView === 'preview')
 const atHome = ref(!compactView && (!location.hash || settings.signal))
-const callsPage = ref(initialTab === 'calls')
-const contactsPage = ref(initialTab === 'contacts')
 // KEEP: the Calls tab always shows the camera preview (owner, 18 Dec 2026); there is no Hide button.
-const expanded = ref(initialTab === 'calls' && !compactView)
+const expanded = ref(!compactView)
 const launchParams = new URLSearchParams(location.search)
 const launchRing = launchParams.get('ring')
 const launchPrompt = launchParams.get('prompt') ?? ''
@@ -1160,12 +1080,9 @@ if (launchDial) destination.value = launchDial
 if (launchRing === 'answer' || launchRing === 'decline') {
   dial.queueRingAction(launchRing, launchPrompt)
 }
-// The address always names the tab: / and old ?view= addresses become /calls, /meetings or /contacts.
+// Normalize /, /meetings, /contacts and old ?view= addresses to /calls.
 if (!compactView && !location.hash && (initialView || !tabInPath))
   history.replaceState(history.state, '', tabPath(initialTab))
-const homePage = computed(() =>
-  callsPage.value ? 'calls' : contactsPage.value ? 'contacts' : 'meetings',
-)
 const homeVisible = computed(
   () =>
     atHome.value &&
@@ -1175,63 +1092,14 @@ const homeVisible = computed(
     !ringing.value &&
     !rejoin.value,
 )
-const inlinePreview = computed(() => homeVisible.value && callsPage.value && expanded.value)
-const mediaActive = computed(
-  () => enabled('video') || enabled('audio') || state.video === 'starting' || state.audio === 'starting',
-)
-const previewPip = computed(
-  () => homeVisible.value && !callsPage.value && !compactView && mediaActive.value,
-)
-const stageMain = ref<HTMLElement>()
-let pipAnim: Animation | undefined
-function capturePreviewRect(currentlyPip: boolean) {
-  const el = currentlyPip ? stageMain.value : board.value
-  if (!el) return undefined
-  const rect = el.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0 ? rect : undefined
-}
-function animatePipMorph(fromRect: DOMRect | undefined, toPip: boolean) {
-  if (!fromRect || reducedMotion.matches) return
-  void nextTick(() => {
-    const target = toPip ? stageMain.value : board.value
-    if (!target) return
-    pipAnim?.cancel()
-    const toRect = target.getBoundingClientRect()
-    if (!toRect.width || !toRect.height) return
-    const dx = fromRect.left - toRect.left
-    const dy = fromRect.top - toRect.top
-    const sx = fromRect.width / toRect.width
-    const sy = fromRect.height / toRect.height
-    if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(sx - 1) < 0.02 && Math.abs(sy - 1) < 0.02)
-      return
-    pipAnim = target.animate(
-      [
-        {
-          transformOrigin: 'top left',
-          transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
-          borderRadius: toPip ? '28px' : '20px',
-        },
-        {
-          transformOrigin: 'top left',
-          transform: 'translate(0px, 0px) scale(1, 1)',
-          borderRadius: toPip ? '20px' : '28px',
-        },
-      ],
-      {
-        duration: 420,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      },
-    )
-    pipAnim.onfinish = () => {
-      pipAnim = undefined
-    }
-  })
-}
+const inlinePreview = computed(() => homeVisible.value && expanded.value)
 const localDeviceStatus = ref({ audio: '', video: '', text: '' })
 usePageTheme(
   computed(() =>
     phoneMode.value
-      ? 'phone'
+      ? enabled('video') && !previewBlocked.value
+        ? 'call'
+        : 'phone'
       : active.value || (homeVisible.value && resolvedTheme.value === 'dark')
         ? 'call'
         : 'home',
@@ -1254,29 +1122,6 @@ const homeFeedback = computed(() =>
     : homeMessage.value || warning.value || dialMessage.value,
 )
 const connectionReason = ref('')
-const removal = ref<Entry>()
-const removing = ref(false)
-function requestRemoval(item: Entry) {
-  removal.value = item
-  show(item.date ? 'Delete meeting?' : 'Delete contact?')
-}
-async function confirmRemoval() {
-  const item = removal.value
-  if (!item || removing.value || closing.value) return
-  removing.value = true
-  try {
-    await library.change(item, true)
-    if (removal.value === item && (pane.value === 'Delete meeting?' || pane.value === 'Delete contact?'))
-      hide()
-  } finally {
-    removing.value = false
-  }
-}
-function manualCopy(room: string) {
-  if (!homeVisible.value || document.querySelector('dialog[open]')) return
-  shareRoom.value = room
-  show('Copy meeting link')
-}
 function explainConnection(reason: string) {
   connectionReason.value = reason
   show('Connection required')
@@ -1285,6 +1130,9 @@ const {
   canNotify,
   needsHomeScreen,
   canInstall,
+  isInstalled,
+  showInstall,
+  installGuide,
   permissionState,
   promptAlerts,
   pendingAlerts,
@@ -1310,7 +1158,6 @@ const {
       const digits = normalizeNumber(dialTo)
       if (digits) {
         destination.value = digits
-        if (homeVisible.value && !callsPage.value) changePage('calls')
       }
       return
     }
@@ -1319,6 +1166,15 @@ const {
     }
   },
 })
+function triggerInstall() {
+  if (canInstall.value) {
+    void installApp().then(() => {
+      if (isInstalled.value && pane.value === 'Install app') hide()
+    })
+  } else {
+    show('Install app')
+  }
+}
 const permissionsAttention = computed(
   () =>
     devices.grants.video !== 'Allowed' ||
@@ -1333,25 +1189,14 @@ function persistProfile() {
 }
 function restoreScreen() {
   if (location.hash) return
-  const { tab } = readTab()
-  const wasPip = previewPip.value
-  const wasInline = inlinePreview.value
-  const willPip = homeVisible.value && tab !== 'calls' && !compactView && mediaActive.value
-  const willInline = homeVisible.value && tab === 'calls' && !compactView
-  const fromRect =
-    (wasInline && willPip) || (wasPip && willInline) ? capturePreviewRect(wasPip) : undefined
   if (!active.value && !ringing.value) {
     if (dialog.value?.open) hide(true)
     pendingCheck++
-    if (tab !== 'calls' && incoming.value) cancelInvite()
     warning.value = homeMessage.value = ''
   }
   atHome.value = true
-  callsPage.value = tab === 'calls'
-  contactsPage.value = tab === 'contacts'
-  expanded.value = callsPage.value && !compactView
+  expanded.value = !compactView
   if (expanded.value) void devices.listAudio()
-  if (fromRect) animatePipMorph(fromRect, willPip)
 }
 function openHome() {
   if (history.state?.ripplePreview === true) {
@@ -1369,10 +1214,7 @@ function previewCall() {
     history.replaceState(null, '', tabPath('calls'))
     return
   }
-  if (!callsPage.value) history.pushState(null, '', tabPath('calls'))
   homeMessage.value = ''
-  callsPage.value = true
-  contactsPage.value = false
   expanded.value = true
   void devices.listAudio()
 }
@@ -1405,16 +1247,6 @@ async function fromHome(text: string) {
   } catch {
     homeMessage.value = 'Enter a six-digit Ripple code or a Ripple invitation link.'
   }
-}
-function instant() {
-  if (!settings.signal) {
-    if (!expanded.value) previewCall()
-    void preflight(start)
-    return
-  }
-  void preflight(() => {
-    void join({ type: 'room', room: token() })
-  })
 }
 let restoringPrefs = false
 watch(library.ready, () => {
@@ -1540,7 +1372,8 @@ const panelProps = computed(() => ({
   captions,
   canNotify,
   needsHomeScreen,
-  canInstall: canInstall.value,
+  canInstall: showInstall.value,
+  isInstalled: isInstalled.value,
   alertsHelp: alertHelp.value,
   dialState: dial.inviteState.value,
   dialPeer: dial.invitePeer.value,
@@ -1590,7 +1423,7 @@ const panelProps = computed(() => ({
   onTest: sound.test,
   onBackground: () => openBackgroundModal(),
   onNotify: notifyChoice,
-  onInstall: () => void installApp(),
+  onInstall: triggerInstall,
   onChangeOptions: (fields: Partial<typeof prefs>) => Object.assign(prefs, fields),
 }))
 const panel = ref<Panel>('')
@@ -1756,6 +1589,12 @@ const rail = computed(
     (pane.value === 'Chat' ||
       (pane.value === 'Background' && !inSettings.value && !backgroundAsModal.value)),
 )
+const meetingLink = computed(() =>
+  active.value && assisted.value && call.rejoinRoom()
+    ? location.origin + appRoot + '#' + compact(call.rejoinRoom())
+    : '',
+)
+const readyCard = ref(false)
 const leftRail = computed(() => conference.value && panel.value === 'Meeting details')
 const rightRail = computed(
   () => rail.value || (conference.value && !!panel.value && panel.value !== 'Meeting details'),
@@ -1800,7 +1639,8 @@ function popOut() {
   void pip.open()
   hide()
 }
-const captions = useCaptions(people, active, prefs)
+const localMicTrack = computed(() => (enabled('audio') ? devices.micTrack() : undefined))
+const captions = useCaptions(people, active, prefs, localMicTrack, profileName)
 const meetingTimer = useTimer(active, () => {
   sound.cue('receive')
   warning.value = 'Time is up.'
@@ -1822,12 +1662,6 @@ const activityProps = computed(() => ({
   onSound: () => sound.cue('receive'),
 }))
 const clock = ref('')
-const meetingLink = computed(() =>
-  active.value && assisted.value && call.rejoinRoom()
-    ? location.origin + appRoot + '#' + compact(call.rejoinRoom())
-    : '',
-)
-const readyCard = ref(false)
 const lastRoom = ref('')
 function size() {
   desktop.value = desktopQuery.matches
@@ -1856,13 +1690,9 @@ function syncSettingsWidth() {
     trail.value = []
   }
 }
-function syncPipViewport() {
-  pipViewport.value = { w: window.innerWidth, h: window.innerHeight }
-}
 onMounted(() => {
   desktopQuery.addEventListener('change', size)
   settingsWideQuery.addEventListener('change', syncSettingsWidth)
-  window.addEventListener('resize', syncPipViewport)
   document.addEventListener('keydown', escapePanel)
   const tauri = (
     window as Window & {
@@ -1882,7 +1712,6 @@ onMounted(() => {
 onUnmounted(() => {
   desktopQuery.removeEventListener('change', size)
   settingsWideQuery.removeEventListener('change', syncSettingsWidth)
-  window.removeEventListener('resize', syncPipViewport)
   document.removeEventListener('keydown', escapePanel)
 })
 function toggleChat() {
@@ -2164,7 +1993,6 @@ function hide(immediate = false, after?: () => void) {
     audioAnchor.value = undefined
     rejoin.value = undefined
     shareRoom.value = ''
-    removal.value = undefined
     pane.value = ''
     trail.value = []
     mobileSettingsDetail.value = false
@@ -2568,7 +2396,14 @@ async function dialFromPeople(raw: string) {
       return
     }
     if (digits === address.value) {
-      peopleDialError.value = 'That’s your own code.'
+      let servers: ReturnType<typeof config> = []
+      try {
+        servers = config()
+      } catch {
+        /* Local loopback works without STUN when host candidates are available. */
+      }
+      const ok = await call.addSelfPeer(servers)
+      if (!ok) peopleDialError.value = 'Could not add another participant on this device.'
       return
     }
     if (!validConnection()) return
@@ -2777,9 +2612,43 @@ watch(output, (code) => {
 watch(answering, (v) => {
   if (!v && pane.value === 'Send your reply') hide()
 })
+watch(
+  [active, conference, phoneMode],
+  ([isActive, isConf, isPhone]) => {
+    if (!isActive || isConf || isPhone) {
+      clearCompactRailAutoHide()
+      compactRailHidden.value = false
+      compactRailAnimating.value = false
+      clearTimeout(compactRailTimer)
+    } else {
+      compactRailHidden.value = false
+      scheduleCompactRailAutoHide()
+    }
+  },
+  { immediate: true },
+)
+watch([pane, closing], ([openPane, isClosing]) => {
+  if (!active.value || conference.value || phoneMode.value) return
+  if (openPane && !isClosing) {
+    clearCompactRailAutoHide()
+  } else if (!openPane && !compactRailHidden.value) {
+    scheduleCompactRailAutoHide()
+  }
+})
 function focusParticipant(event: MouseEvent) {
   const target = event.target
-  if (!(target instanceof Element) || target.closest('button,a,input') || people.value.length < 2) return
+  if (
+    !(target instanceof Element) ||
+    target.closest(
+      'button,a,input,textarea,select,dialog,.tile.floating,.tile-hand,.compact-side-rail,.broadcast-banner,.held-call-pill,.lobby-overlay',
+    )
+  )
+    return
+  if (active.value && !conference.value && !phoneMode.value) {
+    toggleCompactRail()
+    return
+  }
+  if (people.value.length < 2) return
   const tile = target.closest<HTMLElement>('.tile[data-member]:not(.pop-leave-active)')
   const id = tile?.dataset.member
   if (id && people.value.some((p) => p.id === id && p.connected)) pin(id)
@@ -2838,27 +2707,9 @@ onUnmounted(() => {
   clearTimeout(copyTimer)
   clearTimeout(numberTimer)
   clearTimeout(homeMessageTimer)
-  pipAnim?.cancel()
+  clearTimeout(compactRailTimer)
+  clearCompactRailAutoHide()
 })
-function changePage(next: 'meetings' | 'calls' | 'contacts') {
-  const calls = next === 'calls'
-  const wasPip = previewPip.value
-  const wasInline = inlinePreview.value
-  const willPip = homeVisible.value && !calls && !compactView && mediaActive.value
-  const willInline = homeVisible.value && calls && !compactView
-  const fromRect =
-    (wasInline && willPip) || (wasPip && willInline) ? capturePreviewRect(wasPip) : undefined
-  if (!calls) expanded.value = false
-  if (next !== homePage.value) history.pushState(null, '', tabPath(next))
-  callsPage.value = calls
-  contactsPage.value = next === 'contacts'
-  if (calls && !expanded.value && !compactView) {
-    expanded.value = true
-    void devices.listAudio()
-  }
-  homeMessage.value = ''
-  if (fromRect) animatePipMorph(fromRect, willPip)
-}
 function mobileReaction(face: number) {
   call.react(face)
   hide()
@@ -2881,7 +2732,6 @@ function mobileRaise() {
       telephone: phoneMode,
       workspace: homeVisible,
       'with-preview': inlinePreview,
-      'with-pip': previewPip,
       conference,
       'compact-call': active && !conference && !phoneMode,
       'has-rail': rightRail && !closing,
@@ -2911,7 +2761,7 @@ function mobileRaise() {
       :alerts-pending="pendingAlerts"
       :alerts-help="alertHelp"
       :permissions-attention="permissionsAttention"
-      :initial-page="homePage"
+      :show-install="showInstall"
       :expanded="inlinePreview"
       @digits="destination = $event"
       :callback="destination"
@@ -2919,16 +2769,13 @@ function mobileRaise() {
       @help="show('Device access')"
       @access="show('Privacy')"
       @capacity="show('Capacity')"
+      @install="triggerInstall"
       @share="prepareLink"
-      @manual-copy="manualCopy"
-      @remove="requestRemoval"
       @preview="previewCall"
       @join="fromHome"
       @use-invite="show('Join a call')"
-      @instant="instant"
       @copy="copyNumber"
       @alerts="notifyChoice"
-      @page="changePage"
     />
     <section class="left-call" v-else-if="leavingMeeting">
       <h1>You left the meeting</h1>
@@ -2937,7 +2784,7 @@ function mobileRaise() {
         ><button type="button" @click="leavingMeeting = false">Return to home screen</button>
       </div>
     </section>
-    <header v-else :inert="phoneMode">
+    <header v-else-if="!(active && !conference && !phoneMode)" :inert="phoneMode">
       <button
         type="button"
         class="wordmark"
@@ -2978,6 +2825,16 @@ function mobileRaise() {
             >
           </button></Transition
         >
+        <button
+          v-if="!active && showInstall"
+          type="button"
+          class="round install-tool"
+          aria-label="Install app"
+          :title="t.installApp"
+          @click="triggerInstall"
+        >
+          <Icon :icon="Download" /><span class="desktop-label">{{ t.installApp }}</span>
+        </button>
         <button
           v-if="active && !conference"
           type="button"
@@ -3021,18 +2878,7 @@ function mobileRaise() {
         Save recording
       </button></transition
     >
-    <main
-      ref="stageMain"
-      v-if="(!homeVisible || inlinePreview || previewPip) && !leavingMeeting"
-      :class="{
-        'pip-stage': previewPip,
-        tucked: previewPip && pipPos.tucked,
-        'edge-right': previewPip && pipPos.right,
-        'edge-left': previewPip && !pipPos.right,
-      }"
-      :style="pipStyle"
-      :inert="phoneMode"
-    >
+    <main v-if="(!homeVisible || inlinePreview) && !leavingMeeting" :inert="phoneMode">
       <h1 v-if="active" class="sr">Ripple video call</h1>
       <input
         ref="stageAvatarFile"
@@ -3047,6 +2893,7 @@ function mobileRaise() {
         :class="{
           black: darkTile,
           'with-access': active && assisted && !phoneMode,
+          'rail-hidden': active && !conference && !phoneMode && compactRailHidden,
           'has-stage-pane':
             active && !phoneMode && (activeScreens.length > 0 || !!collab.activeActivity.value),
         }"
@@ -3137,7 +2984,7 @@ function mobileRaise() {
             </button>
           </div>
         </Transition>
-        <div v-if="active && assisted && !phoneMode" class="call-access">
+        <div v-if="active && assisted && !phoneMode && !conference" class="call-access">
           <button
             v-if="settings.signal"
             type="button"
@@ -3229,7 +3076,7 @@ function mobileRaise() {
         >
           <Tile
             local
-            :editable-photo="!inset && !nearbyAlias && !previewPip"
+            :editable-photo="!inset && !nearbyAlias"
             @retry="devices.retryCamera"
             :display-name="profileName"
             :role="role.trim()"
@@ -3240,13 +3087,17 @@ function mobileRaise() {
             @remove-photo="setStageProfilePhoto('')"
             :swapping="switching"
             @swapped="devices.finishSwitch"
-            :flip-label="!inlinePreview && !previewPip && canFlip && enabled('video') ? flipLabel : ''"
-            :show-effects="active && !conference && !phoneMode"
+            :flip-label="
+              !inlinePreview && !(active && !conference && !phoneMode) && canFlip && enabled('video')
+                ? flipLabel
+                : ''
+            "
+            :show-effects="false"
             :effects-active="devices.mode.value !== 'raw'"
             @flip="devices.flip"
             @effects="toggleBackground()"
-            :lens="!inlinePreview && !previewPip && enabled('video') ? cameraLabel : undefined"
-            :hide-status="inlinePreview || previewPip"
+            :lens="!inlinePreview && enabled('video') ? cameraLabel : undefined"
+            :hide-status="inlinePreview"
             @status-change="localDeviceStatus = $event"
             :fill="fill"
             :inset="inset"
@@ -3303,78 +3154,102 @@ function mobileRaise() {
           </TransitionGroup>
         </div>
         <div
-          v-if="previewPip"
-          class="pip-chrome"
-          :class="{ tucked: pipPos.tucked }"
-          @pointerdown="pipPointerDown"
-          @pointermove="pipPointerMove"
-          @pointerup="pipPointerUp"
-          @pointercancel="pipPointerUp"
-          @lostpointercapture="pipPointerUp"
-          @click="pipChromeClick"
+          v-if="active && !conference && !phoneMode"
+          class="compact-side-rail"
+          :inert="compactRailHidden"
+          :aria-hidden="compactRailHidden"
+          @pointerdown.capture="keepCompactRailAwake"
+          @click.capture="keepCompactRailAwake"
         >
-          <span v-if="pipPos.tucked" class="pip-edge-tab" aria-hidden="true">
-            <Icon :icon="pipPos.right ? ChevronLeft : ChevronRight" />
-          </span>
-          <template v-else>
-            <div class="pip-top-row">
-              <button
-                type="button"
-                class="pip-expand pip-tuck-btn"
-                aria-label="Hide preview to edge"
-                title="Hide to edge"
-                @click.stop="pipPos = { ...pipPos, tucked: true }"
+          <div class="compact-top-tools">
+            <button
+              type="button"
+              class="round layout-button"
+              title="Call layout"
+              :aria-label="'Call layout ' + count"
+              @click="show('Call layout')"
+            >
+              <Icon :icon="mode === 'Grid' && !pins.length ? LayoutGrid : GalleryVerticalEnd" /><span
+                class="layout-count"
+                >{{ count }}</span
               >
-                <Icon :icon="pipPos.right ? ChevronRight : ChevronLeft" />
-              </button>
-              <button
+            </button>
+            <button
+              type="button"
+              class="round options"
+              :class="{ recording: recordingLive }"
+              :aria-label="phase === 'idle' ? 'Call options' : 'Recording'"
+              :title="phase === 'idle' ? 'Call options' : 'Recording'"
+              @click="show(phase === 'idle' ? 'Call options' : 'Recording')"
+            >
+              <Icon :icon="recordingLive ? CircleDot : Ellipsis" />
+            </button>
+            <button
+              type="button"
+              class="round"
+              aria-label="Settings"
+              title="Settings"
+              @click="openSettings()"
+            >
+              <Icon :icon="Settings" />
+            </button>
+          </div>
+          <div class="controls">
+            <Transition name="pop" @before-leave="freezeControl"
+              ><button
+                v-if="inset"
                 type="button"
-                class="pip-expand"
-                aria-label="Return to Calls"
-                title="Return to Calls"
-                @click.stop="changePage('calls')"
+                class="round"
+                :class="{ selected: !inset.tucked && inset.large }"
+                :aria-label="
+                  inset.tucked
+                    ? 'Show self-view'
+                    : inset.large
+                      ? 'Reduce self-view'
+                      : 'Enlarge self-view'
+                "
+                :title="
+                  inset.tucked
+                    ? 'Show self-view'
+                    : inset.large
+                      ? 'Reduce self-view'
+                      : 'Enlarge self-view'
+                "
+                @click="
+                  inset.tucked
+                    ? dock(inset.right, inset.bottom, inset.large, false, null, inset.freeY)
+                    : dock(inset.right, inset.bottom, !inset.large, false, inset.freeX, inset.freeY)
+                "
               >
-                <Icon :icon="Maximize2" />
-              </button>
-            </div>
-            <div class="pip-actions" @click.stop>
-              <button
+                <Icon :icon="!inset.tucked && inset.large ? Minimize2 : Maximize2" /><span
+                  class="desktop-label"
+                  >{{ inset.tucked ? 'Show self' : inset.large ? 'Smaller' : 'Larger' }}</span
+                >
+              </button></Transition
+            >
+            <Transition name="pop" @before-leave="freezeControl"
+              ><button
+                v-if="canFlip && enabled('video')"
                 type="button"
-                :class="{ stopped: !enabled('audio') }"
-                :aria-label="enabled('audio') ? 'Mute' : 'Unmute'"
-                :title="enabled('audio') ? 'Mute' : 'Unmute'"
-                @click="toggle('audio')"
+                class="round"
+                :disabled="switching"
+                :aria-label="'Switch camera to ' + flipLabel"
+                :title="'Switch camera to ' + flipLabel"
+                @click="devices.flip()"
               >
-                <MicIcon :muted="!enabled('audio')" />
-              </button>
-              <button
-                type="button"
-                :disabled="cameraLocked"
-                :class="{ stopped: !enabled('video') }"
-                :aria-label="enabled('video') ? 'Stop video' : 'Start video'"
-                :title="enabled('video') ? 'Stop video' : 'Start video'"
-                @click="toggle('video')"
-              >
-                <CamIcon :off="!enabled('video')" />
-              </button>
-              <button
-                type="button"
-                class="pip-close"
-                aria-label="Turn off camera and microphone"
-                title="Stop preview"
-                @click="devices.close()"
-              >
-                <Icon :icon="X" />
-              </button>
-            </div>
-          </template>
-        </div>
-        <div
-          v-if="!conference && !inlinePreview && !previewPip"
-          class="controls"
-          :aria-hidden="phoneMode"
-        >
-          <template v-if="active">
+                <Icon :icon="SwitchCamera" /><span class="desktop-label">{{ flipLabel }}</span>
+              </button></Transition
+            >
+            <button
+              type="button"
+              class="round"
+              :class="{ selected: devices.mode.value !== 'raw' }"
+              aria-label="Background"
+              title="Background"
+              @click="toggleBackground()"
+            >
+              <Icon :icon="Sparkles" /><span class="desktop-label">Background</span>
+            </button>
             <div
               v-for="k in ['audio', 'video'] as const"
               :key="k"
@@ -3412,9 +3287,46 @@ function mobileRaise() {
                 <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
               </button>
             </div>
-          </template>
+            <button
+              type="button"
+              class="round chat-open"
+              :class="{ selected: pane === 'Chat' && !closing }"
+              aria-label="Chat"
+              title="Chat"
+              @click="toggleChat"
+            >
+              <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
+              ><Transition name="pop"
+                ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
+              >
+            </button>
+            <Transition name="pop" @before-leave="freezeControl"
+              ><button
+                type="button"
+                v-if="!testing && !assisted"
+                class="round invite-control"
+                :aria-label="answering ? 'Show reply' : 'Invite someone'"
+                :title="answering ? 'Show reply' : 'Invite someone'"
+                @click="openInvite"
+              >
+                <Icon :icon="UserRoundPlus" /><span class="desktop-label">{{
+                  answering ? 'Reply' : 'Invite'
+                }}</span>
+              </button></Transition
+            >
+            <button
+              type="button"
+              class="round end"
+              aria-label="End call"
+              title="End call"
+              @click="endMeeting"
+            >
+              <Icon :icon="PhoneOff" /><span class="desktop-label">End call</span>
+            </button>
+          </div>
+        </div>
+        <div v-else-if="!conference && !inlinePreview" class="controls" :aria-hidden="phoneMode">
           <button
-            v-else
             type="button"
             v-for="k in ['audio', 'video'] as const"
             :key="k"
@@ -3431,7 +3343,6 @@ function mobileRaise() {
             <span class="desktop-label" :key="state[k]">{{ action(k) }}</span>
           </button>
           <button
-            v-if="!active"
             type="button"
             class="round"
             :class="{
@@ -3443,50 +3354,8 @@ function mobileRaise() {
           >
             <Icon :icon="Sparkles" /><span class="desktop-label">Background</span>
           </button>
-          <Transition name="pop" @before-leave="freezeControl"
-            ><button
-              type="button"
-              v-if="active"
-              class="round chat-open"
-              :class="{ selected: pane === 'Chat' && !closing }"
-              aria-label="Chat"
-              title="Chat"
-              @click="toggleChat"
-            >
-              <Icon :icon="MessageCircle" /><span class="desktop-label">Chat</span
-              ><Transition name="pop"
-                ><span class="unread" v-if="unread">{{ Math.min(99, unread) }}</span></Transition
-              >
-            </button></Transition
-          >
-          <Transition name="pop" @before-leave="freezeControl"
-            ><button
-              type="button"
-              v-if="active && !testing && !assisted"
-              class="round invite-control"
-              :aria-label="answering ? 'Show reply' : 'Invite someone'"
-              :title="answering ? 'Show reply' : 'Invite someone'"
-              @click="openInvite"
-            >
-              <Icon :icon="UserRoundPlus" /><span class="desktop-label">{{
-                answering ? 'Reply' : 'Invite'
-              }}</span>
-            </button></Transition
-          >
-          <Transition name="pop" @before-leave="freezeControl"
-            ><button
-              type="button"
-              v-if="active"
-              class="round end"
-              aria-label="End call"
-              title="End call"
-              @click="endMeeting"
-            >
-              <Icon :icon="PhoneOff" /><span class="desktop-label">End call</span>
-            </button></Transition
-          >
         </div>
-        <template v-if="!active && !phoneMode && !inlinePreview && !previewPip">
+        <template v-if="!active && !phoneMode && !inlinePreview">
           <Popover class="preview-options" align="end" label="Preview options"
             ><template #trigger="{ toggle: expand, expanded }"
               ><button
@@ -3531,7 +3400,6 @@ function mobileRaise() {
         </Transition>
         <PreviewDock
           v-if="inlinePreview"
-          :page="homePage"
           :sheet-open="!!pane && !closing"
           :devices="devices"
           :nearby="dial.nearby"
@@ -3563,6 +3431,7 @@ function mobileRaise() {
           :camera-tone="accessTone(access('video'))"
           :mic-tone="accessTone(access('audio'))"
           :needs-ring-tap="sound.needsTap.value"
+          :show-install="showInstall"
           :device-status="localDeviceStatus"
           @audio="toggle('audio')"
           @video="toggle('video')"
@@ -3594,16 +3463,16 @@ function mobileRaise() {
           "
           @access="show('Device access')"
           @check-ring="sound.checkRing"
-          @page="changePage"
+          @install="triggerInstall"
         />
       </div>
-      <Transition v-if="!inlinePreview && !previewPip" name="pop" @before-leave="freezeControl">
+      <Transition v-if="!inlinePreview" name="pop" @before-leave="freezeControl">
         <section
           v-if="!active"
           class="setup"
           :class="{ invited: settings.signal && incoming?.type === 'room' }"
         >
-          <template v-if="settings.signal && !incoming && !inlinePreview && !previewPip">
+          <template v-if="settings.signal && !incoming && !inlinePreview">
             <div class="my-code">
               <h1 class="number-title">Your Ripple Code</h1>
               <button
@@ -3771,6 +3640,23 @@ function mobileRaise() {
         >
           <Icon :icon="Info" />
         </button>
+        <div v-if="assisted" class="call-access">
+          <button
+            v-if="settings.signal"
+            type="button"
+            class="call-code"
+            aria-label="Copy your code"
+            :disabled="!address"
+            @click="copyNumber"
+          >
+            <span>Your code</span>
+            <strong :key="address">{{ address || 'Connecting' }}</strong>
+            <Icon v-if="address" :icon="numberCopied ? Check : Copy" />
+          </button>
+          <button type="button" class="call-share invite-control" @click="openInvite">
+            <Icon :icon="Link2" />Share link
+          </button>
+        </div>
       </div>
       <div class="room-actions">
         <button
@@ -4440,34 +4326,6 @@ function mobileRaise() {
                 </button>
               </div>
             </template>
-            <template v-else-if="pane === 'Copy meeting link'">
-              <p>Select the link and copy it to your clipboard.</p>
-              <textarea
-                readonly
-                aria-label="Meeting link"
-                :value="shareLink"
-                @focus="($event.target as HTMLTextAreaElement).select()"
-              ></textarea>
-              <button type="button" class="pill primary" @click="hide()">Done</button>
-            </template>
-            <template v-else-if="pane === 'Delete meeting?' || pane === 'Delete contact?'">
-              <p class="remove-summary">
-                Remove <strong>{{ removal?.title }}</strong> from this browser?
-              </p>
-              <div class="prompt-actions">
-                <button type="button" class="pill secondary" :disabled="removing" @click="hide()">
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  class="pill confirm-remove"
-                  :disabled="removing"
-                  @click="confirmRemoval"
-                >
-                  Confirm
-                </button>
-              </div>
-            </template>
             <template v-else-if="pane === 'Share link'">
               <div class="link-note" :class="{ copied }">
                 <p :aria-hidden="copied">
@@ -4719,6 +4577,24 @@ function mobileRaise() {
                 </button>
               </form>
             </template>
+            <template v-else-if="pane === 'Install app'">
+              <div class="stack install-guide-sheet">
+                <div class="install-guide-hero">
+                  <img src="/ripple.svg" width="52" height="52" alt="" class="install-app-icon" />
+                  <div>
+                    <strong>Ripple Video Calls</strong>
+                    <span>Standalone app &amp; lock-screen call alerts</span>
+                  </div>
+                </div>
+                <p>{{ installGuide }}</p>
+                <div class="dial-actions">
+                  <button v-if="canInstall" type="button" class="pill primary" @click="triggerInstall">
+                    <Icon :icon="Download" /><span>{{ t.installApp }}</span>
+                  </button>
+                  <button v-else type="button" class="pill primary" @click="hide()">Done</button>
+                </div>
+              </div>
+            </template>
             <template v-else-if="pane === 'Privacy'">
               <ul class="privacy-points">
                 <li>
@@ -4736,8 +4612,8 @@ function mobileRaise() {
                 </li>
                 <li>
                   <Icon :icon="HardDrive" /><span
-                    ><b>Stored in this browser</b>Your contacts, meetings, name and settings stay on this
-                    device. Clearing the browser's data removes them.</span
+                    ><b>Stored in this browser</b>Your name, photo and settings stay on this device.
+                    Clearing the browser's data removes them.</span
                   >
                 </li>
                 <li>
@@ -4886,10 +4762,11 @@ function mobileRaise() {
               :active="active"
               :can-notify="canNotify"
               :needs-home-screen="needsHomeScreen"
-              :can-install="canInstall"
+              :can-install="showInstall"
+              :is-installed="isInstalled"
               :alerts-help="alertHelp"
               @notify="notifyChoice"
-              @install="installApp"
+              @install="triggerInstall"
               @quality="setQuality"
               @speaker="chooseSpeaker"
               @test="sound.test"

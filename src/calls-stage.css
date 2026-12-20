@@ -24,10 +24,10 @@ body {
 }
 @media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
   :root {
-    --side-w: 244px;
+    --side-w: 260px;
   }
   :root[data-sidebar='collapsed'] {
-    --side-w: 68px;
+    --side-w: 72px;
   }
   .shell.workspace:not(#_):not(#_) {
     padding-left: var(--side-w);
@@ -39,7 +39,7 @@ body {
   }
   .shell.workspace:not(.with-preview):not(#_):not(#_) > .home {
     background: var(--page);
-    padding: 56px 16px 16px 12px;
+    padding: 56px 16px 16px 0;
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
@@ -93,7 +93,7 @@ body {
     top: 60px;
     bottom: 16px;
     left: 12px;
-    width: calc(var(--side-w) - 24px);
+    width: calc(var(--side-w) - 28px);
     padding: 4px 0;
     display: flex;
     flex-direction: column;
@@ -521,12 +521,22 @@ body {
 }
 
 /* Liquid-Glass Floating Tab Bar on Phones (<= 800px) — Meetings & Contacts.
-   On Calls (.with-preview), the tab bar is merged directly into .preview-dock. */
+   Reuses the exact .preview-dock mobile obsidian/frosted glass shell, tokens,
+   geometry, and active-pill styling so switching Calls / Meetings / Contacts is seamless. */
 @media (max-width: 800px) {
   .shell.workspace.with-preview:not(#_):not(#_) .home-tabs {
     display: none;
   }
   .shell.workspace:not(#_):not(#_) .home-tabs {
+    --pd-bg-mobile: rgb(255 255 255 / 0.82);
+    --pd-shadow-mobile:
+      0 0 0 1px rgb(17 24 39 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.88),
+      0 18px 44px rgb(0 0 0 / 0.16);
+    --pd-ink-strong: #111827;
+    --pd-ink-muted: rgb(17 24 39 / 0.64);
+    --pd-accent: var(--brand);
+    --pd-nav-active-bg: rgb(17 24 39 / 0.08);
+    --pd-nav-active-ring: rgb(17 24 39 / 0.07);
     position: fixed;
     top: auto;
     left: 12px;
@@ -536,42 +546,50 @@ body {
     width: auto;
     max-width: 416px;
     margin-inline: auto;
-    height: 48px;
-    padding: 4px;
+    height: auto;
+    padding: 6px 8px;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     border-radius: 26px;
     z-index: 7;
-    background: rgb(255 255 255 / 0.8);
-    -webkit-backdrop-filter: blur(28px) saturate(185%);
-    backdrop-filter: blur(28px) saturate(185%);
-    box-shadow:
-      0 0 0 1px rgb(17 24 39 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.8),
-      0 10px 30px rgb(0 0 0 / 0.14);
+    background: var(--pd-bg-mobile);
+    -webkit-backdrop-filter: blur(34px) saturate(185%);
+    backdrop-filter: blur(34px) saturate(185%);
+    box-shadow: var(--pd-shadow-mobile);
   }
   .shell.workspace:not(#_):not(#_) .home-tabs > button {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    padding: 0 6px;
-    flex-direction: row;
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
+    flex-direction: row;
     gap: 6px;
-    border-radius: 22px;
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 6px;
+    border-radius: 19px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--pd-ink-muted);
     font: 600 12.5px/16px var(--font);
     letter-spacing: -0.01em;
     white-space: nowrap;
-    color: rgb(17 24 39 / 0.66);
-    background: transparent;
     transition:
       background-color 160ms ease,
       color 160ms ease;
   }
+  .shell.workspace:not(#_):not(#_) .home-tabs > :is(.nav-bottom, .nav-privacy) {
+    display: none;
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs > button:active:enabled {
+    scale: 0.96;
+  }
   .shell.workspace:not(#_):not(#_) .home-tabs > button > span:not(.icon),
   .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] > span:not(.icon),
   .shell.workspace:not(#_):not(#_) .home-tabs button:hover span:not(.icon) {
+    display: inline-flex;
+    align-items: center;
     background: none;
     width: auto;
     height: auto;
@@ -584,22 +602,23 @@ body {
     color: inherit;
   }
   .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
-    background: rgb(17 24 39 / 0.08);
-    color: var(--pine);
+    background: var(--pd-nav-active-bg);
+    color: var(--pd-ink-strong);
+    box-shadow: inset 0 0 0 0.5px var(--pd-nav-active-ring);
+  }
+  .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] .icon {
+    color: var(--pd-accent);
   }
   :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs {
-    background: rgb(20 20 24 / 0.78);
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.13),
-      inset 0 1px 0 rgb(255 255 255 / 0.1),
-      0 12px 34px rgb(0 0 0 / 0.52);
-  }
-  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs > button {
-    color: rgb(255 255 255 / 0.66);
-  }
-  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-tabs button[aria-pressed='true'] {
-    background: rgb(255 255 255 / 0.14);
-    color: var(--brand-light);
+    --pd-bg-mobile: rgb(16 16 20 / 0.78);
+    --pd-shadow-mobile:
+      0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 18px 44px rgb(0 0 0 / 0.46);
+    --pd-ink-strong: #ffffff;
+    --pd-ink-muted: rgb(255 255 255 / 0.72);
+    --pd-accent: var(--brand-light);
+    --pd-nav-active-bg: rgb(255 255 255 / 0.14);
+    --pd-nav-active-ring: rgb(255 255 255 / 0.12);
   }
   /* Consistent mobile Meetings & Contacts PWA safe-area chrome */
   .shell.workspace:not(.with-preview):not(#_):not(#_) > .home {
@@ -950,7 +969,7 @@ body {
   --dock-obsidian-item-active: rgb(255 255 255 / 0.14);
   --dock-obsidian-item-border: rgb(255 255 255 / 0.1);
   --dock-obsidian-menu-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
     0 18px 44px rgb(0 0 0 / 0.52);
   --dock-obsidian-modal-shadow:
     0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.12),
@@ -985,6 +1004,7 @@ body {
 .home:not(#_):not(#_) .calendar-action .menu-list:not(#_),
 dialog.entry-form:not(#_):not(#_) .menu-list:not(#_) {
   padding: 6px;
+  gap: 4px;
   border-radius: 22px;
   background: var(--dock-glass-menu-bg);
   -webkit-backdrop-filter: var(--dock-glass-blur);
@@ -2255,7 +2275,8 @@ dialog.entry-form:not(#_):not(#_),
 }
 @media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
   .shell.workspace.with-preview:not(#_):not(#_) > main {
-    padding: 0 16px 12px 12px;
+    padding-block: 0 16px;
+    padding-inline: 0 16px;
   }
 }
 .shell.workspace.with-preview:not(#_):not(#_) > main > .stage {
@@ -2442,27 +2463,10 @@ dialog.entry-form:not(#_):not(#_),
   :root[data-theme='dark'] .shell.workspace:not(.with-preview):not(#_):not(#_) .home-brand {
     color: #f5f5f7;
   }
-  .shell.workspace.with-preview:not(#_):not(#_) .home-brand {
-    padding: 0 12px 0 8px;
-    background: rgb(255 255 255 / 0.78);
-    -webkit-backdrop-filter: blur(24px) saturate(185%);
-    backdrop-filter: blur(24px) saturate(185%);
-    box-shadow:
-      0 0 0 1px rgb(17 24 39 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.85),
-      0 6px 20px rgb(0 0 0 / 0.1);
-    color: #1d1d1f;
-  }
+  /* On mobile preview, never render the floating top-left Ripple logo capsule. */
+  .shell.workspace.with-preview:not(#_):not(#_) .home-brand,
   :root[data-theme='dark'] .shell.workspace.with-preview:not(#_):not(#_) .home-brand {
-    padding: 0 12px 0 8px;
-    background: rgb(18 18 22 / 0.58);
-    -webkit-backdrop-filter: blur(24px) saturate(175%);
-    backdrop-filter: blur(24px) saturate(175%);
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.14),
-      inset 0 1px 0 rgb(255 255 255 / 0.12),
-      0 6px 20px rgb(0 0 0 / 0.24);
-    color: #ffffff;
+    display: none;
   }
   .shell.workspace:not(#_):not(#_) .home-brand .brand-home,
   :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand .brand-home {
@@ -2670,15 +2674,11 @@ dialog.entry-form:not(#_):not(#_),
   }
 }
 @media (max-width: 800px) and (min-height: 501px) {
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
-      #_
-    )
-    .home-brand,
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand,
   :root[data-theme='dark']
-    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(
-      #_
-    ):not(#_)
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
     .home-brand {
+    display: flex;
     position: fixed;
     left: 0;
     right: 0;
@@ -2694,15 +2694,9 @@ dialog.entry-form:not(#_):not(#_),
     box-shadow: none;
     color: #ffffff;
   }
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
-      #_
-    )
-    .home-brand
-    .brand-home,
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand .brand-home,
   :root[data-theme='dark']
-    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(
-      #_
-    ):not(#_)
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
     .home-brand
     .brand-home {
     color: #ffffff;
@@ -2711,24 +2705,9 @@ dialog.entry-form:not(#_):not(#_),
     gap: 12px;
     text-shadow: 0 2px 16px rgb(0 0 0 / 0.28);
   }
-  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(:has(.preview-dock.morphed)):not(#_):not(
-      #_
-    )
-    .home-brand
-    img {
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_) .home-brand img {
     width: clamp(38px, 6svh, 46px);
     height: clamp(38px, 6svh, 46px);
-  }
-  .shell.workspace.with-preview:not(#_):not(#_)
-    .tile.local:not(.live)
-    > :is(.avatar, .avatar-popover, .tag) {
-    transition: opacity 160ms ease;
-  }
-  .shell.workspace.with-preview:has(.preview-dock.morphed):not(#_):not(#_)
-    .tile.local:not(.live)
-    > :is(.avatar, .avatar-popover, .tag) {
-    opacity: 0;
-    pointer-events: none;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .tile.local:not(.live) .tag {
     top: calc(var(--preview-center-y) + var(--preview-center-shift) + var(--preview-avatar) / 2 + 16px);
@@ -4288,6 +4267,14 @@ dialog.entry-form:not(#_):not(#_),
 .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button:hover:enabled {
   background: var(--pd-btn-hover);
 }
+.shell.workspace.with-preview:not(#_):not(#_)
+  .preview-dock
+  .dock-more-grid
+  > button[aria-pressed='true'] {
+  background: var(--pd-nav-active-bg);
+  color: var(--pd-ink-strong);
+  box-shadow: inset 0 0 0 0.5px var(--pd-nav-active-ring);
+}
 .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .dock-more-grid > button .icon {
   width: 16px;
   height: 16px;
@@ -4748,7 +4735,9 @@ dialog.entry-form:not(#_):not(#_),
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control.stopped {
     display: inline-flex;
     align-items: center;
+    height: auto;
     padding: 2px;
+    gap: 2px;
     border-radius: 999px;
     background: var(--pd-btn-bg);
     box-shadow: inset 0 0 0 0.5px var(--pd-btn-ring);
@@ -4945,13 +4934,18 @@ dialog.entry-form:not(#_):not(#_),
   .shell.workspace:not(#_):not(#_) .home-tabs {
     left: 8px;
     right: 8px;
-    height: 44px;
+    height: auto;
+    padding: 5px 7px;
+    border-radius: 24px;
     gap: 2px;
   }
   .shell.workspace:not(#_):not(#_) .home-tabs > button {
+    height: 35px;
+    min-height: 35px;
     padding: 0 4px;
     gap: 4px;
     font-size: 11.5px;
+    border-radius: 17px;
   }
   .shell.workspace:not(#_):not(#_) .home-tabs .icon {
     width: 15px;
@@ -5028,13 +5022,22 @@ dialog.entry-form:not(#_):not(#_),
     border-radius: 18px;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control {
-    border-radius: 18px;
+    height: auto;
+    padding: 2px;
+    gap: 2px;
+    border-radius: 999px;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:first-child {
-    width: 24px;
+    width: 22px;
+    min-width: 22px;
+    height: 32px;
+    min-height: 32px;
+    border-radius: 16px 6px 6px 16px;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .split-control button:last-child {
-    width: 36px;
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
   }
   .shell.workspace.with-preview:not(#_):not(#_) .preview-dock .call-entry form {
     height: 36px;
@@ -5637,8 +5640,40 @@ dialog.entry-form:not(#_):not(#_),
   padding: max(10px, env(safe-area-inset-top)) 10px calc(88px + env(safe-area-inset-bottom));
 }
 .shell.compact-call:not(.telephone) > main > .stage.has-stage-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--compact-rail-w);
+  grid-template-rows: minmax(0, 1fr) 112px;
   padding: 0;
-  gap: 10px;
+  column-gap: var(--compact-rail-gap);
+  row-gap: 10px;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane.rail-hidden {
+  grid-template-columns: minmax(0, 1fr) 0px;
+  column-gap: 0px;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane.with-access {
+  grid-template-rows: auto minmax(0, 1fr) 112px;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane > .stage-primary-pane {
+  grid-column: 1;
+  grid-row: 1;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane.with-access > .stage-primary-pane {
+  grid-row: 2;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane > .board {
+  grid-column: 1;
+  grid-row: 2;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane.with-access > .board {
+  grid-row: 3;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane > .compact-side-rail {
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+.shell.compact-call:not(.telephone) > main > .stage.has-stage-pane.with-access > .compact-side-rail {
+  grid-row: 2 / -1;
 }
 .shell.conference .stage.has-stage-pane {
   padding: 0;
@@ -6391,6 +6426,243 @@ dialog.entry-form:not(#_):not(#_),
     inset 0 0 0 1px var(--green),
     0 0 0 2px rgb(10 155 103 / 0.25);
 }
+/* Brand morph button: "Install Ripple" -> smoothly animates back to "Ripple" once installed */
+.shell.workspace:not(#_):not(#_) .home-brand .brand-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-radius: 11px;
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+  pointer-events: none;
+  transition:
+    padding 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    font-size 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 320ms ease,
+    box-shadow 320ms ease,
+    color 220ms ease;
+}
+.shell.workspace:not(#_):not(#_) .home-brand .brand-home img {
+  transition:
+    width 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.shell.workspace:not(#_):not(#_) .home-brand .brand-home.is-install {
+  padding: 4px 6px 4px 4px;
+  border-radius: 12px;
+  cursor: pointer;
+  pointer-events: auto;
+  background: rgb(10 155 103 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(10 155 103 / 0.22);
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand .brand-home.is-install {
+  background: rgb(16 185 129 / 0.15);
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.28);
+}
+@media (hover: hover) {
+  .shell.workspace:not(#_):not(#_) .home-brand .brand-home.is-install:hover {
+    background: rgb(10 155 103 / 0.17);
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-brand .brand-home.is-install:hover {
+    background: rgb(16 185 129 / 0.24);
+  }
+}
+@media (max-width: 800px) {
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install,
+  :root[data-theme='dark']
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install {
+    padding: 5px 7px 5px 5px;
+    border-radius: 15px;
+    font: 650 clamp(21px, 5.4vw, 26px) / 1.15 var(--font);
+    letter-spacing: -0.025em;
+    gap: 10px;
+    background: rgb(18 18 22 / 0.46);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.18),
+      inset 0 1px 0 rgb(255 255 255 / 0.16),
+      0 8px 24px rgb(0 0 0 / 0.22);
+  }
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install
+    img {
+    width: clamp(32px, 4.8svh, 36px);
+    height: clamp(32px, 4.8svh, 36px);
+  }
+  .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install
+    .brand-install-icon
+    .icon {
+    width: clamp(21px, 5.4vw, 24px);
+    height: clamp(21px, 5.4vw, 24px);
+    color: rgb(255 255 255 / 0.92);
+  }
+  :root[data-theme='light']
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install {
+    color: #0b241c;
+    text-shadow: none;
+    background: rgb(255 255 255 / 0.82);
+    box-shadow:
+      0 0 0 1px rgb(17 24 39 / 0.1),
+      inset 0 1px 0 rgb(255 255 255 / 0.9),
+      0 8px 24px rgb(0 0 0 / 0.1);
+  }
+  :root[data-theme='light']
+    .shell.workspace.with-preview:not(:has(.tile.local.live)):not(#_):not(#_)
+    .home-brand
+    .brand-home.is-install
+    .brand-install-icon
+    .icon {
+    color: #087047;
+  }
+}
+.brand-wordmark {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.brand-install-prefix,
+.brand-install-icon {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    margin 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.brand-install-prefix > span,
+.brand-install-icon > span {
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  transform: translateX(-4px);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.brand-home.is-install .brand-install-prefix {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+.brand-home.is-install .brand-install-icon {
+  grid-template-columns: 1fr;
+  opacity: 0.94;
+  margin-inline-start: 0;
+}
+.brand-home.is-install .brand-install-prefix > span,
+.brand-home.is-install .brand-install-icon > span {
+  transform: translateX(0);
+}
+.brand-install-icon .icon {
+  width: 17px;
+  height: 17px;
+  color: #087047;
+}
+:root[data-theme='dark'] .brand-install-icon .icon {
+  color: #34d399;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.workspace:not(#_):not(#_) .home-brand .brand-home,
+  .shell.workspace:not(#_):not(#_) .home-brand .brand-home img,
+  .brand-install-prefix,
+  .brand-install-icon,
+  .brand-install-prefix > span,
+  .brand-install-icon > span {
+    transition: none;
+  }
+}
+
+/* Header Install app pill & Install guide sheet */
+.shell.workspace:not(#_):not(#_) .home-actions > button.home-install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 13px;
+  margin-inline-end: 6px;
+  border-radius: 999px;
+  background: rgb(10 155 103 / 0.1);
+  color: #087047;
+  box-shadow: inset 0 0 0 1px rgb(10 155 103 / 0.22);
+  font: 500 13px/1 var(--font);
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+@media (min-width: 1080px) and (hover: hover) and (pointer: fine) {
+  .shell.workspace:not(#_):not(#_) .home-actions > button.home-install {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 12px;
+    margin-inline-end: 4px;
+  }
+}
+.shell.workspace:not(#_):not(#_) .home-actions > button.home-install .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+:root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > button.home-install {
+  background: rgb(16 185 129 / 0.16);
+  color: #34d399;
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.28);
+}
+@media (hover: hover) {
+  .shell.workspace:not(#_):not(#_) .home-actions > button.home-install:hover {
+    background: rgb(10 155 103 / 0.17);
+    color: #065938;
+  }
+  :root[data-theme='dark'] .shell.workspace:not(#_):not(#_) .home-actions > button.home-install:hover {
+    background: rgb(16 185 129 / 0.26);
+    color: #6ee7b7;
+  }
+}
+.install-guide-hero {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgb(120 120 128 / 0.1);
+}
+.install-guide-hero .install-app-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+}
+.install-guide-hero > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.install-guide-hero strong {
+  font: 600 15px/20px var(--font);
+}
+.install-guide-hero span {
+  font: 400 13px/18px var(--font);
+  color: var(--muted);
+}
+
 /* Install Ripple app row icon */
 .setting-row.install-app-row {
   display: flex;
@@ -6420,6 +6692,36 @@ dialog.entry-form:not(#_):not(#_),
   height: 36px;
   padding: 0 16px;
   font-size: 14px;
+}
+:root[data-theme='dark'] .setting-row.install-app-row .install-app-btn,
+.shell:is(.conference, .compact-call) .setting-row.install-app-row .install-app-btn {
+  background: rgb(16 185 129 / 0.18);
+  color: #34d399;
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.3);
+}
+:root[data-theme='dark'] .setting-row.install-app-row .install-app-btn:hover,
+.shell:is(.conference, .compact-call) .setting-row.install-app-row .install-app-btn:hover {
+  background: rgb(16 185 129 / 0.28);
+  color: #6ee7b7;
+}
+.setting-row.install-app-row .uninstall-app-btn {
+  background: rgb(220 38 38 / 0.1);
+  color: #dc2626;
+  box-shadow: inset 0 0 0 1px rgb(220 38 38 / 0.22);
+}
+.setting-row.install-app-row .uninstall-app-btn:hover {
+  background: rgb(220 38 38 / 0.16);
+}
+:root[data-theme='dark'] .setting-row.install-app-row .uninstall-app-btn,
+.shell:is(.conference, .compact-call) .setting-row.install-app-row .uninstall-app-btn {
+  background: rgb(255 69 58 / 0.16);
+  color: #ff6961;
+  box-shadow: inset 0 0 0 1px rgb(255 69 58 / 0.28);
+}
+:root[data-theme='dark'] .setting-row.install-app-row .uninstall-app-btn:hover,
+.shell:is(.conference, .compact-call) .setting-row.install-app-row .uninstall-app-btn:hover {
+  background: rgb(255 69 58 / 0.24);
+  color: #ff8a80;
 }
 .safety-box {
   display: flex;
@@ -6528,13 +6830,14 @@ dialog.entry-form:not(#_):not(#_),
    ========================================================================== */
 .chat-top-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   padding: 4px 0 10px;
   border-bottom: 1px solid rgb(127 127 127 / 0.16);
 }
-.chat-dm-select {
+.chat-dm-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6545,45 +6848,197 @@ dialog.entry-form:not(#_):not(#_),
 }
 .chat-dm-label {
   flex: none;
+  padding-top: 1px;
 }
-.chat-dm-select-wrap {
+.chat-dm-box {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 100%;
-}
-.chat-dm-select select {
-  appearance: none;
-  -webkit-appearance: none;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  height: 32px;
   min-height: 32px;
-  padding: 0 28px 0 10px;
-  border-radius: 10px;
-  border: 1px solid rgb(127 127 127 / 0.25);
+  padding: 3px 26px 3px 8px;
+  border-radius: 11px;
+  border: 1px solid rgb(127 127 127 / 0.24);
   background: rgb(127 127 127 / 0.1);
   color: var(--ink);
-  font: 500 12.5px/16px var(--font);
+  cursor: text;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+.chat-dm-field.open .chat-dm-box,
+.chat-dm-box:focus-within {
+  border-color: rgb(52 211 153 / 0.55);
+  background: rgb(127 127 127 / 0.14);
+}
+.chat-dm-everyone {
+  font: 500 12.5px/20px var(--font);
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chat-dm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: rgb(16 185 129 / 0.2);
+  color: #6ee7b7;
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.28);
+  font: 500 12px/16px var(--font);
+}
+:root:not([data-theme='dark']) .shell:not(.conference, .compact-call) .chat-dm-chip {
+  background: rgb(10 155 103 / 0.14);
+  color: var(--brand-text, #076b48);
+  box-shadow: inset 0 0 0 1px rgb(10 155 103 / 0.24);
+}
+.chat-dm-chip-name {
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
 }
-.chat-dm-chevron {
+.chat-dm-chip-x {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.78;
+}
+.chat-dm-chip-x:hover {
+  background: rgb(255 255 255 / 0.16);
+  opacity: 1;
+}
+.chat-dm-chip-x .icon {
+  width: 10px;
+  height: 10px;
+}
+.shell:not(#_):not(#_) .chat-dm-box .chat-dm-input,
+.chat-dm-input {
+  flex: 1 1 36px;
+  min-width: 24px;
+  width: 36px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font: 500 12.5px/20px var(--font);
+  outline: none;
+}
+.chat-dm-input::placeholder {
+  color: var(--muted);
+  opacity: 0.72;
+}
+.chat-dm-toggle {
   position: absolute;
-  right: 8px;
+  right: 2px;
   top: 50%;
   transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.chat-dm-toggle:hover {
+  color: var(--ink);
+  background: rgb(127 127 127 / 0.16);
+}
+.chat-dm-chevron {
   width: 14px;
   height: 14px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chat-dm-field.open .chat-dm-chevron {
+  transform: rotate(180deg);
+}
+.chat-dm-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 24px;
+  right: 0;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgb(24 24 28 / 0.94);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    0 14px 36px rgb(0 0 0 / 0.48);
+}
+:root:not([data-theme='dark']) .shell:not(.conference, .compact-call) .chat-dm-menu {
+  background: rgb(252 252 254 / 0.96);
+  box-shadow:
+    inset 0 0 0 1px rgb(15 23 42 / 0.1),
+    0 14px 36px rgb(0 0 0 / 0.16);
+}
+.chat-dm-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 13px/18px var(--font);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.chat-dm-option.active,
+.chat-dm-option:hover {
+  background: rgb(255 255 255 / 0.11);
+}
+:root:not([data-theme='dark']) .shell:not(.conference, .compact-call) .chat-dm-option.active,
+:root:not([data-theme='dark']) .shell:not(.conference, .compact-call) .chat-dm-option:hover {
+  background: rgb(15 23 42 / 0.08);
+}
+.chat-dm-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--brand-light, #34d399);
+}
+.chat-dm-opt-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-dm-opt-hint {
+  flex: none;
+  font: 500 11px/14px var(--font);
   color: var(--muted);
-  pointer-events: none;
+  opacity: 0.8;
 }
 .chat-export-btn {
   flex: none;
@@ -7375,14 +7830,70 @@ dialog.chat-sheet .conversation-wrap {
   }
 }
 
-/* Mobile compact-call split controls (Audio/Video chevron pills matching desktop dock) */
+/* Mobile compact-call right-side rail: top tools pill + bottom vertical call dock */
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools,
 .shell.compact-call:not(#_):not(#_) .stage .controls {
-  gap: clamp(6px, 2vw, 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding: 6px;
-  border-radius: 999px;
+  border-radius: 30px;
+  background: rgb(28 28 30 / 0.88);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
+    0 10px 28px rgb(0 0 0 / 0.36);
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools {
+  gap: 6px;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .round {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(60 60 67 / 0.42);
+  color: #fff;
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.25);
+  flex: none;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .round .icon {
+  width: 21px;
+  height: 21px;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .layout-button {
+  flex-direction: column;
+  gap: 1px;
+  height: 48px;
+  min-height: 48px;
+  border-radius: 23px;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .layout-button .icon {
+  width: 18px;
+  height: 18px;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .layout-button .layout-count {
+  font: 600 11px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+.shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .options.recording {
+  background: #ff3b30;
+  color: #fff;
+}
+.shell.compact-call:not(#_):not(#_) .stage .controls {
+  justify-content: flex-end;
 }
 .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.12);
@@ -7391,12 +7902,12 @@ dialog.chat-sheet .conversation-wrap {
 .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split .split-chevron {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 46px;
-  min-width: 28px;
-  min-height: 46px;
-  padding: 0 0 0 4px;
-  border-radius: 999px 0 0 999px;
+  width: 46px;
+  min-width: 46px;
+  height: 28px;
+  min-height: 28px;
+  padding: 3px 0 0;
+  border-radius: 999px 999px 0 0;
   background: transparent;
   color: rgb(255 255 255 / 0.9);
   box-shadow: none;
@@ -7422,10 +7933,15 @@ dialog.chat-sheet .conversation-wrap {
   min-height: 46px;
   border-radius: 50%;
 }
+.shell.compact-call:not(#_):not(#_) .stage .controls .round.selected {
+  background: var(--green);
+  color: var(--on-green);
+}
 .shell.compact-call:not(#_):not(#_) .stage .controls .round.end {
-  width: 58px;
-  height: 46px;
-  min-height: 46px;
+  width: 46px;
+  height: 54px;
+  min-width: 46px;
+  min-height: 54px;
   border-radius: 999px;
 }
 .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split .round.split-main {
@@ -7442,33 +7958,103 @@ dialog.chat-sheet .conversation-wrap {
   width: 22px;
   height: 22px;
 }
-@media (max-width: 355px) {
-  .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split .split-chevron {
-    width: 24px;
-    min-width: 24px;
+@media (max-width: 355px), (max-height: 640px) {
+  .shell.compact-call:not(.telephone) > main > .stage {
+    --compact-rail-w: 50px;
+    --compact-rail-gap: 8px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools,
+  .shell.compact-call:not(#_):not(#_) .stage .controls {
+    gap: 5px;
+    padding: 5px;
+    border-radius: 26px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .round {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .layout-button {
     height: 42px;
     min-height: 42px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split .split-chevron {
+    width: 40px;
+    min-width: 40px;
+    height: 24px;
+    min-height: 24px;
   }
   .shell.compact-call:not(#_):not(#_) .stage .controls .round:not(.end) {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
-    min-height: 42px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
   }
   .shell.compact-call:not(#_):not(#_) .stage .controls .round.end {
-    width: 52px;
-    height: 42px;
-    min-height: 42px;
+    width: 40px;
+    height: 46px;
+    min-width: 40px;
+    min-height: 46px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .round .icon,
+  .shell.compact-call:not(#_):not(#_) .stage .controls .round .icon {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (max-height: 480px) {
+  .shell.compact-call:not(.telephone) > main > .stage {
+    --compact-rail-w: 44px;
+    --compact-rail-gap: 6px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools,
+  .shell.compact-call:not(#_):not(#_) .stage .controls {
+    gap: 4px;
+    padding: 4px;
+    border-radius: 22px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .round {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .compact-top-tools .layout-button {
+    height: 38px;
+    min-height: 38px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .controls .split-control.mobile-split .split-chevron {
+    width: 36px;
+    min-width: 36px;
+    height: 22px;
+    min-height: 22px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .controls .round:not(.end) {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .shell.compact-call:not(#_):not(#_) .stage .controls .round.end {
+    width: 36px;
+    height: 40px;
+    min-width: 36px;
+    min-height: 40px;
   }
 }
 
 /* ==========================================================================
    16. Custom macOS-style Overlay Scrollbar
    ========================================================================== */
+/* Global scrollbar suppression inside the app shell so custom macOS overlay
+   scrollbars own every scrollable container without native scrollbar flashes. */
+.shell :is(div, section, aside, main, ul, ol, nav, dialog),
 .mac-scroll-host {
   scrollbar-width: none !important;
   -ms-overflow-style: none;
 }
+.shell :is(div, section, aside, main, ul, ol, nav, dialog)::-webkit-scrollbar,
 .mac-scroll-host::-webkit-scrollbar {
   display: none;
   width: 0;
@@ -7480,11 +8066,14 @@ dialog.chat-sheet .conversation-wrap {
 }
 .mac-scrollbar {
   position: absolute;
-  width: 11px;
+  width: 12px;
   z-index: 20;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 220ms ease;
+  border-radius: 999px;
+  transition:
+    opacity 260ms ease,
+    background-color 140ms ease;
   user-select: none;
   touch-action: none;
 }
@@ -7498,7 +8087,18 @@ dialog.chat-sheet .conversation-wrap {
 .mac-scrollbar.scrollable.hovered,
 .mac-scrollbar.scrollable.dragging {
   opacity: 1;
-  transition: opacity 90ms ease;
+  transition:
+    opacity 70ms ease,
+    background-color 140ms ease;
+}
+.mac-scrollbar.hovered,
+.mac-scrollbar.dragging {
+  background: rgb(255 255 255 / 0.06);
+}
+:root:not([data-theme='dark'])
+  .shell:not(.conference, .compact-call)
+  .mac-scrollbar:is(.hovered, .dragging) {
+  background: rgb(15 23 42 / 0.055);
 }
 .mac-scrollbar-thumb {
   position: absolute;
@@ -7507,17 +8107,17 @@ dialog.chat-sheet .conversation-wrap {
   width: 5px;
   min-height: 14px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.32);
+  background: rgb(255 255 255 / 0.34);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.22);
   will-change: transform, height;
   transition:
-    width 140ms ease,
-    background-color 140ms ease;
+    width 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 130ms ease;
 }
 .mac-scrollbar.hovered .mac-scrollbar-thumb,
 .mac-scrollbar.dragging .mac-scrollbar-thumb {
   width: 7px;
-  background: rgb(255 255 255 / 0.52);
+  background: rgb(255 255 255 / 0.56);
 }
 :root:not([data-theme='dark']) .shell:not(.conference, .compact-call) .mac-scrollbar-thumb {
   background: rgb(15 23 42 / 0.28);
@@ -7527,7 +8127,253 @@ dialog.chat-sheet .conversation-wrap {
   .shell:not(.conference, .compact-call)
   .mac-scrollbar:is(.hovered, .dragging)
   .mac-scrollbar-thumb {
-  background: rgb(15 23 42 / 0.46);
+  background: rgb(15 23 42 / 0.48);
+}
+.has-mac-scroll.menu-list,
+.has-mac-scroll.dock-inline-list,
+.has-mac-scroll.chat-dm-menu,
+.has-mac-scroll.mention-menu,
+.has-mac-scroll.slash-menu,
+.has-mac-scroll.sticker-tray {
+  padding-right: 16px;
+}
+
+/* Global Styled SelectMenu (desktop liquid-glass menu; native picker on mobile) */
+.ripple-select-wrap,
+.ripple-select-popover {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.ripple-select-wrap.full,
+.ripple-select-popover.full {
+  width: 100%;
+  justify-content: flex-start;
+}
+.ripple-select-wrap {
+  gap: 7px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.ripple-select-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  margin: 0;
+}
+.shell:not(#_) .ripple-select-trigger:not(#_) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-height: 32px;
+  height: auto;
+  padding: 4px 6px;
+  margin-right: -6px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 400 15px/20px var(--font);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.shell:not(#_) .ripple-select-trigger.full:not(#_) {
+  width: 100%;
+  justify-content: flex-start;
+  margin-right: 0;
+  padding: 4px 2px;
+}
+.shell:not(#_) .ripple-select-trigger.full:not(#_) .ripple-select-text {
+  flex: 1;
+  text-align: left;
+}
+@media (hover: hover) {
+  .shell:not(#_) .ripple-select-trigger:not(#_):hover,
+  .shell:not(#_) .ripple-select-trigger[aria-expanded='true']:not(#_) {
+    background: rgb(120 120 128 / 0.14);
+  }
+}
+.ripple-select-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.ripple-select-text {
+  font: 400 15px/20px var(--font);
+  color: var(--cal-muted, var(--muted));
+  white-space: nowrap;
+}
+.ripple-select-text.dark {
+  color: var(--cal-ink, var(--ink));
+  font-weight: 500;
+  font-size: 13.5px;
+}
+.ripple-select-chevron {
+  width: 15px !important;
+  height: 15px !important;
+  color: var(--cal-muted, var(--muted));
+  opacity: 0.78;
+  flex: none;
+}
+.ripple-select-popover .menu-list:not(#_) {
+  min-width: 184px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.92);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.1),
+    0 16px 40px rgb(0 0 0 / 0.18);
+  color: #1d1d1f;
+}
+:root[data-theme='dark'] .ripple-select-popover .menu-list:not(#_) {
+  background: rgb(38 38 42 / 0.92);
+  box-shadow:
+    0 0 0 0.5px rgb(255 255 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 18px 46px rgb(0 0 0 / 0.56);
+  color: #f5f5f7;
+}
+.ripple-select-popover .menu-list:not(#_) > .ripple-select-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font: 400 14px/19px var(--font);
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+}
+.ripple-select-popover .menu-list:not(#_) > .ripple-select-item[aria-checked='true'] {
+  font-weight: 600;
+  background: transparent;
+}
+@media (hover: hover) {
+  .ripple-select-popover .menu-list:not(#_) > .ripple-select-item:hover {
+    background: color-mix(in srgb, var(--brand) 16%, transparent);
+    border-radius: 9px;
+  }
+}
+.ripple-select-check {
+  width: 15px !important;
+  height: 15px !important;
+  color: var(--action);
+  flex: none;
+}
+:root[data-theme='dark'] .ripple-select-check {
+  color: var(--brand-light);
+}
+
+/* ==========================================================================
+   17. Inline Morphing Dock Device Pickers & Disabled Camera Blur State
+   ========================================================================== */
+.device-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.dock-inline-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  width: 100%;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  margin-bottom: 0;
+}
+.dock-inline-collapse.open {
+  grid-template-rows: 1fr;
+  margin-bottom: 8px;
+}
+.dock-inline-inner {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.dock-inline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(32svh, 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--pd-border, rgb(255 255 255 / 0.1));
+}
+.dock-inline-list > button,
+.dock-inline-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--pd-ink, #f5f5f7);
+  font: 500 13.5px/18px var(--font);
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.dock-inline-list > button .icon,
+.dock-inline-action .icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--pd-accent, var(--brand-light));
+}
+.dock-inline-list > button > span,
+.dock-inline-action > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-inline-list > button[aria-checked='true'] {
+  background: var(--pd-btn-active, rgb(255 255 255 / 0.14));
+  color: var(--pd-ink-strong, #ffffff);
+}
+@media (hover: hover) {
+  .dock-inline-list > button:hover:enabled,
+  .dock-inline-action:hover:enabled {
+    background: var(--pd-btn-hover, rgb(255 255 255 / 0.12));
+    color: var(--pd-ink-strong, #ffffff);
+  }
+}
+.dock-inline-foot {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--pd-border, rgb(255 255 255 / 0.08));
+}
+.dock-inline-foot .mic-meter {
+  padding: 4px 10px;
+}
+.shell:not(#_):not(#_) .device-bar .blur-quick-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.mention-menu,
+.slash-menu,
+.settings-rail-list {
+  gap: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
   .mac-scrollbar,

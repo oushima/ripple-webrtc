@@ -132,18 +132,19 @@
   font: 500 14px/20px var(--ui);
 }
 .shell.conference .call-access {
-  position: fixed;
-  top: 10px;
-  left: 124px;
-  z-index: 4;
-  gap: 6px;
+  position: static;
+  margin-left: 2px;
+  gap: 2px;
   animation: none;
 }
 .shell.conference .call-access button {
   background: transparent;
   color: var(--ink);
-  height: 44px;
-  padding-inline: 8px;
+  width: auto;
+  height: 32px;
+  min-height: 0;
+  padding-inline: 7px;
+  border-radius: 999px;
 }
 .shell.conference .call-access button:hover {
   background: var(--control);
@@ -170,6 +171,41 @@
   color: var(--ink);
   background: var(--field);
   margin: 0;
+}
+.compact-call .banner {
+  position: fixed;
+  top: max(var(--safe-top), 10px);
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 8px 10px 8px 14px;
+  gap: 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 17px;
+  color: #f5f5f7;
+  background: rgb(22 22 26 / 0.92);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    0 12px 32px rgb(0 0 0 / 0.48);
+  z-index: 12;
+}
+.compact-call .banner .round {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  flex: none;
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+.compact-call .banner .round .icon {
+  width: 14px;
+  height: 14px;
 }
 .meeting-clock,
 .room-actions,
@@ -198,10 +234,11 @@
   top: 10px;
   height: 44px;
   font-weight: 500;
-  gap: 12px;
+  gap: 0;
 }
 .meeting-clock > span {
   height: 18px;
+  margin: 0 8px 0 14px;
   border-left: 1px solid var(--muted);
 }
 .meeting-clock button {
@@ -746,7 +783,7 @@
   max-height: min(28svh, 210px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 2px 4px 4px;
+  padding: 2px 14px 4px 4px;
 }
 .reaction-grid button {
   width: 100%;
@@ -1271,32 +1308,161 @@
   grid-column: 1 / -1;
 }
 .shell .meeting-invite {
-  bottom: 90px;
-  left: 24px;
-  width: 360px;
-  border-radius: 8px;
-  background: #202124;
-  box-shadow: 0 4px 16px #0004;
-  padding: 16px 24px 24px;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 100px);
+  left: 32px;
+  width: 344px;
+  max-width: calc(100vw - 64px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 24px;
+  background: rgb(28 28 30 / 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
+    0 20px 50px rgb(0 0 0 / 0.52);
+  padding: 18px 18px 16px;
+  color: #f5f5f7;
+  transition: left var(--push-time, 300ms) var(--push-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+.shell.conference.has-left-rail .meeting-invite {
+  left: 410px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell .meeting-invite {
+    transition: none;
+  }
 }
 .meeting-invite .rail-head {
   padding: 0;
-  height: 40px;
-  margin-bottom: 12px;
-}
-.meeting-invite p {
-  margin: 14px 0 8px;
-}
-.meeting-invite div:last-of-type {
+  height: auto;
+  margin-bottom: 0;
   display: flex;
-  background: var(--control);
-  border-radius: 4px;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-.meeting-invite input {
+.meeting-invite .rail-head h2 {
+  margin: 0;
+  font: 600 17px/22px var(--font);
+  letter-spacing: -0.02em;
+  color: #f5f5f7;
+}
+.meeting-invite .invite-close {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  color: rgb(255 255 255 / 0.84);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.meeting-invite .invite-close:hover {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+.meeting-invite .invite-close .icon {
+  width: 16px;
+  height: 16px;
+}
+.meeting-invite .invite-lead {
+  margin: 0;
+  font: 400 13.5px/19px var(--font);
+  color: rgb(255 255 255 / 0.64);
+}
+.meeting-invite .invite-link-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+}
+.meeting-invite .invite-link-pill input {
   flex: 1;
-  background: none;
   min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f5f5f7;
+  font: 450 13.5px/18px var(--font);
+  text-overflow: ellipsis;
+}
+.meeting-invite .invite-link-pill input:focus {
+  outline: none;
+}
+.meeting-invite .invite-copy {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.1);
+  color: #f5f5f7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.meeting-invite .invite-copy:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+.meeting-invite .invite-copy.copied {
+  background: color-mix(in srgb, var(--green) 26%, transparent);
+  color: var(--brand-light, #30d158);
+}
+.meeting-invite .invite-copy .icon {
+  width: 16px;
+  height: 16px;
+}
+.meeting-invite .panel-primary {
+  width: 100%;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  justify-content: center;
+  gap: 8px;
+  background: var(--green);
+  color: var(--on-green);
+  font: 600 14.5px/1 var(--font);
+  box-shadow: none;
+  margin: 2px 0 0;
+}
+.meeting-invite .panel-primary .icon {
+  width: 17px;
+  height: 17px;
+  color: var(--on-green);
+}
+.meeting-invite .invite-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: 400 12px/16px var(--font);
+  color: rgb(255 255 255 / 0.46);
+}
+.meeting-invite .invite-note .icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 .shell .meeting-panel .sheet {
   padding: 0 2px 12px;
@@ -1813,30 +1979,56 @@ button.tile-hand {
   max-width: none;
   width: 100%;
   margin: 0;
-  padding-block: 12px 0;
+  padding-block: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
   gap: 10px;
+  overflow: hidden;
 }
 .shell.compact-call:not(.telephone) > main > .stage {
+  --compact-rail-w: 58px;
+  --compact-rail-gap: 10px;
   flex: 1;
   min-height: 0;
   height: auto;
   max-height: none;
   aspect-ratio: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--compact-rail-w);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: var(--compact-rail-gap);
+  row-gap: 10px;
   padding-bottom: 0;
+  transition:
+    grid-template-columns 300ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    column-gap 300ms cubic-bezier(0.22, 1, 0.36, 1) 0ms;
+}
+.shell.compact-call:not(.telephone) > main > .stage.rail-hidden {
+  grid-template-columns: minmax(0, 1fr) 0px;
+  column-gap: 0px;
+  transition:
+    grid-template-columns 300ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
+    column-gap 300ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
+}
+.shell.compact-call:not(.telephone) > main > .stage.with-access {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .shell.compact-call:not(.telephone) > main > .stage > .call-access {
+  grid-column: 1 / -1;
+  grid-row: 1;
   flex: none;
 }
 .shell.compact-call:not(.telephone) > main > .stage > .board {
-  flex: 1;
+  grid-column: 1;
+  grid-row: 1;
+  height: 100%;
   min-height: 0;
+  min-width: 0;
+}
+.shell.compact-call:not(.telephone) > main > .stage.with-access > .board {
+  grid-row: 2;
 }
 .shell.compact-call header {
   flex: none;
@@ -1856,19 +2048,74 @@ button.tile-hand {
   background: none;
   padding: 0 10px;
 }
+.compact-call .stage > .compact-side-rail {
+  grid-column: 2;
+  grid-row: 1;
+  width: var(--compact-rail-w);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  z-index: 16;
+  transform: translateX(0);
+  opacity: 1;
+  will-change: transform, opacity;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 30ms,
+    opacity 220ms ease 30ms;
+}
+.compact-call .stage.rail-hidden > .compact-side-rail {
+  transform: translateX(calc(var(--compact-rail-w) + 22px));
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 240ms cubic-bezier(0.32, 0, 0.67, 0) 0ms,
+    opacity 180ms ease 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.compact-call:not(.telephone) > main > .stage,
+  .shell.compact-call:not(.telephone) > main > .stage.rail-hidden,
+  .compact-call .stage > .compact-side-rail,
+  .compact-call .stage.rail-hidden > .compact-side-rail {
+    transition: none;
+  }
+}
+.compact-call .stage.with-access > .compact-side-rail {
+  grid-row: 2;
+}
+.compact-call .stage .compact-top-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  padding: 6px;
+  gap: 6px;
+  border-radius: 30px;
+  background: var(--surface);
+}
 .compact-call .stage .controls {
   position: relative;
   left: auto;
   right: auto;
   bottom: auto;
   translate: none;
-  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   flex: none;
-  width: max-content;
-  max-width: 100%;
-  padding: 7px;
-  gap: clamp(4px, 1.8vw, 10px);
-  border-radius: 24px;
+  width: auto;
+  max-width: none;
+  padding: 6px;
+  gap: 8px;
+  border-radius: 30px;
   background: var(--surface);
 }
 .shell.compact-call .stage .controls .round {
@@ -1876,26 +2123,28 @@ button.tile-hand {
   padding: 0;
   gap: 0;
   min-width: 0;
-  width: clamp(42px, 12vw, 52px);
-  height: 44px;
+  width: 46px;
+  height: 46px;
   background: var(--control);
   box-shadow: none;
   color: var(--ink);
-  border-radius: 24px;
+  border-radius: 50%;
   backdrop-filter: none;
 }
 .compact-call .desktop-label {
   display: none;
 }
 .shell.compact-call .stage .controls .off {
-  border-radius: 14px;
+  border-radius: 50%;
   background: #fadedc;
   color: #60150f;
 }
 .shell.compact-call .stage .controls .end {
   background: #db382c;
   color: white;
-  width: clamp(48px, 15vw, 64px);
+  width: 46px;
+  height: 54px;
+  border-radius: 23px;
 }
 .shell.compact-call .stage .controls .selected {
   color: var(--on-green);
@@ -1936,16 +2185,18 @@ button.tile-hand {
     padding-block: max(6px, var(--safe-top)) max(6px, env(safe-area-inset-bottom));
   }
   .shell.compact-call:not(.telephone) > main {
-    padding-block: 8px 0;
+    padding-block: 0;
   }
   .shell.compact-call:not(.telephone) > main > .stage {
     gap: 8px;
   }
   .shell.compact-call .stage .controls {
     padding: 4px;
+    gap: 5px;
   }
   .shell.compact-call .stage .controls .round {
-    height: 40px;
+    width: 38px;
+    height: 38px;
   }
   .shell.prejoin .stage .device-bar {
     display: none;
@@ -2090,7 +2341,7 @@ button.tile-hand {
     top: 4px;
   }
   .shell.conference .call-access {
-    left: 122px;
+    margin-left: 2px;
   }
   .shell.conference .call-share {
     font-size: 0;
@@ -2112,6 +2363,9 @@ button.tile-hand {
   }
   .shell.conference .meeting-panel {
     width: 330px;
+  }
+  .shell.conference.has-left-rail .meeting-invite {
+    left: 378px;
   }
   .shell.conference.has-rail main {
     margin-right: 362px;

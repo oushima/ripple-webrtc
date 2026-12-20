@@ -203,6 +203,8 @@ function pressMore() {
             :key="renderedTray"
             :view="renderedTray"
             :devices="devices"
+            inline
+            :camera-on="video"
             @test="$emit('test')"
             @background="run(() => $emit('background'))"
             @speaker="$emit('speaker', $event)"

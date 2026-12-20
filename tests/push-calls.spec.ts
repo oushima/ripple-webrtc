@@ -3,8 +3,15 @@ import { test, expect, button, setup, connected, type Page } from './fixtures'
 async function openGeneralSettings(p: Page) {
   const profileBtn = button(p, 'Profile and settings')
   const gearBtn = button(p, 'Settings')
-  if (await profileBtn.isVisible()) await profileBtn.click()
-  else await gearBtn.click()
+  const moreBtn = p.locator('.preview-dock .dock-more')
+  if (await profileBtn.isVisible()) {
+    await profileBtn.click()
+  } else if (await gearBtn.isVisible()) {
+    await gearBtn.click()
+  } else {
+    await moreBtn.click()
+    await p.locator('.dock-more-menu button', { hasText: 'Settings' }).click()
+  }
   const mobileRow = p.locator('.mobile-settings-row[aria-label="General"]')
   const railRow = p.locator('.settings-rail-list button', { hasText: 'General' })
   if (await mobileRow.isVisible()) await mobileRow.click()
@@ -102,9 +109,9 @@ test('closed PWA receives incoming call on parked code, wakes via notification a
     await callee.goto('/calls')
     await enableSignaling(callee)
 
-    const ownCodeLocator = callee.locator('.call-shortcuts b').first()
-    await expect(ownCodeLocator).toHaveText(/^\d{6}$/)
-    const parkedCode = (await ownCodeLocator.innerText()).replace(/\s+/g, '')
+    const ownCodeLocator = callee.locator('.preview-dock button[aria-label="Copy your code"]')
+    await expect(ownCodeLocator).toContainText(/\d{6}/)
+    const parkedCode = (await ownCodeLocator.innerText()).replace(/\D/g, '')
 
     // Wait for the Service Worker + PushSubscription handshake to be sent over the line socket.
     await expect.poll(() => sentPushMessages.length, { timeout: 8000 }).toBeGreaterThan(0)
@@ -122,11 +129,11 @@ test('closed PWA receives incoming call on parked code, wakes via notification a
     await setup(sibling)
     await sibling.goto('/calls')
     await enableSignaling(sibling)
-    const siblingLocator = sibling.locator('.call-shortcuts b').first()
-    await expect(siblingLocator).toHaveText(/^\d{6}$/)
-    const siblingCode = (await siblingLocator.innerText()).replace(/\s+/g, '')
+    const siblingLocator = sibling.locator('.preview-dock button[aria-label="Copy your code"]')
+    await expect(siblingLocator).toContainText(/\d{6}/)
+    const siblingCode = (await siblingLocator.innerText()).replace(/\D/g, '')
     expect(siblingCode).not.toBe(parkedCode)
-    await expect(ownCodeLocator).toHaveText(parkedCode)
+    await expect(ownCodeLocator).toContainText(parkedCode)
     await sibling.close()
 
     // Now completely close the callee app!
@@ -138,7 +145,9 @@ test('closed PWA receives incoming call on parked code, wakes via notification a
     await caller.goto('/calls')
     await dismissAlertBanner(caller)
     await enableSignaling(caller)
-    await expect(caller.locator('.call-shortcuts b').first()).toHaveText(/^\d{6}$/)
+    await expect(caller.locator('.preview-dock button[aria-label="Copy your code"]')).toContainText(
+      /\d{6}/,
+    )
 
     const dialInput = caller.getByLabel('Six-digit code or invite link')
     await dialInput.fill(parkedCode)
@@ -225,10 +234,24 @@ test('iOS Safari shows Add to Home Screen guidance while standalone iOS unlocks 
   try {
     const page = await desktopCtx.newPage()
     await setup(page)
+    await page.setViewportSize({ width: 1280, height: 820 })
     await page.goto('/calls')
     await dismissAlertBanner(page)
     await enableSignaling(page)
 
+    // Both top-left brand ("Install Ripple") and top-right header pill ("Install app") appear before install
+    const brandBtn = page.locator('.home-brand .brand-home')
+    const headerInstall = page.locator('.home-actions button.home-install')
+    await expect(brandBtn).toHaveClass(/is-install/)
+    await expect(brandBtn).toHaveAttribute('aria-label', 'Install Ripple')
+    await expect(headerInstall).toBeVisible()
+    await expect(headerInstall).toHaveText('Install app')
+    await brandBtn.click()
+    await expect(page.locator('dialog[open]')).toContainText('Ripple Video Calls')
+    await button(page, 'Done').click()
+    await expect(page.locator('dialog[open]')).toHaveCount(0)
+
+    // Once browser fires beforeinstallprompt, clicking Install app triggers native prompt and morphs brand back to "Ripple"
     await page.evaluate(() => {
       const ev = Object.assign(new Event('beforeinstallprompt'), {
         prompt: async () => {
@@ -239,17 +262,20 @@ test('iOS Safari shows Add to Home Screen guidance while standalone iOS unlocks 
       window.dispatchEvent(ev)
     })
 
-    await openGeneralSettings(page)
-    await expect(page.getByText('Install Ripple app')).toBeVisible()
-    await button(page, 'Install').click()
+    await headerInstall.click()
     await expect(page.locator('body')).toHaveAttribute('data-install-prompted', '1')
+    await expect(headerInstall).toHaveCount(0)
+    await expect(brandBtn).not.toHaveClass(/is-install/)
+
+    await openGeneralSettings(page)
+    await expect(page.getByText('Ripple app installed')).toBeVisible()
     await button(page, 'Close').click()
     await expect(page.locator('dialog[open]')).toHaveCount(0)
 
     // Dialing own code enters incoming ring state -> acquires Screen Wake Lock before answering!
-    const ownEl = page.locator('.call-shortcuts b').first()
-    await expect(ownEl).toHaveText(/^\d{6}$/)
-    const own = (await ownEl.innerText()).replace(/\s+/g, '')
+    const ownEl = page.locator('.preview-dock button[aria-label="Copy your code"]')
+    await expect(ownEl).toContainText(/\d{6}/)
+    const own = (await ownEl.innerText()).replace(/\D/g, '')
     const entry = page.getByLabel('Six-digit code or invite link')
     await entry.fill(own)
     await entry.press('Enter')

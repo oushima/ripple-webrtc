@@ -196,7 +196,9 @@ export function useMotion(dialog: Ref<HTMLDialogElement | undefined>, changes: W
       if (leaving || reducedMotion.matches || pending) return
       pending = true
       const items = Array.from(
-        document.querySelectorAll<HTMLElement>('header .tools>button,.controls>button,.setup'),
+        document.querySelectorAll<HTMLElement>(
+          'header .tools>button,.compact-top-tools>button,.controls>button,.controls>.split-control,.setup',
+        ),
       )
       const rects = items.map((node) => {
         const rect = node.getBoundingClientRect()

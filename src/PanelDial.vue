@@ -1,8 +1,7 @@
 <script setup lang="ts" vapor>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { Phone, Link2, ArrowUpRight, Check, CircleAlert } from 'lucide'
 import { clampCodeOrLink, normalizeNumber, type InviteState } from './dial'
-import { clipboardTarget, watchClipboard } from './clipboardTarget'
 import Icon from './Icon.vue'
 
 const props = defineProps<{
@@ -25,6 +24,30 @@ const dialInput = ref('')
 const activeState = computed<InviteState>(() => props.state ?? 'idle')
 const isDialing = computed(() => activeState.value !== 'idle')
 
+function isValidInviteUrl(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  try {
+    const url = new URL(trimmed)
+    if (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.hostname &&
+      (url.hostname.includes('.') || url.hostname === 'localhost' || url.hostname.startsWith('['))
+    ) {
+      return true
+    }
+  } catch {
+    /* Check Ripple invite fragment/token formats below. */
+  }
+  const raw = trimmed
+    .split('#')
+    .pop()!
+    .replace(/^ripple=/, '')
+  if (/^[a-zA-Z0-9_-]{21}[AQgw]$/.test(raw)) return true
+  if (/^H4sI[a-zA-Z0-9_-]{20,}$/.test(raw)) return true
+  return false
+}
+
 const dialDigits = computed(() => {
   const trimmed = dialInput.value.trim()
   if (!trimmed || /[#:/?.a-z_]/i.test(trimmed)) return ''
@@ -32,32 +55,11 @@ const dialDigits = computed(() => {
 })
 const dialLooksLikeLink = computed(() => {
   const trimmed = dialInput.value.trim()
-  return !!trimmed && !dialDigits.value && /[#:/?.a-z_]/i.test(trimmed)
+  return !!trimmed && !dialDigits.value && isValidInviteUrl(trimmed)
 })
-const clipboardAction = computed(() => {
-  if (dialInput.value.trim()) return null
-  const clip = clipboardTarget.value
-  if (!clip) return null
-  if (clip.kind === 'code' && props.ownCode && clip.value === props.ownCode) return null
-  if (clip.kind === 'link' && props.currentRoom && clip.room === props.currentRoom) return null
-  return clip
-})
-const effectiveIsLink = computed(() =>
-  dialInput.value.trim() ? dialLooksLikeLink.value : clipboardAction.value?.kind === 'link',
-)
-const canSubmit = computed(
-  () => !isDialing.value && (!!dialDigits.value || dialLooksLikeLink.value || !!clipboardAction.value),
-)
-const submitTitle = computed(() => {
-  const clip = clipboardAction.value
-  if (clip?.kind === 'code') {
-    const formatted = clip.value.replace(/^(\d{3})(\d{3})$/, '$1 $2')
-    return `Dial ${formatted} from clipboard`
-  }
-  if (clip?.kind === 'link') return 'Join invite link from clipboard'
-  return effectiveIsLink.value ? 'Join call' : 'Dial'
-})
-onMounted(watchClipboard)
+const effectiveIsLink = computed(() => dialLooksLikeLink.value)
+const canSubmit = computed(() => !isDialing.value && (!!dialDigits.value || dialLooksLikeLink.value))
+const submitTitle = computed(() => (effectiveIsLink.value ? 'Join call' : 'Dial'))
 const formattedPeer = computed(() => (props.peer ? props.peer.replace(/^(\d{3})(\d{3})$/, '$1 $2') : ''))
 
 // Live elapsed timer for active outbound dialing.
@@ -151,8 +153,8 @@ function onDialInput(event: Event) {
 }
 function submitDial() {
   if (isDialing.value) return
-  const value = dialInput.value.trim() || clipboardAction.value?.value || ''
-  if (!value) return
+  const value = dialInput.value.trim()
+  if (!value || !canSubmit.value) return
   emit('dial', value)
 }
 </script>
@@ -213,7 +215,7 @@ function submitDial() {
         <button
           type="submit"
           class="panel-dial-go"
-          :class="{ 'is-link': effectiveIsLink, 'from-clipboard': !!clipboardAction && canSubmit }"
+          :class="{ 'is-link': effectiveIsLink }"
           :disabled="!canSubmit"
           :aria-label="effectiveIsLink ? 'Join call' : 'Dial'"
           :title="submitTitle"

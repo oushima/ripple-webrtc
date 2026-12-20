@@ -425,22 +425,22 @@ main {
     0 8px 26px rgb(0 0 0 / 0.3),
     0 1px 3px rgb(0 0 0 / 0.14);
   touch-action: none;
+  will-change: transform;
   transition:
-    left 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease;
+    opacity 200ms ease,
+    box-shadow 200ms ease;
 }
 .calling .tile.floating.dragging-pip {
   transition: none;
 }
 .calling .tile.floating.tucked {
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.34);
+  background: transparent;
+  box-shadow: none;
 }
 .calling .tile.floating.tucked :is(video, canvas, .avatar, .tag, .status) {
-  opacity: 0.18;
-  transition: opacity 180ms ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
 }
 .calling .tile.floating .view-handle.tucked {
   align-items: center;
@@ -457,27 +457,31 @@ main {
   align-items: center;
   justify-content: center;
   width: 30px;
-  height: 56px;
-  border-radius: 14px;
-  background: rgb(22 24 28 / 0.84);
+  height: 54px;
+  border-radius: 15px;
+  background: rgb(28 28 32 / 0.88);
   color: #fff;
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.18),
-    0 4px 14px rgb(0 0 0 / 0.3);
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.24),
+    0 4px 14px rgb(0 0 0 / 0.34);
 }
 .pip-edge-tab .icon {
   width: 18px;
   height: 18px;
   padding: 0;
+  border-radius: 0;
   background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: none;
 }
 .tile.floating .tile-tuck {
   position: absolute;
   top: 7px;
-  left: 7px;
+  right: 7px;
+  left: auto;
   z-index: 4;
   width: 28px;
   height: 28px;
@@ -490,7 +494,8 @@ main {
     transition: none;
   }
 }
-.tile.floating .avatar {
+.tile.floating .avatar,
+.tile.floating > .menu-anchor.avatar-popover {
   width: min(55cqw, 55cqh);
   translate: 0 0;
 }
@@ -517,7 +522,7 @@ main {
   cursor: grabbing;
   transform: none;
 }
-.view-handle .icon {
+.view-handle:not(.tucked) > .icon {
   height: 28px;
   width: 28px;
   border-radius: 50%;
@@ -528,6 +533,11 @@ main {
   box-shadow:
     inset 0 0.5px 0 rgb(255 255 255 / 0.28),
     0 2px 8px rgb(0 0 0 / 0.26);
+}
+/* On mobile in-call, tiny PiP icons live as full-size buttons in the right vertical dock. */
+.compact-call .tile.floating .view-handle:not(.tucked) > .icon,
+.compact-call .tile.floating .tile-tuck {
+  display: none;
 }
 .tile-pill {
   display: inline-flex;
@@ -2318,7 +2328,8 @@ input[type='range'] {
   background: var(--black);
   flex: none;
 }
-.calling .avatar {
+.calling .avatar,
+.calling .tile > .menu-anchor.avatar-popover {
   width: min(35cqw, 42cqh, 128px);
   translate: 0 0;
 }
@@ -2379,8 +2390,10 @@ button.tag {
   z-index: 2;
   top: 14px;
   right: 14px;
-  height: 44px;
-  width: 44px;
+  height: 36px;
+  width: 36px;
+  min-height: 36px;
+  min-width: 36px;
   color: var(--white);
   background: var(--glass);
 }
@@ -2416,29 +2429,33 @@ button.tag {
   height: 16px;
 }
 .window-button {
-  right: 64px;
+  right: 56px;
 }
 .tile:has(.window-button) .tag {
-  max-width: calc(100% - 136px);
+  max-width: calc(100% - 114px);
 }
 @container (max-width:300px) or (max-height:200px) {
   .window-button {
-    top: 5px;
-    right: 51px;
+    top: 8px;
+    right: 46px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
   }
   .tile:has(.window-button) .tag {
-    max-width: calc(100% - 108px);
+    max-width: calc(100% - 92px);
   }
 }
 @container (max-width:192px) {
   .window-button {
     top: auto;
-    bottom: 6px;
+    bottom: 8px;
     right: auto;
-    left: 6px;
+    left: 8px;
   }
   .tile:has(.window-button) .tag {
-    max-width: calc(100% - 64px);
+    max-width: calc(100% - 54px);
   }
   .tile:has(.window-button) .status {
     max-width: calc(100% - 62px);
@@ -2446,24 +2463,41 @@ button.tag {
 }
 .window-button .icon,
 .pin .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 .calling .tag {
-  max-width: calc(100% - 98px);
+  top: 14px;
+  left: 14px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  max-width: calc(100% - 70px);
+}
+.calling .tag.has-role {
+  height: auto;
+  padding: 4px 12px;
 }
 @container (max-height:125px) {
-  .calling .avatar {
+  .calling .avatar,
+  .calling .tile > .menu-anchor.avatar-popover {
     translate: 0 20%;
   }
-  .calling .tile:has(.status) .avatar {
+  .calling .tile:has(.status) .avatar,
+  .calling .tile:has(.status) > .menu-anchor.avatar-popover {
     opacity: 0;
   }
 }
 .calling .status {
-  inset: auto 12px 12px auto;
+  inset: auto 0 10px;
+  margin-inline: auto;
+  width: fit-content;
   max-width: calc(100% - 24px);
   justify-content: center;
+  padding: 5px 8px 5px 12px;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 .board.single-inset .tile:not(.local) .status {
@@ -2472,10 +2506,20 @@ button.tag {
 .board.single-inset.dock-right .tile:not(.local) .status {
   left: 12px;
   right: auto;
+  margin-inline: 0;
 }
-.calling .status .round {
-  height: 44px;
-  width: 44px;
+.calling .status .round,
+.calling .status button {
+  height: 24px;
+  width: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border-radius: 999px;
+}
+.calling .status .round .icon {
+  width: 14px;
+  height: 14px;
 }
 .calling .tap {
   max-width: min(170px, 90%);
@@ -2485,15 +2529,30 @@ button.tag {
 }
 @container (max-width:300px) or (max-height:200px) {
   .calling .tag {
-    top: 11px;
+    top: 8px;
     left: 8px;
-    max-width: calc(100% - 64px);
-    padding: 5px 8px;
-    font-size: 12px;
+    height: 32px;
+    min-height: 32px;
+    max-width: calc(100% - 54px);
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .calling .tag.has-role {
+    height: auto;
+    padding: 3px 10px;
   }
   .pin {
-    top: 5px;
-    right: 5px;
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .window-button .icon,
+  .pin .icon {
+    width: 15px;
+    height: 15px;
   }
   .calling .status {
     inset: auto 6px 6px auto;
@@ -4913,11 +4972,22 @@ header .round.recording {
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: linear-gradient(to bottom, #000b 0%, #0009 26%, #0001 43%, #0009 60%, #000b);
+  background: linear-gradient(to bottom, #0006 0%, #0005 22%, #0000 42%, #0008 64%, #000a);
   pointer-events: none;
 }
+/* KEEP: On iOS 26 Safari / standalone PWA, an opacity:0 fixed green wash or green
+   theme-color still feeds WebKit's top safe-area progressive tint. Hide the wash
+   from layout completely when camera video is live so the camera shows edge-to-edge. */
 .telephone:has(.local.live) .phone-wash {
+  display: none;
   opacity: 0;
+  background: transparent;
+}
+.phone-screen.has-video .phone-wash {
+  background: #000;
+}
+.phone-screen.has-video .phone-wash::after {
+  display: none;
 }
 .phone-screen {
   position: fixed;

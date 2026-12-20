@@ -2,7 +2,74 @@ import { ref, shallowRef, onBeforeUnmount, watch, reactive } from 'vue'
 import { validId } from './invites'
 import { SCENES, STUDIO_DEFAULT_COLOR } from './backgrounds'
 
-export type Entry = { id: string; title: string; date: string; code: string }
+export type RepeatRule = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'
+export type AlertOffset = 'none' | '0' | '5' | '15' | '30' | '60' | '120' | '1440'
+export type TravelTime = 'none' | '5' | '15' | '30' | '60'
+
+export type ContactLabeledValue = {
+  id: string
+  label: string
+  value: string
+}
+
+export type ContactAddress = {
+  id: string
+  label: string
+  street: string
+  city: string
+  state: string
+  postalCode: string
+  country: string
+}
+
+export type Entry = {
+  id: string
+  title: string
+  date: string
+  code: string
+  endDate?: string
+  allDay?: boolean
+  repeat?: RepeatRule
+  location?: string
+  videoCall?: boolean
+  invitees?: string[]
+  calendarId?: string
+  alert?: AlertOffset
+  alert2?: AlertOffset
+  travelTime?: TravelTime
+  notes?: string
+  url?: string
+  declined?: boolean
+  // Rich contact fields (when date === '')
+  firstName?: string
+  lastName?: string
+  company?: string
+  isCompany?: boolean
+  photo?: string
+  avatarColor?: string
+  pronouns?: string
+  nickname?: string
+  jobTitle?: string
+  department?: string
+  phones?: ContactLabeledValue[]
+  emails?: ContactLabeledValue[]
+  urls?: ContactLabeledValue[]
+  addresses?: ContactAddress[]
+  birthday?: string
+  dates?: ContactLabeledValue[]
+  relatedNames?: ContactLabeledValue[]
+  socialProfiles?: ContactLabeledValue[]
+  instantMessages?: ContactLabeledValue[]
+  verificationCode?: string
+  ringtone?: string
+  textTone?: string
+  favorite?: boolean
+  favoriteAction?: 'audio' | 'video' | 'message'
+  blocked?: boolean
+  downtime?: boolean
+  emergency?: boolean
+  linkedContactIds?: string[]
+}
 export type CallRecord = {
   id: string
   peer: string

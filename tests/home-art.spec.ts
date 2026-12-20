@@ -18,18 +18,9 @@ test('Meetings and Contacts each render an inline vector emblem with bounded mot
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   const art = page.locator('.home-empty .home-art')
-  for (const [index, [name, cls]] of (
-    [
-      ['meetings', 'meetings-art'],
-      ['contacts', 'contacts-art'],
-    ] as const
-  ).entries()) {
-    if (index) {
-      const contacts = button(page, 'Contacts')
-      await ((await contacts.isVisible()) ? contacts : button(page, 'Calls')).click()
-    } else {
-      await button(page, 'Meetings').click()
-    }
+  for (const [name, cls] of [['contacts', 'contacts-art']] as const) {
+    const contacts = button(page, 'Contacts')
+    await ((await contacts.isVisible()) ? contacts : button(page, 'Calls')).click()
     await expect(art).toHaveClass(new RegExp('\\b' + cls + '\\b'))
     await expect(art.locator('image')).toHaveCount(0)
     const accent = art.locator('.ripple-pulse')

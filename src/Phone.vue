@@ -143,6 +143,7 @@ function click(e: MouseEvent) {
     aria-label="Phone call"
   >
     <div
+      v-if="!video || blocked"
       class="phone-wash"
       :class="{ 'ring-beat': ringingAudio && (stage === 'incoming' || stage === 'ringing') }"
       :style="

@@ -535,7 +535,10 @@
     .shell:not(#_):not(#_) dialog.settings-frame[open] {
       --sidebar-w: 260px;
       width: min(980px, calc(100vw - 64px));
-      height: min(710px, calc(100dvh - 64px));
+      height: min(680px, calc(100dvh - 120px));
+    }
+    .shell.conference:not(#_):not(#_) dialog.settings-frame[open] {
+      height: min(640px, calc(100dvh - 148px));
     }
   }
   /* Compact height adaptation for short landscape screens */

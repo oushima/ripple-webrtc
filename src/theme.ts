@@ -6,13 +6,6 @@ const STORAGE_KEY = 'ripple-theme'
 const SIDEBAR_KEY = 'ripple-sidebar'
 
 function defaultTheme(): ThemeMode {
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(max-width: 800px), (pointer: coarse)').matches
-  ) {
-    return 'auto'
-  }
   return 'dark'
 }
 

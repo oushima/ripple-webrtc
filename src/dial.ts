@@ -383,16 +383,26 @@ export function useDial(
           peer.value = m.number
           callerName.value = typeof m.name === 'string' ? m.name.slice(0, 65).trim() : ''
           message.value = ''
-          state.value = 'incoming'
-          timeout()
           if (pendingRingAction) {
             const queued = pendingRingAction
             pendingRingAction = undefined
             if (Date.now() <= queued.until && (!queued.id || queued.id === m.id)) {
-              if (queued.action === 'decline') cancel()
-              else if (queued.action === 'answer') onAutoAnswer?.()
+              if (queued.action === 'decline') {
+                send('decline')
+                clear('ready')
+                return
+              }
+              if (queued.action === 'answer') {
+                if (send('accept')) {
+                  state.value = 'answering'
+                  timeout()
+                }
+                return
+              }
             }
           }
+          state.value = 'incoming'
+          timeout()
           return
         }
         if (waitingCall.value && m.id === waitingCall.value.id) {

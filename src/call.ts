@@ -73,6 +73,7 @@ export interface Person extends Presence {
 interface Link {
   pc: RTCPeerConnection
   person: Person
+  loopback?: boolean
   channel?: RTCDataChannel
   chain: Promise<void>
   retries: number
@@ -354,7 +355,7 @@ export function useCall(
   }
   function markAbsent(id: string) {
     const missing = links.get(id)
-    if (!missing) return
+    if (!missing || missing.loopback) return
     missing.person.signalMissing = true
     if (expiries.has(id)) return
     // KEEP: the departure deadline belongs to the member, not the current
@@ -875,6 +876,7 @@ export function useCall(
       !assisted.value ||
       !serverSupportsTurn ||
       testing.value ||
+      link.loopback ||
       healthy(link) ||
       hasTurnServer(servers) ||
       link.firewallTimer
@@ -893,6 +895,7 @@ export function useCall(
       !assisted.value ||
       !serverSupportsTurn ||
       testing.value ||
+      link.loopback ||
       healthy(link) ||
       (link.relayApplied && relayValid) ||
       hasTurnServer(servers)
@@ -944,7 +947,7 @@ export function useCall(
   // KEEP: an ICE connection without the control channel is incomplete.
   // Recovery tests close a transport and also remove signaling during a call.
   function recover(link: Link, immediate = false) {
-    if (!current(link) || link.person.id === pending || healthy(link)) return
+    if (!current(link) || link.loopback || link.person.id === pending || healthy(link)) return
     if (link.retry) {
       if (!immediate) return
       clearTimeout(link.retry)
@@ -1393,13 +1396,13 @@ export function useCall(
       }
     }
   }
-  function create(id: string): Link {
+  function create(id: string, loopback = false, overrideServers?: RTCIceServer[]): Link {
     if (links.has(id)) throw Error('Duplicate participant')
-    const currentServers = activeServers()
+    const currentServers = overrideServers ?? activeServers()
     const pc = new RTCPeerConnection({
       iceServers: currentServers,
       bundlePolicy: 'max-bundle',
-      iceCandidatePoolSize: assisted.value && currentServers.length ? 4 : 0,
+      iceCandidatePoolSize: !loopback && assisted.value && currentServers.length ? 4 : 0,
     })
     const person = shallowReactive<Person>({
       id,
@@ -1427,6 +1430,7 @@ export function useCall(
         if (
           current(link) &&
           !testing.value &&
+          !link.loopback &&
           !document.hidden &&
           (person.audio === 'on' || person.video === 'on')
         ) {
@@ -1437,6 +1441,7 @@ export function useCall(
     )
     const link: Link = {
       pc,
+      loopback,
       // KEEP: wait for the viewer's preference before attaching any video.
       // The audio-only join and recovery test checks every replacement.
       requested: -1,
@@ -1457,7 +1462,7 @@ export function useCall(
     links.set(id, link)
     publish()
     pc.onicecandidate = ({ candidate }) => {
-      if (!current(link) || !assisted.value) return
+      if (!current(link) || !assisted.value || link.loopback) return
       if (candidate?.candidate && / typ (srflx|prflx|relay)\b/.test(candidate.candidate))
         link.sawSrflx = true
       if (pc.localDescription?.sdp) {
@@ -1475,7 +1480,7 @@ export function useCall(
         link.candidateTimer = window.setTimeout(() => flushCandidates(link), 60)
     }
     pc.onicegatheringstatechange = () => {
-      if (!current(link) || !assisted.value) return
+      if (!current(link) || !assisted.value || link.loopback) return
       // If STUN produced zero server-reflexive candidates, UDP is likely blocked by a firewall.
       if (pc.iceGatheringState === 'complete' && !link.sawSrflx && !healthy(link) && servers.length > 0)
         escalateRelay(link)
@@ -1488,7 +1493,7 @@ export function useCall(
       else channel.close()
     }
     pc.ontrack = ({ track, receiver }) => {
-      if (testing.value) return // The far end of the local test supplies its decoded track.
+      if (testing.value || link.loopback) return // The far end of a local loopback supplies its decoded track.
       const existing =
         track.kind === 'video'
           ? person.stream.getVideoTracks().length
@@ -1787,7 +1792,7 @@ export function useCall(
     // Proactive make-before-break ICE restart: media stays on the old path
     // while WebRTC gathers candidates on the new interface and switches over.
     for (const link of links.values()) {
-      if (link.person.id === pending || !healthy(link)) continue
+      if (link.loopback || link.person.id === pending || !healthy(link)) continue
       if (link.pc.signalingState !== 'stable') continue
       if (self < link.person.id) startOffer(link, true)
       else transmit(link.person.id, { type: 'restart', fresh: false })
@@ -1806,7 +1811,7 @@ export function useCall(
     const broken: Link[] = []
     if (!testing.value) {
       for (const link of links.values()) {
-        if (link.person.id === pending || healthy(link)) continue
+        if (link.loopback || link.person.id === pending || healthy(link)) continue
         if (
           ['failed', 'disconnected', 'closed'].includes(link.pc.connectionState) ||
           ['failed', 'disconnected', 'closed'].includes(link.pc.iceConnectionState) ||
@@ -1952,116 +1957,143 @@ export function useCall(
       }
     }
   }
+  async function connectLoopbackPeer(iceServers: RTCIceServer[], shadeIndex?: number, labelSuffix = '') {
+    const epoch = generation
+    const id = token()
+    const link = create(id, true, iceServers)
+    const me = local()
+    const baseName = me.name.slice(0, 65).trim() || 'Guest'
+    link.person.name = labelSuffix ? `${baseName} ${labelSuffix}` : baseName
+    link.person.role = me.role?.slice(0, 40).trim() || ''
+    if (shadeIndex !== undefined) link.person.shade = shadeIndex
+    const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
+    link.abort.signal.addEventListener('abort', () => pc.close(), { once: true })
+    link.requested = settings.receive
+    link.receiverFps = settings.receiveFps
+    pc.ontrack = ({ track, receiver }) => {
+      if (track.kind === 'video') link.person.stream.addTrack(track)
+      else link.person.receiver = receiver
+    }
+    const loopbackChannels: RTCDataChannel[] = []
+    link.abort.signal.addEventListener(
+      'abort',
+      () => {
+        loopbackChannels.forEach((ch) => ch.close())
+        loopbackChannels.length = 0
+      },
+      { once: true },
+    )
+    pc.ondatachannel = ({ channel }) => {
+      loopbackChannels.push(channel)
+      if (channel.label !== 'ripple') return
+      channel.onmessage = ({ data }) => {
+        if (!current(link) || channel.readyState !== 'open') return
+        const message = JSON.parse(data)
+        if (message.kind === 'photo') channel.send(data)
+        if (message.kind === 'state')
+          channel.send(
+            JSON.stringify({
+              ...message,
+              name: link.person.name,
+              shade: link.person.shade,
+              audio: 'off',
+              video: message.receive === -1 ? 'off' : local().video,
+            }),
+          )
+      }
+    }
+    let candidates = 0
+    const wire = (from: RTCPeerConnection, to: RTCPeerConnection) => {
+      from.onicecandidate = ({ candidate }) => {
+        if (!current(link)) return
+        if (candidate) candidates++
+        void to.addIceCandidate(candidate).catch(() => {})
+      }
+    }
+    wire(link.pc, pc)
+    wire(pc, link.pc)
+    for (const kind of ['audio', 'video'] as const) {
+      const t = link.pc.addTransceiver(kind, { direction: 'sendrecv' })
+      await t.sender.replaceTrack(source(link, kind))
+    }
+    bindChannel(link, link.pc.createDataChannel('ripple'))
+    messages.attach(link.person, link.pc.createDataChannel('ripple-chat'), link.abort.signal)
+    const offerDesc = await link.pc.createOffer()
+    await link.pc.setLocalDescription(offerDesc)
+    if (!current(link)) return { ok: true, id }
+    await pc.setRemoteDescription(link.pc.localDescription!)
+    const answerDesc = await pc.createAnswer()
+    await pc.setLocalDescription(answerDesc)
+    if (!current(link)) return { ok: true, id }
+    await link.pc.setRemoteDescription(pc.localDescription!)
+    if (!current(link)) return { ok: true, id }
+    deadline(link)
+    const ok = await new Promise<boolean>((resolve) => {
+      let done = false
+      const finish = (value: boolean) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        link.abort.signal.removeEventListener('abort', onAbort)
+        link.pc.removeEventListener('icegatheringstatechange', check)
+        pc.removeEventListener('icegatheringstatechange', check)
+        link.pc.removeEventListener('connectionstatechange', check)
+        pc.removeEventListener('connectionstatechange', check)
+        resolve(value)
+      }
+      const onAbort = () => finish(true)
+      const check = () => {
+        if (link.pc.connectionState === 'connected' || pc.connectionState === 'connected') {
+          finish(true)
+        } else if (
+          link.pc.connectionState === 'failed' ||
+          pc.connectionState === 'failed' ||
+          (link.pc.iceGatheringState === 'complete' &&
+            pc.iceGatheringState === 'complete' &&
+            candidates === 0 &&
+            !link.pc.localDescription?.sdp.includes('a=candidate:') &&
+            !pc.localDescription?.sdp.includes('a=candidate:'))
+        ) {
+          finish(false)
+        }
+      }
+      const timer = setTimeout(() => finish(candidates > 0), 6000)
+      link.abort.signal.addEventListener('abort', onAbort, { once: true })
+      link.pc.addEventListener('icegatheringstatechange', check)
+      pc.addEventListener('icegatheringstatechange', check)
+      link.pc.addEventListener('connectionstatechange', check)
+      pc.addEventListener('connectionstatechange', check)
+      check()
+    })
+    if (generation !== epoch) return { ok: true, id }
+    return { ok, id }
+  }
+  async function addSelfPeer(fallbackServers: RTCIceServer[] = []): Promise<boolean> {
+    if (!active.value) return false
+    const existingLoopbacks = Array.from(links.values()).filter((l) => l.loopback).length
+    const suffix = existingLoopbacks > 0 ? String(existingLoopbacks + 1) : ''
+    const shadeIndex = existingLoopbacks === 0 ? 1 : ((existingLoopbacks + 1) % 6) + 1
+    try {
+      const first = await connectLoopbackPeer([], shadeIndex, suffix)
+      if (first.ok) return true
+      drop(first.id)
+      if (fallbackServers.length) {
+        const second = await connectLoopbackPeer(fallbackServers, shadeIndex, suffix)
+        if (second.ok) return true
+        drop(second.id)
+      }
+      return false
+    } catch {
+      return false
+    }
+  }
   // KEEP: own-code calls never transmit a dial, SDP, or a microphone return
   // feed. The local receiver decodes the real sender in dial.spec.ts.
   async function testCall(fallbackServers: RTCIceServer[] = []) {
-    async function attempt(iceServers: RTCIceServer[]) {
+    const attempt = async (iceServers: RTCIceServer[]) => {
       begin(iceServers, false)
       testing.value = true
-      const epoch = generation
-      const link = create(token())
-      const me = local()
-      link.person.name = me.name.slice(0, 65).trim() || 'Guest'
-      link.person.role = me.role?.slice(0, 40).trim() || ''
-      const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
-      link.abort.signal.addEventListener('abort', () => pc.close(), { once: true })
-      link.requested = settings.receive
-      link.receiverFps = settings.receiveFps
-      pc.ontrack = ({ track, receiver }) => {
-        if (track.kind === 'video') link.person.stream.addTrack(track)
-        else link.person.receiver = receiver
-      }
-      const loopbackChannels: RTCDataChannel[] = []
-      link.abort.signal.addEventListener(
-        'abort',
-        () => {
-          loopbackChannels.forEach((ch) => ch.close())
-          loopbackChannels.length = 0
-        },
-        { once: true },
-      )
-      pc.ondatachannel = ({ channel }) => {
-        loopbackChannels.push(channel)
-        if (channel.label !== 'ripple') return
-        channel.onmessage = ({ data }) => {
-          if (!current(link) || channel.readyState !== 'open') return
-          const message = JSON.parse(data)
-          if (message.kind === 'photo') channel.send(data)
-          if (message.kind === 'state')
-            channel.send(
-              JSON.stringify({
-                ...message,
-                shade: 1,
-                audio: 'off',
-                video: message.receive === -1 ? 'off' : local().video,
-              }),
-            )
-        }
-      }
-      let candidates = 0
-      const wire = (from: RTCPeerConnection, to: RTCPeerConnection) => {
-        from.onicecandidate = ({ candidate }) => {
-          if (!current(link)) return
-          if (candidate) candidates++
-          void to.addIceCandidate(candidate).catch(() => {})
-        }
-      }
-      wire(link.pc, pc)
-      wire(pc, link.pc)
-      for (const kind of ['audio', 'video'] as const) {
-        const t = link.pc.addTransceiver(kind, { direction: 'sendrecv' })
-        await t.sender.replaceTrack(source(link, kind))
-      }
-      bindChannel(link, link.pc.createDataChannel('ripple'))
-      messages.attach(link.person, link.pc.createDataChannel('ripple-chat'), link.abort.signal)
-      const offerDesc = await link.pc.createOffer()
-      await link.pc.setLocalDescription(offerDesc)
-      if (!current(link)) return true
-      await pc.setRemoteDescription(link.pc.localDescription!)
-      const answerDesc = await pc.createAnswer()
-      await pc.setLocalDescription(answerDesc)
-      if (!current(link)) return true
-      await link.pc.setRemoteDescription(pc.localDescription!)
-      if (!current(link)) return true
-      deadline(link)
-      const ok = await new Promise<boolean>((resolve) => {
-        let done = false
-        const finish = (value: boolean) => {
-          if (done) return
-          done = true
-          clearTimeout(timer)
-          link.abort.signal.removeEventListener('abort', onAbort)
-          link.pc.removeEventListener('icegatheringstatechange', check)
-          pc.removeEventListener('icegatheringstatechange', check)
-          link.pc.removeEventListener('connectionstatechange', check)
-          pc.removeEventListener('connectionstatechange', check)
-          resolve(value)
-        }
-        const onAbort = () => finish(true)
-        const check = () => {
-          if (link.pc.connectionState === 'connected' || pc.connectionState === 'connected') {
-            finish(true)
-          } else if (
-            link.pc.connectionState === 'failed' ||
-            pc.connectionState === 'failed' ||
-            (link.pc.iceGatheringState === 'complete' &&
-              pc.iceGatheringState === 'complete' &&
-              candidates === 0 &&
-              !link.pc.localDescription?.sdp.includes('a=candidate:') &&
-              !pc.localDescription?.sdp.includes('a=candidate:'))
-          ) {
-            finish(false)
-          }
-        }
-        const timer = setTimeout(() => finish(candidates > 0), 6000)
-        link.abort.signal.addEventListener('abort', onAbort, { once: true })
-        link.pc.addEventListener('icegatheringstatechange', check)
-        pc.addEventListener('icegatheringstatechange', check)
-        link.pc.addEventListener('connectionstatechange', check)
-        pc.addEventListener('connectionstatechange', check)
-        check()
-      })
-      if (generation !== epoch) return true
+      const { ok } = await connectLoopbackPeer(iceServers, 1, '')
       return ok
     }
     try {
@@ -2176,6 +2208,7 @@ export function useCall(
     begin,
     testing,
     testCall,
+    addSelfPeer,
     photo,
     setPhoto,
     rejoinRoom: () => (assisted.value ? room : ''),

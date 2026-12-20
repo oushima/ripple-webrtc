@@ -238,8 +238,13 @@ dialog.entry-form:not(#_)::backdrop {
   .shell:not(#_) dialog:not(.audio-popover, .meeting-panel, .call-menu).closing {
     animation: sheet-dismiss 220ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
   }
-  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu, .preferences-page) {
-    width: min(480px, calc(100% - 48px));
+  .shell dialog:not(.audio-popover, .meeting-panel, .call-menu, .preferences-page, .settings-frame) {
+    width: min(460px, calc(100vw - 48px));
+    max-height: min(600px, calc(100dvh - 148px));
+  }
+  .shell dialog.wide-sheet:not(.audio-popover, .meeting-panel, .call-menu, .settings-frame) {
+    width: min(580px, calc(100vw - 48px));
+    max-height: min(640px, calc(100dvh - 148px));
   }
 }
 @keyframes form-present {
@@ -814,8 +819,7 @@ dialog.entry-form:not(#_)::backdrop {
 .shell:not(#_) .rail-body .panel-primary .icon {
   color: var(--on-green);
 }
-.shell:not(#_) .rail-body input,
-.shell:not(#_) .meeting-invite input {
+.shell:not(#_) .rail-body input {
   border-radius: 10px;
   background: rgb(118 118 128 / 0.24);
   font: 400 15px/20px var(--font);
@@ -842,6 +846,7 @@ dialog.entry-form:not(#_)::backdrop {
    grows out of its trigger on a snappy spring. */
 .menu-list:not(#_) {
   padding: 6px;
+  gap: 4px;
   border-radius: 16px;
   background: rgb(250 250 252 / 0.82);
   -webkit-backdrop-filter: blur(30px) saturate(180%);
@@ -889,6 +894,7 @@ dialog.entry-form:not(#_)::backdrop {
   .menu-list:not(#_) {
     border-radius: 12px;
     padding: 5px;
+    gap: 3px;
     font-size: 14px;
   }
   .menu-list:not(#_) > button {
@@ -1013,15 +1019,15 @@ dialog.entry-form:not(#_)::backdrop {
   background: var(--green);
   color: var(--on-green);
 }
-/* Meeting details button: 40px target, clock digits do not shift it. */
-.shell.conference:not(#_) .meeting-clock button {
-  width: 40px;
-  height: 40px;
+/* Meeting details button: 32px target with equal visual spacing across clock, divider, code, and share. */
+.shell.conference:not(#_) .meeting-clock > button {
+  width: 32px;
+  height: 32px;
   min-height: 0;
   border-radius: 50%;
 }
 .shell.conference:not(#_) .meeting-clock {
-  gap: 6px;
+  gap: 0;
 }
 /* Side panels slide in from the trailing edge, as an inspector does. */
 /* KEEP: transform, not translate. The build's minifier folds translate into
@@ -2467,6 +2473,9 @@ dialog.entry-form:not(#_)::backdrop {
   background: none;
   font: inherit;
   color: inherit;
+  cursor: default;
+  user-select: none;
+  pointer-events: none;
 }
 
 /* Home illustrations: the wave and the steam pivot around the new figures. */

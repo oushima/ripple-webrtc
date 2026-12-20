@@ -53,7 +53,13 @@ export interface TranscriptLine {
   text: string
 }
 
-export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: Options) {
+export function useCaptions(
+  people: Ref<Person[]>,
+  active: Ref<boolean>,
+  prefs: Options,
+  localMic?: Ref<MediaStreamTrack | undefined>,
+  localName?: Ref<string>,
+) {
   const localSupported =
     !!SpeechAPI && 'processLocally' in SpeechAPI.prototype && typeof SpeechAPI.available === 'function'
   const available = localSupported || !!SpeechAPI
@@ -191,7 +197,7 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
     cleanup(() => {
       for (const release of resources.reverse()) release()
     })
-    const inputs = people.value
+    const remoteInputs = people.value
       .filter((p) => p.connected && p.audio === 'on')
       .map((p) => {
         const stream = p.stream
@@ -207,6 +213,13 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
         return track
       })
       .filter((t): t is MediaStreamTrack => !!t)
+    const ownTrack = localMic?.value
+    const ownLive = ownTrack && ownTrack.readyState === 'live' && ownTrack.enabled ? ownTrack : undefined
+    if (ownLive) {
+      ownLive.addEventListener('ended', refresh)
+      resources.push(() => ownLive.removeEventListener('ended', refresh))
+    }
+    const inputs = ownLive ? [...remoteInputs, ownLive] : remoteInputs
     status.value = inputs.length ? '' : 'Waiting for another microphone'
     if (!inputs.length) return
     let disposed = false,
@@ -254,7 +267,12 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
         if (!disposed) retry = window.setTimeout(listen, 500)
       }
       recognition.onerror = (e) => {
-        if (e.error !== 'no-speech' && e.error !== 'aborted') fail()
+        if (e.error === 'no-speech' || e.error === 'aborted') return
+        if (!localSupported && e.error === 'network') {
+          status.value = 'Speech service unreachable. Check connection.'
+          return
+        }
+        fail()
       }
       recognition.onresult = async (event) => {
         const id = ++request
@@ -264,9 +282,10 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
           const isFinal = Boolean((item as unknown as { isFinal?: boolean }).isFinal)
           const output = translator ? await translator.translate(last) : last
           if (disposed || id !== request) return
+          status.value = ''
           text.value = output
           if (isFinal || output.length > 48) {
-            const speaker = people.value.find((p) => p.audio === 'on')?.name || 'Speaker'
+            const speaker = people.value.find((p) => p.audio === 'on')?.name || localName?.value || 'You'
             pushTranscript(speaker, output)
           }
           clearTimeout(expiry)
@@ -275,7 +294,11 @@ export function useCaptions(people: Ref<Person[]>, active: Ref<boolean>, prefs: 
           fail()
         }
       }
-      void ctx.resume().then(listen, fail)
+      if (!localSupported) {
+        listen()
+      } else {
+        void ctx.resume().then(listen, fail)
+      }
     } catch {
       fail()
       for (const release of resources.splice(0).reverse()) release()

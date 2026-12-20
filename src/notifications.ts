@@ -79,17 +79,71 @@ export function useNotifications(o: NotificationBindings) {
   const promptAlerts = ref(canNotify && permissionState.value === 'default')
   const pendingAlerts = ref(false)
   const pushReady = ref(false)
-  const deferredInstall = ref<BeforeInstallPromptEvent>()
+  const INSTALLED_KEY = 'ripple-pwa-installed'
+  const readInstalledFlag = () => {
+    try {
+      return localStorage.getItem(INSTALLED_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+  const writeInstalledFlag = (on: boolean) => {
+    try {
+      if (on) localStorage.setItem(INSTALLED_KEY, '1')
+      else localStorage.removeItem(INSTALLED_KEY)
+    } catch {
+      /* ignore storage restrictions */
+    }
+  }
+  const earlyPrompt = (window as Window & { __rippleInstall?: BeforeInstallPromptEvent }).__rippleInstall
+  const deferredInstall = ref<BeforeInstallPromptEvent | undefined>(
+    earlyPrompt && typeof earlyPrompt.prompt === 'function' ? earlyPrompt : undefined,
+  )
+  const installedThisSession = ref(false)
+  const installedFlag = ref(!deferredInstall.value && (isStandalone.value || readInstalledFlag()))
+  if (isStandalone.value) writeInstalledFlag(true)
+  else if (deferredInstall.value) writeInstalledFlag(false)
   const canInstall = computed(() => !isStandalone.value && Boolean(deferredInstall.value))
+  const isInstalled = computed(() => !canInstall.value && (isStandalone.value || installedFlag.value))
+  const showInstall = computed(
+    () => window.self === window.top && !isStandalone.value && !installedThisSession.value,
+  )
+  const installGuide = computed(() => {
+    const ua = navigator.userAgent
+    if (/iPhone|iPad|iPod/i.test(ua) || appleMobile) {
+      return 'In Safari, tap Share and choose Add to Home Screen to install Ripple and receive incoming call notifications even when closed.'
+    }
+    if (/Android/i.test(ua)) {
+      return 'Tap your browser menu (⋮) and choose Install app or Add to Home screen.'
+    }
+    if (/Safari\//i.test(ua) && !/Chrom|CriOS|FxiOS|Edg|OPR/i.test(ua)) {
+      return 'In Safari on Mac, choose File → Add to Dock (or click Share → Add to Dock) to install Ripple as a standalone app.'
+    }
+    if (/Edg\//i.test(ua)) {
+      return 'Click the App available icon in the address bar, or open menu (⋯) → Apps → Install Ripple.'
+    }
+    if (/Chrom/i.test(ua)) {
+      return 'Click the Install icon on the right side of the address bar, or open menu (⋮) → Cast, save, and share → Install page as app.'
+    }
+    return 'Open your browser menu to add Ripple as an installed web app, or open this address in Chrome, Edge, or Safari.'
+  })
 
   const onBeforeInstall = (e: Event) => {
     if ('prompt' in e && typeof (e as BeforeInstallPromptEvent).prompt === 'function') {
+      ;(window as Window & { __rippleInstall?: BeforeInstallPromptEvent }).__rippleInstall =
+        e as BeforeInstallPromptEvent
       deferredInstall.value = e as BeforeInstallPromptEvent
+      installedThisSession.value = false
+      installedFlag.value = false
+      writeInstalledFlag(false)
     }
   }
   const onAppInstalled = () => {
+    ;(window as Window & { __rippleInstall?: BeforeInstallPromptEvent }).__rippleInstall = undefined
     deferredInstall.value = undefined
-    isStandalone.value = true
+    installedThisSession.value = true
+    installedFlag.value = true
+    writeInstalledFlag(true)
   }
   window.addEventListener('beforeinstallprompt', onBeforeInstall)
   window.addEventListener('appinstalled', onAppInstalled)
@@ -101,7 +155,11 @@ export function useNotifications(o: NotificationBindings) {
       await prompt.prompt()
       const choice = await prompt.userChoice
       if (choice?.outcome === 'accepted') {
+        ;(window as Window & { __rippleInstall?: BeforeInstallPromptEvent }).__rippleInstall = undefined
         deferredInstall.value = undefined
+        installedThisSession.value = true
+        installedFlag.value = true
+        writeInstalledFlag(true)
         o.homeMessage.value = 'Ripple was installed on your device.'
       }
     } catch {
@@ -413,6 +471,9 @@ export function useNotifications(o: NotificationBindings) {
     needsHomeScreen,
     isStandalone,
     canInstall,
+    isInstalled,
+    showInstall,
+    installGuide,
     pushSupported,
     pushReady,
     permissionState,

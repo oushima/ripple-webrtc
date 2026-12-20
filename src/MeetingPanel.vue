@@ -90,6 +90,7 @@ const props = defineProps<{
   canNotify: boolean
   needsHomeScreen?: boolean
   canInstall?: boolean
+  isInstalled?: boolean
   alertsHelp?: string
   dialState?: InviteState
   dialPeer?: string
@@ -762,6 +763,7 @@ function onTouchStart(e: TouchEvent) {
               :can-notify="canNotify"
               :needs-home-screen="needsHomeScreen"
               :can-install="canInstall"
+              :is-installed="isInstalled"
               :alerts-help="alertsHelp"
               @speaker="$emit('speaker', $event)"
               @test="$emit('test')"
@@ -873,6 +875,7 @@ function onTouchStart(e: TouchEvent) {
               :can-notify="canNotify"
               :needs-home-screen="needsHomeScreen"
               :can-install="canInstall"
+              :is-installed="isInstalled"
               :alerts-help="alertsHelp"
               @speaker="$emit('speaker', $event)"
               @test="$emit('test')"
