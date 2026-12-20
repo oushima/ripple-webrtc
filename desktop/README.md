@@ -1,6 +1,6 @@
 # Ripple Desktop (Tauri v2)
 
-Low-RAM native desktop shell for Ripple WebRTC (~35–65 MB RAM using the OS system WebView — WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux).
+Low-RAM native desktop shell for Ripple WebRTC (~35-65 MB RAM using the OS system WebView: WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux).
 
 ## Features
 
